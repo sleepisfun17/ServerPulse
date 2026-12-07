@@ -35,9 +35,23 @@ if (roster.Count == 0)
 var alertOptions = builder.Configuration.GetSection("Hub:Alerts").Get<AlertOptions>() ?? new AlertOptions();
 alertOptions.Validate();
 
+var discordWebhook = DiscordNotifier.ParseWebhookUrl(builder.Configuration["Hub:Notifications:DiscordWebhookUrl"]);
+
 builder.Services.AddSingleton(TimeProvider.System);
+if (discordWebhook is null)
+{
+    builder.Services.AddSingleton<IAlertNotifier>(NoAlertNotifier.Instance);
+}
+else
+{
+    builder.Services.AddSingleton(provider => new DiscordNotifier(discordWebhook,
+        new SocketsHttpHandler { AllowAutoRedirect = false }, provider.GetRequiredService<TimeProvider>(),
+        provider.GetRequiredService<ILogger<DiscordNotifier>>()));
+    builder.Services.AddSingleton<IAlertNotifier>(provider => provider.GetRequiredService<DiscordNotifier>());
+    builder.Services.AddHostedService(provider => provider.GetRequiredService<DiscordNotifier>());
+}
 builder.Services.AddSingleton(provider => new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
-    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions));
+    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>()));
 var historyPath = builder.Configuration["Hub:HistoryPath"];
 builder.Services.AddSingleton(new HistoryLocation(string.IsNullOrWhiteSpace(historyPath)
     ? "data/hourly-peaks.json" : historyPath));

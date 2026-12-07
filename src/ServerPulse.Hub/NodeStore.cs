@@ -4,7 +4,7 @@ using ServerPulse.Contracts;
 namespace ServerPulse.Hub;
 
 internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, TimeProvider clock, ILogger<NodeStore> logger,
-    AlertOptions? alertOptions = null)
+    AlertOptions? alertOptions = null, IAlertNotifier? notifier = null)
 {
     private static readonly TimeSpan Retention = TimeSpan.FromHours(1);
     private const int MaxClients = 32;
@@ -229,6 +229,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     {
         foreach (var transition in transitions)
         {
+            notifier?.Enqueue(transition);
             var alert = transition.Alert;
             var raised = transition.Action == "raised";
             try
