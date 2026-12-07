@@ -21,6 +21,58 @@ public class NodeAlertsTests
         return transitions;
     }
 
+    [Fact]
+    public void MemoryRaisesAndClearsWithItsOwnThresholds()
+    {
+        List<AlertTransition> Memory(int after, double value) => Send(after, TestData.Sample(memory: value));
+
+        Assert.Empty(Memory(0, 91));
+        Assert.Empty(Memory(59, 91));
+        var raised = Assert.Single(Memory(1, 91));
+        Assert.Equal(("raised", "highMemory"), (raised.Action, raised.Alert.Type));
+        Assert.Empty(Memory(60, 86));
+        Assert.Empty(Memory(1, 85));
+        Assert.Equal("recovered", Assert.Single(Memory(30, 85)).Action);
+    }
+
+    [Fact]
+    public void RemovedDrivesAndServicesRecover()
+    {
+        var failing = TestData.Sample(disks: [TestData.Disk("C:", 90), TestData.Disk("D:", 90)],
+            services: [new("svc", "Stopped")]);
+        Send(0, failing);
+        Send(5, failing);
+
+        // A failed drive collection says nothing about which drives still exist.
+        Assert.Empty(Send(5, TestData.Sample(disks: null, services: [new("SVC", "Stopped")])));
+
+        var transitions = Send(5, TestData.Sample(disks: [TestData.Disk("c:", 90)]));
+        Assert.All(transitions, transition => Assert.Equal("recovered", transition.Action));
+        Assert.Equal(["D:", "svc"], transitions.Select(transition => transition.Alert.Subject).Order());
+        Assert.Equal("C:", Assert.Single(_alerts.Active).Subject);
+    }
+
+    [Fact]
+    public void ConfiguredThresholdsAreApplied()
+    {
+        var alerts = new NodeAlerts("NODE-A", _clock, new AlertOptions
+        {
+            Cpu = new() { RaisePercent = 50, ClearPercent = 40, RaiseAfterSeconds = 0, ClearAfterSeconds = 0 },
+            Drive = new() { RaisePercent = 60, ClearPercent = 55 },
+            ServiceStoppedReadings = 3
+        });
+        var sample = TestData.Sample(cpu: 51, disks: [TestData.Disk("C:", 61)], services: [new("svc", "Stopped")]);
+        List<AlertTransition> transitions = [];
+        void Deliver(int second) => alerts.OnSample(sample with { SampledAtUtc = TestData.Start.AddSeconds(second) },
+            true, _clock.GetTimestamp(), TestData.Start, transitions);
+
+        Deliver(1);
+        Deliver(2);
+        Assert.Equal(["highCpu", "driveCapacity"], transitions.Select(transition => transition.Alert.Type));
+        Deliver(3);
+        Assert.Equal("serviceStopped", transitions[^1].Alert.Type);
+    }
+
     private List<AlertTransition> Cpu(int afterSeconds, double value, bool continuous = true) =>
         Send(afterSeconds, TestData.Sample(cpu: value), continuous);
 

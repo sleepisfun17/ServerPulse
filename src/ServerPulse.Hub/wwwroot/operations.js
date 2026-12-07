@@ -13,7 +13,8 @@ const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 const alertTypes = {
   nodeOffline: "Node offline",
   highCpu: "Sustained high CPU",
-  driveCapacity: "Drive above 85% used",
+  highMemory: "Sustained high memory",
+  driveCapacity: "Drive capacity high",
   serviceStopped: "Windows service stopped"
 };
 

@@ -14,7 +14,11 @@ dotnet build ServerPulse.slnx
 .\Publish.ps1 -OutputDirectory <dir>
 ```
 
-There is no test project. To exercise changes locally, run both components in consoles:
+```powershell
+dotnet test ServerPulse.slnx                    # xUnit, tests\ServerPulse.Tests; CI runs the same on windows-latest
+```
+
+To exercise changes end to end, run both components in consoles:
 
 ```powershell
 $env:Hub__ApiKey = 'dev-key'; dotnet run --project src/ServerPulse.Hub      # listens on http://127.0.0.1:5080 by default
@@ -43,7 +47,7 @@ Three projects in `src/`:
 - **ServerPulse.Hub** (Web SDK) — everything is wired in `Program.cs` as minimal-API endpoints:
   - Write endpoints require `X-Api-Key` (compared as SHA-256 hashes with `FixedTimeEquals`), JSON content type, and ≤64 KiB bodies. Read endpoints and the dashboard are unauthenticated.
   - `NodeStore` is the central singleton: one `lock` guards all per-node state (`Node` with 1-hour sample history, `HourlyHistory`, `RoleHistoryObservations`, `NodeAlerts`) plus the set of SSE subscriber channels (max 32 clients). `Ingest` updates state and broadcasts to subscribers inside the lock; alert transitions are written to the log after releasing it. Time comes from an injected `TimeProvider` (monotonic timestamps for offline/retention logic, UTC for display).
-  - Fixed thresholds live in code, not config: offline after 15 s, 60 s startup grace, CPU alert >85% for 60 s / clears ≤80% for 30 s, drive >85% / ≤80%, services alert after two stopped readings. Alert transitions go to the Windows Application event log (source `ServerPulse.Hub`) via a logging filter on the `NodeStore` category.
+  - Alert thresholds come from `Hub:Alerts` (`AlertOptions`, validated at startup). Defaults: offline after 15 s, 60 s startup grace, CPU >85% for 60 s / clears ≤80% for 30 s, memory >90% / ≤85% with the same durations, drive >85% / ≤80%, services alert after two stopped readings. Agent `SampleIntervalSeconds` (capped at 14) must stay below the offline threshold. The dashboard highlight and hourly "above 85%" figure are still fixed in code. Alert transitions go to the Windows Application event log (source `ServerPulse.Hub`) via a logging filter on the `NodeStore` category.
   - `HistoryPersistence` saves/restores hourly summaries to `Hub:HistoryPath` (default `data/hourly-peaks.json` beside the exe); if saving fails the store flags storage as unavailable and the dashboard shows it. `HistoryMaintenance` advances hour buckets.
   - `/api/stream` (`Dashboard.StreamAsync`) is Server-Sent Events: an initial `snapshot`, then `sample`/`status`/`alert` events and heartbeats. Hub JSON responses use the source-generated `HubJson.Context` in `Dashboard.cs` — new response types must be added there as `[JsonSerializable]`.
   - **Dashboard assets are embedded resources**, not static files: `wwwroot/*` is compiled in with logical name `ServerPulse.Web.<file>` and each file is mapped explicitly in `Dashboard.MapAssets`. A new asset needs a `MapAsset` line or it will 404. Frontend is plain ES modules (`dashboard.js` imports `operations.js`) with vendored Chart.js; no npm/build step.

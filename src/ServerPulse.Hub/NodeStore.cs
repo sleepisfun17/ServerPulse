@@ -3,18 +3,19 @@ using ServerPulse.Contracts;
 
 namespace ServerPulse.Hub;
 
-internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, TimeProvider clock, ILogger<NodeStore> logger)
+internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, TimeProvider clock, ILogger<NodeStore> logger,
+    AlertOptions? alertOptions = null)
 {
     private static readonly TimeSpan Retention = TimeSpan.FromHours(1);
-    private static readonly TimeSpan OfflineAfter = TimeSpan.FromSeconds(15);
-    private static readonly TimeSpan StartupGrace = TimeSpan.FromSeconds(60);
     private const int MaxClients = 32;
     private const int ClientQueueCapacity = 32;
 
+    private readonly TimeSpan _offlineAfter = TimeSpan.FromSeconds((alertOptions ?? new()).OfflineAfterSeconds);
+    private readonly TimeSpan _startupGrace = TimeSpan.FromSeconds((alertOptions ?? new()).StartupGraceSeconds);
     private readonly object _gate = new();
     private readonly long _startedAt = clock.GetTimestamp();
     private readonly Dictionary<string, Node> _nodes = roster.ToDictionary(
-        entry => entry.Key, entry => new Node(entry.Key, entry.Value, clock), StringComparer.OrdinalIgnoreCase);
+        entry => entry.Key, entry => new Node(entry.Key, entry.Value, clock, alertOptions), StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<Channel<DashboardEvent>> _clients = [];
     private long _historyRevision;
     private bool _storageAvailable = true;
@@ -171,7 +172,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
                 node.WasLatestRetained = latestRetained;
                 if (offline)
                 {
-                    var report = node.LastSeenTimestamp is not null || clock.GetElapsedTime(_startedAt, now) >= StartupGrace;
+                    var report = node.LastSeenTimestamp is not null || clock.GetElapsedTime(_startedAt, now) >= _startupGrace;
                     node.Alerts.OnAvailability(true, report, utc, transitions);
                 }
             }
@@ -204,7 +205,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     }
 
     private bool IsOffline(Node node, long now) => node.LastSeenTimestamp is not { } lastSeen
-        || clock.GetElapsedTime(lastSeen, now) > OfflineAfter;
+        || clock.GetElapsedTime(lastSeen, now) > _offlineAfter;
 
     private void Prune(Node node, long now) => node.History.RemoveOlderThan(clock, now, Retention);
 
@@ -245,7 +246,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         }
     }
 
-    private sealed class Node(string hostname, string initialRole, TimeProvider clock)
+    private sealed class Node(string hostname, string initialRole, TimeProvider clock, AlertOptions? alertOptions)
     {
         public string Hostname { get; } = hostname;
         public string Role { get; set; } = initialRole;
@@ -256,7 +257,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         public SampleRing History { get; } = new();
         public HourlyHistory Hourly { get; } = new();
         public RoleHistoryObservations Roles { get; } = new();
-        public NodeAlerts Alerts { get; } = new(hostname, clock);
+        public NodeAlerts Alerts { get; } = new(hostname, clock, alertOptions);
     }
 
     private sealed record ReceivedSample(long Timestamp, MetricSample Sample, ChartPoint Point, RoleObservations Roles);

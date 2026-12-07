@@ -32,9 +32,12 @@ var roster = builder.Configuration.GetSection("Hub:Nodes").GetChildren()
 if (roster.Count == 0)
     throw new InvalidOperationException("Configure at least one node under Hub:Nodes.");
 
+var alertOptions = builder.Configuration.GetSection("Hub:Alerts").Get<AlertOptions>() ?? new AlertOptions();
+alertOptions.Validate();
+
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(provider => new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
-    provider.GetRequiredService<ILogger<NodeStore>>()));
+    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions));
 var historyPath = builder.Configuration["Hub:HistoryPath"];
 builder.Services.AddSingleton(new HistoryLocation(string.IsNullOrWhiteSpace(historyPath)
     ? "data/hourly-peaks.json" : historyPath));

@@ -66,6 +66,23 @@ public class NodeStoreTests
     }
 
     [Fact]
+    public void ConfiguredOfflineAndGraceTimesAreApplied()
+    {
+        var store = new NodeStore(_roster, _clock, NullLogger<NodeStore>.Instance,
+            new AlertOptions { OfflineAfterSeconds = 30, StartupGraceSeconds = 5 });
+
+        _clock.Advance(TimeSpan.FromSeconds(5));
+        store.Sweep(heartbeat: false);
+        Assert.Equal("nodeOffline", Assert.Single(Alerts(store)).Type);
+
+        store.Ingest(TestData.Sample());
+        _clock.Advance(TimeSpan.FromSeconds(30));
+        Assert.Equal("ONLINE", store.GetNodes()[0].Status);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        Assert.Equal("OFFLINE", store.GetNodes()[0].Status);
+    }
+
+    [Fact]
     public void SamplesAreDroppedAfterOneHour()
     {
         var store = CreateStore();
