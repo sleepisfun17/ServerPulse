@@ -13,4 +13,7 @@
     <EmbeddedResource Include="wwwroot/*" LogicalName="ServerPulse.Web.%(Filename)%(Extension)" />
     <Content Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ServerPulse.Tests" />
+  </ItemGroup>
 </Project>

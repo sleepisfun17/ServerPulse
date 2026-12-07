@@ -4,4 +4,7 @@
     <Project Path="src/ServerPulse.Contracts/ServerPulse.Contracts.csproj" />
     <Project Path="src/ServerPulse.Hub/ServerPulse.Hub.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ServerPulse.Tests/ServerPulse.Tests.csproj" />
+  </Folder>
 </Solution>

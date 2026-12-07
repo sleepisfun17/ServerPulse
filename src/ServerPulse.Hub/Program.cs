@@ -150,3 +150,5 @@ static void ConfigureAlertEventLog(ILoggingBuilder logging)
     });
     logging.AddFilter<EventLogLoggerProvider>(typeof(NodeStore).FullName, LogLevel.Information);
 }
+
+public partial class Program;

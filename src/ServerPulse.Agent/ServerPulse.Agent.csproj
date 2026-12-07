@@ -13,4 +13,7 @@
   <ItemGroup>
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ServerPulse.Tests" />
+  </ItemGroup>
 </Project>
