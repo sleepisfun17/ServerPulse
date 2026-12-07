@@ -90,3 +90,7 @@ For upgrades, copy the new publish to a staging directory and rerun the installe
 The Hub marks a node offline once its last accepted push is older than 15 seconds. For alerts, nodes awaiting a first sample get a 60-second startup grace. High CPU alerts require 60 seconds above 85% and clear after 30 seconds at or below 80%. Drive alerts open above 85% and clear at or below 80%. Service alerts open after two consecutive stopped readings and clear when the service reports running. The Hub writes alert and recovery transitions to its Windows Application log.
 
 Hourly averages and time above threshold are estimates across consecutive readings. Observation gaps are excluded. Reported thermal throttling counts Windows thermal-zone signals and treats electrical limiting separately. Drive capacity and I/O use local fixed drive letters.
+
+## License
+
+ServerPulse is released under the [MIT License](LICENSE). The bundled Chart.js files keep their own licenses in `src/ServerPulse.Hub/wwwroot`.
