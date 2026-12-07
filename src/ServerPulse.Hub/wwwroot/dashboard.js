@@ -1,0 +1,551 @@
+import { createOperations } from "./operations.js";
+
+const historyWindowMs = 60 * 60 * 1000;
+const gapMs = 15 * 1000;
+const roleStaleMs = 60 * 1000;
+const warningPercent = 85;
+
+const nodes = new Map();
+const history = new Map();
+const cards = new Map();
+const deviceChoices = new Map();
+let selectedHostname;
+let chartStartTime;
+let chartStartTick;
+let pendingRender = false;
+let chartsNeedRender = true;
+let lastRoleInputs;
+
+const byId = (id) => document.getElementById(id);
+const timeShort = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
+const timeLong = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const dateAndTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const precise = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
+const integer = new Intl.NumberFormat();
+
+const roleNames = new Map([["hyperv", "Hyper-V host"], ["sql", "SQL Server"], ["fileserver", "File server"]]);
+const roleModules = new Map([["hyperv", "hyperV"], ["sql", "sql"], ["fileserver", "fileServer"]]);
+const knownModules = new Map([["SERVER-VM", "hyperV"], ["SQL-VM", "sql"], ["SERVER-FL", "fileServer"]]);
+const nodeOrder = [...roleModules.values()];
+
+function primaryRole(node) {
+  return roleModules.get(node.nodeRole.toLowerCase()) ?? knownModules.get(node.hostname.toUpperCase());
+}
+
+function nodeRank(node) {
+  const position = nodeOrder.indexOf(primaryRole(node));
+  return position === -1 ? nodeOrder.length : position;
+}
+
+function element(tag, className, content) {
+  const result = document.createElement(tag);
+  if (className) result.className = className;
+  if (content !== undefined) result.textContent = content;
+  return result;
+}
+
+function numberWith(value, unit, formatter = decimal) {
+  return Number.isFinite(value) ? `${formatter.format(value)}${unit}` : "—";
+}
+
+const percent = (value) => numberWith(value, "%");
+const gigabytes = (value) => numberWith(value, " GB", precise);
+const throughput = (value) => numberWith(value, " MB/s", precise);
+const count = (value) => numberWith(value, "", integer);
+
+function localTimestamp(value) {
+  const date = new Date(value);
+  const sameDay = date.toDateString() === new Date(hubNow()).toDateString();
+  return (sameDay ? timeLong : dateAndTime).format(date);
+}
+
+function uptime(seconds) {
+  if (!Number.isFinite(seconds)) return "Uptime unavailable";
+  const days = Math.floor(seconds / 86400);
+  const hours = Math.floor(seconds / 3600) % 24;
+  const minutes = Math.floor(seconds / 60) % 60;
+  if (days) return `Up ${days}d ${hours}h`;
+  if (hours) return `Up ${hours}h ${minutes}m`;
+  return `Up ${minutes}m`;
+}
+
+function setClock(value) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return;
+  chartStartTime = time;
+  chartStartTick = performance.now();
+}
+
+function hubNow() {
+  if (chartStartTime === undefined) return Date.now();
+  return chartStartTime + performance.now() - chartStartTick;
+}
+
+function setConnection(state, label) {
+  byId("connection").dataset.state = state;
+  byId("connection-label").textContent = label;
+}
+
+function setBadge(badge, status) {
+  if (badge.dataset.status === status) return;
+  badge.dataset.status = status;
+  const label = { ONLINE: "Online", OFFLINE: "Offline", unknown: "Unknown" }[status] ?? status.replace(/Pending$/, " pending");
+  const dot = element("span", "status-dot");
+  dot.setAttribute("aria-hidden", "true");
+  badge.replaceChildren(dot, document.createTextNode(label));
+}
+
+function lastSeen(node) {
+  return node.lastSeenUtc ? `Last seen ${localTimestamp(node.lastSeenUtc)}` : "Awaiting first report";
+}
+
+function selectNode(hostname) {
+  if (!nodes.has(hostname) || selectedHostname === hostname) return;
+  selectedHostname = hostname;
+  queueRender(true);
+}
+
+function makeCard(hostname) {
+  const card = byId("node-card-template").content.firstElementChild.cloneNode(true);
+  card.querySelector(".hostname").textContent = hostname;
+  card.addEventListener("click", () => selectNode(hostname));
+  byId("node-cards").append(card);
+  cards.set(hostname, card);
+  return card;
+}
+
+function renderCard(node) {
+  const card = cards.get(node.hostname) ?? makeCard(node.hostname);
+  card.setAttribute("aria-pressed", String(node.hostname === selectedHostname));
+  card.dataset.status = node.status;
+  card.querySelector(".role").textContent = roleNames.get(node.nodeRole.toLowerCase()) ?? node.nodeRole;
+  setBadge(card.querySelector(".badge"), node.status);
+  card.querySelector(".card-footer").textContent = lastSeen(node);
+
+  const diskValues = (node.latest?.disks ?? []).map((disk) => disk.usedPercent).filter(Number.isFinite);
+  const readings = {
+    cpu: node.latest?.cpu.usagePercent,
+    memory: node.latest?.memory.usedPercent,
+    disk: diskValues.length ? Math.max(...diskValues) : null
+  };
+  for (const [metric, value] of Object.entries(readings)) {
+    const metricElement = card.querySelector(`[data-metric="${metric}"]`);
+    const warning = metric !== "memory" && value > warningPercent;
+    metricElement.dataset.warning = String(warning);
+    const metricValue = metricElement.querySelector(".metric-value");
+    metricValue.textContent = percent(value);
+    if (warning) metricValue.append(element("span", "visually-hidden", " (above 85%)"));
+    metricElement.querySelector(".meter > span").style.width = `${value ?? 0}%`;
+  }
+}
+
+function elementReading(id, primary, supporting) {
+  const reading = byId(id);
+  reading.replaceChildren(element("strong", null, primary));
+  if (supporting) reading.append(document.createTextNode(` · ${supporting}`));
+}
+
+function table(headers, rows) {
+  const shell = element("div", "table-shell");
+  const result = element("table");
+  const headRow = result.createTHead().insertRow();
+  for (const [label, className] of headers) {
+    const cell = element("th", className, label);
+    cell.scope = "col";
+    headRow.append(cell);
+  }
+  const body = result.createTBody();
+  for (const row of rows) {
+    const tableRow = body.insertRow();
+    for (const [index, [value, className]] of row.entries()) {
+      const cell = element(index === 0 ? "th" : "td", className, value);
+      if (index === 0) cell.scope = "row";
+      tableRow.append(cell);
+    }
+  }
+  shell.append(result);
+  return shell;
+}
+
+function statistics(rows) {
+  const list = element("dl", "kv-list");
+  for (const [name, value] of rows) {
+    const row = element("div", "kv-row");
+    row.append(element("dt", null, name), element("dd", null, value));
+    list.append(row);
+  }
+  return list;
+}
+
+function rolesFor(node) {
+  const primary = primaryRole(node);
+  return Object.keys(rolePanels).filter((key) => primary === key || node.latest?.[key]);
+}
+
+function modulePanel(title, module, node) {
+  const panel = element("section", "panel side-panel");
+  panel.append(element("h3", null, title));
+  if (!module) {
+    panel.append(element("p", "empty-message", node.latest ? "Collection disabled." : "Awaiting a report."));
+    return panel;
+  }
+
+  const status = {
+    warmingUp: "Collecting first readings…",
+    ok: "Sampled",
+    partial: "Some readings unavailable",
+    unavailable: "Collection unavailable"
+  }[module.status];
+  const stale = module.sampledAtUtc && hubNow() - Date.parse(module.sampledAtUtc) > roleStaleMs;
+  const time = module.sampledAtUtc ? localTimestamp(module.sampledAtUtc) : null;
+  const meta = element("p", "side-meta", [status, time, stale ? "Stale" : null].filter(Boolean).join(" · "));
+  meta.dataset.warning = String(Boolean(stale) || module.status === "unavailable" || module.status === "partial");
+  panel.append(meta);
+  return panel;
+}
+
+const rolePanels = {
+  hyperV(module, node) {
+    const panel = modulePanel("Hyper-V virtual machines", module, node);
+    if (module?.vms?.length) {
+      const rows = module.vms.map((vm) => [
+        [vm.name], [vm.state, vm.state === "Running" ? "vm-running" : vm.state === "Off" ? "vm-off" : null],
+        [gigabytes(vm.assignedRamGb), "number"], [percent(vm.cpuPercent), "number"]
+      ]);
+      panel.append(table([["VM"], ["State"], ["Assigned", "number"], ["CPU", "number"]], rows));
+    } else if (module?.vms) {
+      panel.append(element("p", "empty-message", "No virtual machines found."));
+    }
+    return panel;
+  },
+  sql(module, node) {
+    const panel = modulePanel("SQL Server", module, node);
+    if (module) {
+      panel.append(statistics([
+        ["Instance", module.instanceName],
+        ["User connections", count(module.userConnections)],
+        ["Total server memory", numberWith(module.totalServerMemoryKb, " KB", integer)],
+        ["Buffer cache hit ratio", percent(module.bufferCacheHitRatioPercent)]
+      ]));
+    }
+    return panel;
+  },
+  fileServer(module, node) {
+    const panel = modulePanel("File server", module, node);
+    if (module) panel.append(statistics([["Active SMB sessions", count(module.smbSessions)]]));
+    if (node.latest?.disks?.length) {
+      panel.append(element("h4", "disk-title", "Drive capacity"));
+      const rows = node.latest.disks.map((disk) => [
+        [disk.drive], [gigabytes(disk.freeGb), "number"], [gigabytes(disk.totalGb), "number"],
+        [percent(disk.usedPercent), disk.usedPercent > warningPercent ? "number drive-warning" : "number"]
+      ]);
+      panel.append(table([["Drive"], ["Free", "number"], ["Total", "number"], ["Used", "number"]], rows));
+    } else if (node.latest) {
+      panel.append(element("p", "empty-message", "Drive capacity unavailable."));
+    }
+    return panel;
+  }
+};
+
+function thermalPanel(thermal, node) {
+  const panel = modulePanel("Windows thermal zones", thermal, node);
+  const reasons = { none: "Clear", thermal: "Thermal", electrical: "Electrical" };
+  if (thermal.zones?.length) {
+    const rows = thermal.zones.map((zone) => [
+      [zone.name], [numberWith(zone.temperatureCelsius, " °C"), "number"],
+      [percent(zone.passiveLimitPercent), "number"],
+      [reasons[zone.throttleReason] ?? "—", zone.throttleReason === "thermal" ? "drive-warning" : null]
+    ]);
+    panel.append(table([["Zone"], ["Temp", "number"], ["Passive limit", "number"], ["Limiting"]], rows));
+  }
+  return panel;
+}
+
+const diagnosticReasons = {
+  warmingUp: "Collecting first readings",
+  providerMissing: "Provider or counter unavailable",
+  accessDenied: "Access denied",
+  readFailed: "Read failed"
+};
+
+function diagnosticsPanel(diagnostics) {
+  const panel = element("section", "panel side-panel");
+  panel.append(element("h3", null, "Collector diagnostics"));
+  const list = element("ul", "diagnostics-list");
+  for (const diagnostic of diagnostics) {
+    const row = element("li");
+    const metric = diagnostic.metric.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll(".", " · ");
+    const name = diagnostic.subject ? `${metric} · ${diagnostic.subject}` : metric;
+    const reason = diagnosticReasons[diagnostic.reason] ?? "Reading unavailable";
+    const time = diagnostic.observedAtUtc ? localTimestamp(diagnostic.observedAtUtc) : null;
+    row.append(element("strong", null, name), element("span", "muted quiet-detail", [reason, time].filter(Boolean).join(" · ")));
+    list.append(row);
+  }
+  panel.append(list);
+  return panel;
+}
+
+function renderRoles(node, roles) {
+  const staleStatuses = [...roles, "thermal"].map((key) => hubNow() - Date.parse(node.latest?.[key]?.sampledAtUtc) > roleStaleMs);
+  const roleInputs = [node, ...staleStatuses];
+  if (lastRoleInputs?.length === roleInputs.length && roleInputs.every((value, i) => value === lastRoleInputs[i])) return;
+  lastRoleInputs = roleInputs;
+  byId("role-panels").replaceChildren(...roles.map((key) => rolePanels[key](node.latest?.[key], node)));
+  const panels = [];
+  if (node.latest?.thermal) panels.push(thermalPanel(node.latest.thermal, node));
+  if (node.latest?.diagnostics?.length) panels.push(diagnosticsPanel(node.latest.diagnostics));
+  byId("collector-details").replaceChildren(...panels);
+
+  const services = byId("services");
+  if (!node.latest?.services.length) {
+    services.replaceChildren(element("p", "empty-message", node.latest ? "No services configured." : "Awaiting a report."));
+    return;
+  }
+  const list = element("ul", "service-list");
+  for (const service of node.latest.services) {
+    const row = element("li", "service-row");
+    const badge = element("span", "badge");
+    setBadge(badge, service.status ?? "unknown");
+    row.append(element("span", null, service.name), badge);
+    list.append(row);
+  }
+  services.replaceChildren(list);
+}
+
+function availableDevices(current, points, key, idKey, labelKey) {
+  const result = new Map();
+  for (const device of current ?? []) result.set(device[idKey], device[labelKey]);
+  for (let index = points.length - 1; index >= 0; index--) {
+    for (const device of points[index][key] ?? []) {
+      if (!result.has(device[idKey])) result.set(device[idKey], device[labelKey]);
+    }
+  }
+  return result;
+}
+
+function setDeviceOptions(select, devices, saved, emptyLabel) {
+  const options = [...devices];
+  const unchanged = select.options.length === options.length && options.every(([id, label], i) => {
+    const option = select.options[i];
+    return option.value === id && option.textContent === label;
+  });
+  if (!unchanged) {
+    select.replaceChildren(...(options.length ? options.map(([id, label]) => new Option(label, id)) : [new Option(emptyLabel, "")]));
+  }
+  select.disabled = options.length === 0;
+  select.value = devices.has(saved) ? saved : options[0]?.[0] ?? "";
+  return select.value;
+}
+
+const diskSelect = byId("disk-select");
+const networkSelect = byId("network-select");
+function saveDeviceSelection() {
+  deviceChoices.set(selectedHostname, { disk: diskSelect.value, network: networkSelect.value });
+  queueRender(true);
+}
+diskSelect.addEventListener("change", saveDeviceSelection);
+networkSelect.addEventListener("change", saveDeviceSelection);
+
+function renderDetail(node) {
+  const latest = node.latest;
+  byId("node-detail").hidden = false;
+  byId("detail-name").textContent = node.hostname;
+  setBadge(byId("detail-status"), node.status);
+  byId("detail-meta").textContent = latest ? [latest.osVersion, uptime(latest.uptimeSeconds), lastSeen(node)].join(" · ") : lastSeen(node);
+  const roles = rolesFor(node);
+  const points = history.get(node.hostname) ?? [];
+  if (!operations.updateNode(node, roles, chartsNeedRender, points)) return;
+  renderRoles(node, roles);
+
+  const saved = deviceChoices.get(node.hostname);
+  const disk = setDeviceOptions(diskSelect, availableDevices(latest?.disks, points, "disks", "drive", "drive"), saved?.disk, "No drives");
+  const network = setDeviceOptions(networkSelect, availableDevices(latest?.network, points, "network", "id", "name"), saved?.network, "No interfaces");
+  const currentDisk = latest?.disks?.find((sample) => sample.drive === disk);
+  const currentNetwork = latest?.network?.find((sample) => sample.id === network);
+  elementReading("cpu-reading", percent(latest?.cpu.usagePercent), latest?.cpu.logicalCoreCount ? `${count(latest.cpu.logicalCoreCount)} logical cores` : null);
+  byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > warningPercent);
+  elementReading("memory-reading", percent(latest?.memory.usedPercent), Number.isFinite(latest?.memory.usedGb) ? `${gigabytes(latest.memory.usedGb)} / ${gigabytes(latest.memory.totalGb)}` : null);
+  byId("disk-read").textContent = throughput(currentDisk?.readMbPerSecond);
+  byId("disk-write").textContent = throughput(currentDisk?.writeMbPerSecond);
+  byId("network-download").textContent = throughput(currentNetwork?.downloadMbPerSecond);
+  byId("network-upload").textContent = throughput(currentNetwork?.uploadMbPerSecond);
+  if (chartsNeedRender) renderCharts(points, disk, network);
+}
+
+function queueRender(renderChartsToo) {
+  chartsNeedRender ||= renderChartsToo;
+  if (pendingRender) return;
+  pendingRender = true;
+  requestAnimationFrame(() => {
+    pendingRender = false;
+    const online = [...nodes.values()].filter((node) => node.status === "ONLINE").length;
+    byId("node-summary").textContent = nodes.size ? `${online} online · ${nodes.size - online} offline` : "";
+    for (const node of nodes.values()) renderCard(node);
+    const selected = nodes.get(selectedHostname);
+    if (selected) renderDetail(selected);
+    else byId("node-detail").hidden = true;
+    chartsNeedRender = false;
+  });
+}
+
+const chartSpecs = [
+  { id: "cpu", percent: true, series: [{ label: "CPU", color: "--cpu", read: (point) => point.cpuUsagePercent }] },
+  { id: "memory", percent: true, series: [{ label: "Memory", color: "--memory", read: (point) => point.memoryUsedPercent }] },
+  { id: "disk", series: [
+    { label: "Read", color: "--disk-read", read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.readMbPerSecond },
+    { label: "Write", color: "--disk-write", read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.writeMbPerSecond }
+  ] },
+  { id: "network", series: [
+    { label: "Download", color: "--network-download", read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
+    { label: "Upload", color: "--network-upload", read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.uploadMbPerSecond }
+  ] }
+];
+
+function newChart(spec) {
+  const theme = getComputedStyle(document.documentElement);
+  const formatValue = spec.formatValue ?? (spec.percent ? percent : throughput);
+  return new Chart(byId(`${spec.id}-chart`), {
+    type: "line",
+    data: {
+      datasets: spec.series.map(({ label, color }) => ({
+        label,
+        data: [],
+        borderColor: theme.getPropertyValue(color).trim(),
+        borderWidth: 2,
+        pointRadius: ({ dataset, dataIndex }) => {
+          const previous = dataset.data[dataIndex - 1];
+          const next = dataset.data[dataIndex + 1];
+          return previous?.y == null && next?.y == null ? 2.5 : 0;
+        },
+        pointHoverRadius: 3,
+        spanGaps: false
+      }))
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      parsing: false,
+      normalized: true,
+      color: "#a8b5c9",
+      interaction: { mode: "nearest", axis: "x", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: {
+          title: (items) => timeLong.format(items[0].parsed.x),
+          label: (item) => `${item.dataset.label} ${formatValue(item.parsed.y)}`
+        } }
+      },
+      scales: {
+        x: {
+          type: "linear",
+          grid: { color: "#263244" },
+          afterBuildTicks: (axis) => {
+            const step = (axis.max - axis.min) / 4;
+            axis.ticks = Array.from({ length: 5 }, (_, index) => ({ value: axis.min + index * step }));
+          },
+          ticks: { color: "#a8b5c9", maxTicksLimit: 5, maxRotation: 0, callback: (value) => timeShort.format(value), font: { size: 11 } }
+        },
+        y: {
+          min: 0,
+          max: spec.percent ? 100 : undefined,
+          suggestedMax: spec.percent ? undefined : 1,
+          grid: { color: "#2a3648" },
+          ticks: { color: "#a8b5c9", maxTicksLimit: 5, callback: spec.percent ? (value) => `${value}%` : (value) => precise.format(value), font: { size: 11 } }
+        }
+      }
+    }
+  });
+}
+
+function seriesData(points, read, device, start, maximumGap) {
+  const data = [];
+  let lastTime;
+  for (const point of points) {
+    const x = Date.parse(point.receivedAtUtc);
+    if (x < start) continue;
+    if (lastTime !== undefined && x - lastTime > maximumGap) data.push({ x: lastTime + 1, y: null });
+    data.push({ x, y: read(point, device) ?? null });
+    lastTime = x;
+  }
+  return data;
+}
+
+function drawChart(spec, points, device, maximumGap = gapMs) {
+  const end = hubNow();
+  const start = end - historyWindowMs;
+  spec.chart ??= newChart(spec);
+  for (const [i, series] of spec.series.entries()) {
+    spec.chart.data.datasets[i].data = seriesData(points, series.read, device, start, maximumGap);
+  }
+  spec.chart.options.scales.x.min = start;
+  spec.chart.options.scales.x.max = end;
+  spec.chart.update("none");
+}
+
+function renderCharts(points, disk, network) {
+  if (typeof Chart === "undefined") {
+    byId("chart-error").hidden = false;
+    return;
+  }
+  const devices = { disk, network };
+  for (const spec of chartSpecs) drawChart(spec, points, devices[spec.id]);
+}
+
+function trimHistory() {
+  const oldest = hubNow() - historyWindowMs;
+  for (const points of history.values()) {
+    let expired = 0;
+    while (expired < points.length && Date.parse(points[expired].receivedAtUtc) <= oldest) expired++;
+    if (expired) points.splice(0, expired);
+  }
+}
+
+const stream = new EventSource("/api/stream");
+const operations = createOperations({ selectNode, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, liveGap: gapMs });
+stream.addEventListener("snapshot", (event) => {
+  const data = JSON.parse(event.data);
+  setClock(data.serverTimeUtc);
+  nodes.clear();
+  history.clear();
+  const ordered = [...data.nodes].sort((a, b) => nodeRank(a) - nodeRank(b) || a.hostname.localeCompare(b.hostname));
+  for (const node of ordered) nodes.set(node.hostname, node);
+  for (const [hostname, points] of Object.entries(data.history)) history.set(hostname, points);
+  for (const [hostname, card] of cards) {
+    if (nodes.has(hostname)) continue;
+    card.remove();
+    cards.delete(hostname);
+  }
+  if (!nodes.has(selectedHostname)) selectedHostname = nodes.keys().next().value;
+  operations.setSnapshot(data.activeAlerts);
+  trimHistory();
+  setConnection("live", "Live connection");
+  queueRender(true);
+});
+stream.addEventListener("sample", (event) => {
+  const { node, point } = JSON.parse(event.data);
+  const statusChanged = nodes.get(node.hostname)?.status !== node.status;
+  nodes.set(node.hostname, node);
+  if (statusChanged) operations.updateAlertReadings(node.hostname);
+  const points = history.get(node.hostname) ?? [];
+  if (points.at(-1)?.receivedAtUtc === point.receivedAtUtc) points.pop();
+  points.push(point);
+  history.set(node.hostname, points);
+  trimHistory();
+  queueRender(node.hostname === selectedHostname);
+});
+stream.addEventListener("status", (event) => {
+  const { node } = JSON.parse(event.data);
+  const statusChanged = nodes.get(node.hostname)?.status !== node.status;
+  nodes.set(node.hostname, node);
+  if (statusChanged) operations.updateAlertReadings(node.hostname);
+  queueRender(false);
+});
+stream.addEventListener("alert", (event) => operations.handleAlert(JSON.parse(event.data)));
+stream.addEventListener("error", () => setConnection("reconnecting", "Reconnecting…"));
+
+setInterval(() => {
+  trimHistory();
+  queueRender(true);
+}, 5000);

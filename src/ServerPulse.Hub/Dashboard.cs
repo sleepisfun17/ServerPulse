@@ -1,0 +1,146 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading.Channels;
+using Microsoft.AspNetCore.Http.Features;
+using ServerPulse.Contracts;
+
+namespace ServerPulse.Hub;
+
+internal static class Dashboard
+{
+    public static void MapAssets(WebApplication app)
+    {
+        MapAsset(app, "/", "index.html", "text/html; charset=utf-8");
+        MapAsset(app, "/index.html", "index.html", "text/html; charset=utf-8");
+        MapAsset(app, "/dashboard.css", "dashboard.css", "text/css; charset=utf-8");
+        MapAsset(app, "/dashboard.js", "dashboard.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/operations.js", "operations.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
+        MapAsset(app, "/chartjs-color-LICENSE.md", "chartjs-color-LICENSE.md", "text/plain; charset=utf-8");
+    }
+
+    public static async Task StreamAsync(HttpContext context, NodeStore store, IHostApplicationLifetime lifetime)
+    {
+        var subscription = store.Subscribe();
+        if (subscription is null)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            context.Response.Headers.RetryAfter = "3";
+            return;
+        }
+
+        using var lifetimeToken = CancellationTokenSource.CreateLinkedTokenSource(
+            context.RequestAborted, lifetime.ApplicationStopping);
+        var stopping = lifetimeToken.Token;
+        var response = context.Response;
+        response.ContentType = "text/event-stream";
+        response.Headers.CacheControl = "no-cache, no-transform";
+        response.Headers["X-Accel-Buffering"] = "no";
+        context.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
+
+        try
+        {
+            var snapshot = JsonSerializer.Serialize(subscription.Snapshot, HubJson.Context.DashboardSnapshot);
+            await WriteAsync(response, $"retry: 3000\nevent: snapshot\ndata: {snapshot}\n\n", stopping);
+            await foreach (var update in subscription.Events.Reader.ReadAllAsync(stopping))
+            {
+                if (update == DashboardEvent.Heartbeat)
+                {
+                    await WriteAsync(response, ": heartbeat\n\n", stopping);
+                    continue;
+                }
+
+                var data = update switch
+                {
+                    { Alert: { } alert } => JsonSerializer.Serialize(alert, HubJson.Context.AlertTransition),
+                    { Point: { } point } => JsonSerializer.Serialize(new DashboardSample(update.Node!, point),
+                        HubJson.Context.DashboardSample),
+                    _ => JsonSerializer.Serialize(new DashboardStatus(update.Node!), HubJson.Context.DashboardStatus)
+                };
+                await WriteAsync(response, $"event: {update.Name}\ndata: {data}\n\n", stopping);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            if (!stopping.IsCancellationRequested)
+                context.Abort();
+        }
+        catch (IOException)
+        {
+            context.Abort();
+        }
+        finally
+        {
+            store.Unsubscribe(subscription);
+        }
+    }
+
+    private static void MapAsset(WebApplication app, string route, string name, string contentType)
+    {
+        app.MapGet(route, IResult (HttpResponse response) =>
+        {
+            var stream = typeof(Dashboard).Assembly.GetManifestResourceStream($"ServerPulse.Web.{name}");
+            if (stream is null)
+                return Results.NotFound();
+
+            response.Headers.CacheControl = "no-cache";
+            response.Headers.XContentTypeOptions = "nosniff";
+            response.Headers.ContentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'self'";
+            return Results.Stream(stream, contentType);
+        });
+    }
+
+    private static async Task WriteAsync(HttpResponse response, string message, CancellationToken stoppingToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        await response.WriteAsync(message, timeout.Token);
+        await response.Body.FlushAsync(timeout.Token);
+    }
+}
+
+internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest);
+internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
+    DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts);
+internal sealed record DashboardSample(NodeStatus Node, ChartPoint Point);
+internal sealed record DashboardStatus(NodeStatus Node);
+internal sealed record DashboardSubscription(DashboardSnapshot Snapshot, Channel<DashboardEvent> Events);
+
+internal sealed record DashboardEvent(string Name, NodeStatus? Node = null, ChartPoint? Point = null, AlertTransition? Alert = null)
+{
+    public static DashboardEvent Heartbeat { get; } = new("heartbeat");
+}
+
+internal sealed record ChartPoint(DateTimeOffset ReceivedAtUtc, double? CpuUsagePercent, double? MemoryUsedPercent,
+    ChartDisk[]? Disks, NetworkMetrics[]? Network)
+{
+    public static ChartPoint From(MetricSample sample, DateTimeOffset receivedAt) => new(receivedAt,
+        sample.Cpu.UsagePercent, sample.Memory.UsedPercent,
+        sample.Disks?.Select(disk => new ChartDisk(disk.Drive, disk.ReadMbPerSecond, disk.WriteMbPerSecond)).ToArray(),
+        sample.Network);
+}
+
+internal sealed record ChartDisk(string Drive, double? ReadMbPerSecond, double? WriteMbPerSecond);
+
+internal sealed record AgentCheck(string Hostname);
+
+internal static class HubJson
+{
+    public static HubJsonContext Context { get; } = new(new JsonSerializerOptions
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new UtcDateTimeOffsetConverter() }
+    });
+}
+
+[JsonSerializable(typeof(NodeStatus[]))]
+[JsonSerializable(typeof(DashboardSnapshot))]
+[JsonSerializable(typeof(DashboardSample))]
+[JsonSerializable(typeof(DashboardStatus))]
+[JsonSerializable(typeof(AlertTransition))]
+[JsonSerializable(typeof(HourlyPeaksResponse))]
+[JsonSerializable(typeof(HourlyCheckpoint))]
+[JsonSerializable(typeof(RoleHistoryResponse))]
+[JsonSerializable(typeof(AgentCheck))]
+internal sealed partial class HubJsonContext : JsonSerializerContext;

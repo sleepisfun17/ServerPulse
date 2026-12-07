@@ -1,0 +1,136 @@
+namespace ServerPulse.Contracts;
+
+public static class MetricValidation
+{
+    public static string? Validate(MetricSample sample)
+    {
+        if (sample.SchemaVersion is not (1 or 2))
+        {
+            return "Expected schemaVersion 1 or 2.";
+        }
+
+        if (sample.SchemaVersion == 1 && (sample.Thermal is not null || sample.Diagnostics is not null ||
+            sample.HyperV?.Vms?.Any(vm => vm?.VmId is not null) == true))
+        {
+            return "Thermal, diagnostics and VM identity require schemaVersion 2.";
+        }
+
+        if (!HasText(sample.Hostname, 255) || !HasText(sample.NodeRole, 128) || !HasText(sample.OsVersion, 256) ||
+            sample.UptimeSeconds < 0)
+        {
+            return "Invalid node identity or uptime.";
+        }
+
+        if (sample.Cpu is null || sample.Memory is null || !IsPercent(sample.Cpu.UsagePercent) ||
+            sample.Cpu.LogicalCoreCount is <= 0 || !IsPercent(sample.Memory.UsedPercent) ||
+            !AreNonnegative(sample.Memory.UsedGb, sample.Memory.AvailableGb, sample.Memory.TotalGb))
+        {
+            return "Invalid CPU or memory metrics.";
+        }
+
+        if (sample.Disks is { } disks && !ValidRows(disks, disk => disk.Drive, IsDisk))
+        {
+            return "Invalid or duplicate drive metrics.";
+        }
+
+        if (sample.Network is { } adapters && !ValidRows(adapters, adapter => adapter.Id, IsNetworkAdapter))
+        {
+            return "Invalid or duplicate network adapter metrics.";
+        }
+
+        if (sample.Services is null || !ValidRows(sample.Services, service => service.Name, IsService))
+        {
+            return "Invalid or duplicate service metrics.";
+        }
+
+        if (sample.HyperV is { } hyperV &&
+            (!IsModuleStatus(hyperV.Status, hyperV.SampledAtUtc) ||
+            (hyperV.Vms is { } vms && !ValidVmInventory(vms))))
+        {
+            return "Invalid Hyper-V metrics.";
+        }
+
+        if (sample.Sql is { } sql && (!IsModuleStatus(sql.Status, sql.SampledAtUtc) ||
+            !HasText(sql.InstanceName, 128) || sql.UserConnections is < 0 || sql.TotalServerMemoryKb is < 0 ||
+            !IsPercent(sql.BufferCacheHitRatioPercent)))
+        {
+            return "Invalid SQL metrics.";
+        }
+
+        if (sample.FileServer is { } fileServer &&
+            (!IsModuleStatus(fileServer.Status, fileServer.SampledAtUtc) || fileServer.SmbSessions is < 0))
+        {
+            return "Invalid file server metrics.";
+        }
+
+        if (sample.Thermal is { } thermal &&
+            (!IsModuleStatus(thermal.Status, thermal.SampledAtUtc) ||
+            (thermal.Zones is { } zones && (zones.Length > 64 || !ValidRows(zones, zone => zone.Name, IsThermalZone)))))
+        {
+            return "Invalid or duplicate thermal zone metrics.";
+        }
+
+        if (sample.Diagnostics is { } diagnostics && (diagnostics.Length > 64 || diagnostics.Any(item => !IsDiagnostic(item))))
+        {
+            return "Invalid collector diagnostics.";
+        }
+
+        return null;
+    }
+
+    private static bool IsDisk(DiskMetrics disk) =>
+        disk.Drive is { Length: 2 } && char.IsAsciiLetter(disk.Drive[0]) && disk.Drive[1] == ':' &&
+        IsPercent(disk.UsedPercent) &&
+        AreNonnegative(disk.UsedGb, disk.FreeGb, disk.TotalGb, disk.ReadMbPerSecond, disk.WriteMbPerSecond);
+
+    private static bool IsNetworkAdapter(NetworkMetrics adapter) =>
+        HasText(adapter.Id, 256) && HasText(adapter.Name, 256) &&
+        AreNonnegative(adapter.UploadMbPerSecond, adapter.DownloadMbPerSecond);
+
+    private static bool IsService(ServiceMetrics service) =>
+        HasText(service.Name, 256) && service.Status is null or "Running" or "Stopped" or "Paused" or
+            "StartPending" or "StopPending" or "ContinuePending" or "PausePending";
+
+    private static bool IsVm(VmMetrics? vm) =>
+        vm is not null && HasText(vm.Name, 256) && vm.State is "Running" or "Off" or "Paused" or "Saved" or "Other" &&
+        AreNonnegative(vm.AssignedRamGb) && IsPercent(vm.CpuPercent) && (vm.VmId is null || HasText(vm.VmId, 128));
+
+    private static bool ValidVmInventory(VmMetrics[] vms)
+    {
+        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        return vms.All(vm => IsVm(vm) && (vm.VmId is null || ids.Add(vm.VmId)));
+    }
+
+    private static bool IsThermalZone(ThermalZoneMetrics zone) =>
+        HasText(zone.Name, 256) && zone.TemperatureCelsius is null or > -273.15 and <= 1000 &&
+        IsPercent(zone.PassiveLimitPercent) && zone.ThrottleReason is null or "none" or "thermal" or "electrical";
+
+    private static bool IsDiagnostic(MetricDiagnostic? item) =>
+        item is not null && HasText(item.Metric, 128) && (item.Subject is null || HasText(item.Subject, 256)) &&
+        item.Reason is "warmingUp" or "providerMissing" or "accessDenied" or "readFailed";
+
+    private static bool IsModuleStatus(string status, DateTimeOffset? sampledAtUtc) =>
+        status == "warmingUp" || (sampledAtUtc is not null && status is "ok" or "partial" or "unavailable");
+
+    private static bool ValidRows<T>(T[] rows, Func<T, string> key, Func<T, bool> isValid) where T : class
+    {
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var row in rows)
+        {
+            if (row is null || !isValid(row) || !keys.Add(key(row)))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool HasText(string? text, int maxLength) =>
+        !string.IsNullOrWhiteSpace(text) && text.Length <= maxLength;
+
+    private static bool IsPercent(double? value) => value is null or >= 0 and <= 100;
+
+    private static bool AreNonnegative(params double?[] values) =>
+        values.All(value => value is null or >= 0 and < double.PositiveInfinity);
+}

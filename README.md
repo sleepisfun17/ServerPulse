@@ -1,0 +1,92 @@
+# ServerPulse
+
+ServerPulse monitors Windows machines on your LAN. The Agent pushes a sample every five seconds by default. The Hub serves the dashboard, retains one hour of detailed metrics per node in memory, and saves seven days of hourly summaries locally. The live charts start fresh after a Hub restart. The Hourly Peaks tab restores the saved summaries.
+
+## Use the published v2 build
+
+The ready-to-deploy Windows x64 packages are in `artifacts\publish-v2\Hub` and `artifacts\publish-v2\Agent`. Each folder contains the executable and its matching `appsettings.json`. Copy the appropriate pair and `Install-ServerPulse.ps1` to each deployment machine. The executables include the .NET runtime.
+
+Choose one Windows machine for the Hub and run an Agent on each machine you want to monitor. If a monitored machine also hosts the Hub, run both components there.
+
+## Build from source
+
+Use the .NET 10 SDK on the build machine. From the solution directory, run:
+
+```powershell
+dotnet build ServerPulse.slnx
+.\Publish.ps1
+```
+
+`Publish.ps1` writes to `artifacts\publish` by default. Pass `-OutputDirectory` to select another location. The Hub executable bundles the dashboard and Chart.js. A normal startup can extract bundled native .NET components into the service account's temporary directory.
+
+## Configure the Hub
+
+1. Set `Hub:ApiKey` in the staged Hub settings, or supply `Hub__ApiKey` to the Hub process. Use a random shared key made up of printable ASCII characters without spaces. Protect the settings and certificate with filesystem permissions.
+2. Set the keys under `Hub:Nodes` to the actual Windows computer names. In particular, replace the example `SQL-VM` key with your SQL machine's name and keep its value as `Sql`. Run `hostname` on a monitored machine to check its name. The roster values are the labels shown before the first sample arrives.
+3. Configure HTTPS with a trusted internal certificate. The default listener is local HTTP at `http://127.0.0.1:5080` for testing. To bind the LAN interface, add the following `Kestrel` section at the top level of the Hub settings, alongside `Hub`.
+
+```json
+"Kestrel": {
+  "Endpoints": {
+    "Lan": {
+      "Url": "https://192.168.10.25:7043",
+      "Certificate": {
+        "Path": "C:\\ServerPulse\\serverpulse.pfx"
+      }
+    }
+  }
+}
+```
+
+Replace the example address, port, and certificate path for your LAN. If the PFX uses a password, supply `Kestrel__Endpoints__Lan__Certificate__Password` to the Hub process or set `Password` in its protected deployment settings. Restrict inbound TCP access to the selected port and internal subnets in the Windows firewall. Use the certificate's DNS name for the Agent URLs and dashboard. For an internal certificate authority, make sure its certificate chain is trusted by the installer and by the Agent service accounts. Browser read access is available to clients that can reach the listener, and the shared key authenticates write requests.
+
+The default `Hub:HistoryPath` is `data/hourly-peaks.json` beside the Hub executable. The installer grants the Hub service account Modify access to that directory. For a custom directory, create it and grant that account Modify access before installing. The dashboard shows when history is held in memory because local saves are unavailable.
+
+## Configure the Agents
+
+In each Agent's staged `appsettings.json`, set `Agent:HubUrl` to the Hub base URL, for example `https://serverpulse.internal.example:7043`. Set `Agent:ApiKey` or `Agent__ApiKey` to the Hub's shared key. Set the role and service names to match the machine.
+
+| Node | `NodeRole` | Enable | `Services` example |
+|---|---|---|---|
+| `SERVER-VM` | `HyperV` | `EnableHyperV` | `["vmms"]` |
+| Actual SQL computer name | `Sql` | `EnableSqlMetrics` | `["MSSQLSERVER"]` |
+| `SERVER-FL` | `FileServer` | `EnableFileServerMetrics` | `["LanmanServer"]` |
+
+The flags default to `false`. Enable `EnableThermalMetrics` on a physical host to try the Windows thermal-zone counters at the role sampling interval. The dashboard labels these readings by Windows thermal zone and shows unavailable values when the platform exposes no usable data. For a named SQL instance, use the instance name alone in `SqlInstanceName` and configure the matching Windows service name, for example `MSSQL$SQLEXPRESS`. SQL metrics come from Windows counters and use the Windows process identity. `SampleIntervalSeconds` defaults to 5 and accepts 1–14 seconds. `RoleIntervalSeconds` defaults to 20 and accepts 15–30 seconds.
+
+You can start each executable in a console to verify its connection and permissions. Stop any foreground copies on the deployment machine before registering the services. For same-machine testing, set `Agent:HubUrl` to the loopback HTTP listener and add that machine's hostname to the Hub roster. The Agent uses HTTPS for all other destinations.
+
+## Run as Windows Services
+
+Configure the staged `appsettings.json` before first installation. From an elevated Windows PowerShell prompt, install the Hub first, then run the Agent command on each monitored machine. Replace the staging paths and HTTPS address with your own. The installer prompts for the service account on first install and preserves the registered account and deployed settings on updates.
+
+```powershell
+.\Install-ServerPulse.ps1 -Component Hub -PublishDirectory 'C:\ServerPulse-Staging\Hub' `
+    -HubUrl 'https://serverpulse.internal.example:7043'
+
+.\Install-ServerPulse.ps1 -Component Agent -PublishDirectory 'C:\ServerPulse-Staging\Agent'
+```
+
+The default install directory is `%ProgramFiles%\ServerPulse\Hub` or `%ProgramFiles%\ServerPulse\Agent`. Use `-InstallDirectory` to specify an existing or custom install location. Add `-CheckOnly` to probe a running Hub or validate an Agent connection without installing services. From the Agent directory, `.\ServerPulse.Agent.exe --check` also verifies TLS, the key, and the roster entry using the local settings. The read-only check can use variables from your current shell. Use persistent settings or a machine or service environment for installed services. Installation waits for a fresh sample after the Agent service starts.
+
+Grant each service account the **Log on as a service** right and access to its local counters. The Hub account needs read access to the HTTPS certificate. The Hyper-V Agent account also needs access to the local Hyper-V WMI provider. The installer configures three recovery attempts after unexpected exits. A deliberate service stop leaves the service stopped.
+
+After installation, open the Hub's HTTPS address in a browser. Each Agent should appear **Online** after its first accepted sample.
+
+For upgrades, copy the new publish to a staging directory and rerun the installer with the same install directory. The v2 Hub accepts both ingest versions. Keep the previous executables available for rollback. To roll back to v1, stop each Agent service, restore its saved v1 executable, and restart it. Then stop the Hub service, restore its saved v1 executable, and restart it.
+
+## API and dashboard
+
+| Endpoint | Behavior |
+|---|---|
+| `POST /api/ingest` | Accepts version 1 or 2 JSON with `X-Api-Key`. A successful write returns `204`. |
+| `POST /api/agent/check` | Checks a JSON `hostname` and `X-Api-Key`. A successful check returns `204` without recording a sample. |
+| `GET /api/nodes` | Returns the configured roster, each node's last Hub receipt time, its online status, and its latest retained sample. |
+| `GET /api/nodes/{hostname}/hourly-peaks` | Returns seven days of completed hourly usage summaries and the current partial hour when available. |
+| `GET /api/nodes/{hostname}/role-history` | Returns the last hour of distinct Hyper-V, SQL, and SMB observations available for the node. |
+| `GET /api/stream` | Streams the initial chart history and active alerts, followed by sample, status, and alert events. |
+| `GET /` | Serves the dashboard with live charts, an Hourly Peaks tab, role charts, alerts, and collector diagnostics. |
+
+The Hub marks a node offline once its last accepted push is older than 15 seconds. For alerts, nodes awaiting a first sample get a 60-second startup grace. High CPU alerts require 60 seconds above 85% and clear after 30 seconds at or below 80%. Drive alerts open above 85% and clear at or below 80%. Service alerts open after two consecutive stopped readings and clear when the service reports running. The Hub writes alert and recovery transitions to its Windows Application log.
+
+Hourly averages and time above threshold are estimates across consecutive readings. Observation gaps are excluded. Reported thermal throttling counts Windows thermal-zone signals and treats electrical limiting separately. Drive capacity and I/O use local fixed drive letters.

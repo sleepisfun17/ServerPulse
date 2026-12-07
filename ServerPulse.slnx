@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ServerPulse.Agent/ServerPulse.Agent.csproj" />
+    <Project Path="src/ServerPulse.Contracts/ServerPulse.Contracts.csproj" />
+    <Project Path="src/ServerPulse.Hub/ServerPulse.Hub.csproj" />
+  </Folder>
+</Solution>
