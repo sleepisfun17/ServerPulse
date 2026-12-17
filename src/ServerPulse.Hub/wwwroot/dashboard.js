@@ -545,7 +545,12 @@ stream.addEventListener("status", (event) => {
 stream.addEventListener("alert", (event) => operations.handleAlert(JSON.parse(event.data)));
 stream.addEventListener("error", () => setConnection("reconnecting", "Reconnecting…"));
 
-setInterval(() => {
+// Hidden tabs skip the redraw; returning to the tab redraws at once.
+function refreshView() {
+  if (document.hidden) return;
   trimHistory();
   queueRender(true);
-}, 5000);
+}
+
+setInterval(refreshView, 5000);
+document.addEventListener("visibilitychange", refreshView);

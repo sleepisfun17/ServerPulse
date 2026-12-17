@@ -190,3 +190,10 @@ tbody tr:last-child > * { border-bottom: 0; }
   .node-detail { margin-top: 1.7rem; }
   .charts, .detail-sidebar { grid-template-columns: 1fr; gap: .7rem; }
 }
+
+/* Touch targets: 44px on touch-sized screens, 36px on desktop (>= 48rem). */
+:root { --tap-size: 44px; }
+@media (min-width: 48rem) { :root { --tap-size: 36px; } }
+.detail-tabs button, select, .alert-node, .alerts-panel summary, .node-card { min-height: var(--tap-size); }
+.detail-tabs button, .alert-node, .alerts-panel summary { display: inline-flex; align-items: center; }
+select { font-size: .85rem; }
