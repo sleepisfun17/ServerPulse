@@ -1,0 +1,85 @@
+# Pushing a version tag (for example v2.0.1) builds the self-contained Hub and Agent and creates a DRAFT release
+# with one zip per component. Nothing is published automatically: review the draft on GitHub and publish it by hand.
+# Before tagging, bump <Version> in Directory.Build.props and add a "## [x.y.z]" section to CHANGELOG.md;
+# this workflow stops if the tag and the version differ.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      # Every restore, including the one inside dotnet publish, must match the committed lock files.
+      RestoreLockedMode: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - name: Check the tag matches the version
+        id: version
+        shell: pwsh
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $version = ([xml](Get-Content Directory.Build.props -Raw)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+          if ("v$version" -ne $tag) { throw "Tag $tag does not match <Version>$version</Version> in Directory.Build.props." }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Record toolchain versions
+        run: dotnet --info
+
+      - name: Restore packages from the lock files
+        run: dotnet restore ServerPulse.slnx
+
+      - name: Run the tests
+        run: dotnet test ServerPulse.slnx -c Release --no-restore
+
+      - name: Publish the Hub and Agent
+        shell: pwsh
+        run: ./Publish.ps1 -OutputDirectory artifacts/publish
+
+      - name: Zip the packages
+        id: zip
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          New-Item -ItemType Directory -Force dist | Out-Null
+          foreach ($component in 'Hub', 'Agent') {
+              $folder = "artifacts/publish/$component"
+              if (-not (Test-Path "$folder/ServerPulse.$component.exe")) { throw "ServerPulse.$component.exe is missing from the publish output." }
+              if (-not (Test-Path "$folder/appsettings.json")) { throw "appsettings.json is missing from the $component publish output." }
+              Copy-Item Install-ServerPulse.ps1 $folder
+              Compress-Archive -Path "$folder/*" -DestinationPath "dist/ServerPulse-$component-$version-win-x64.zip"
+          }
+
+      - name: Keep the packages as workflow artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ServerPulse-${{ steps.version.outputs.version }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $zips = (Get-ChildItem dist -Filter *.zip).FullName
+          ./scripts/release-notes.ps1 -Version $version -Files $zips | Set-Content -Encoding utf8 release-notes.md
+          gh release create '${{ github.ref_name }}' @zips --draft --verify-tag --title "ServerPulse $version" --notes-file release-notes.md

@@ -1,21 +1,42 @@
+# Builds ServerPulse and runs the unit tests on every push to main and every pull request.
 name: CI
 
 on:
   push:
     branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
   pull_request:
     branches: [main]
+    paths-ignore: ['**.md', 'LICENSE']
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: global.json
-      - run: dotnet build ServerPulse.slnx -c Release
+
+      - name: Record toolchain versions
+        run: dotnet --info
+
+      # Fails when a package version differs from the committed packages.lock.json files.
+      - name: Restore packages from the lock files
+        run: dotnet restore ServerPulse.slnx --locked-mode
+
+      - run: dotnet build ServerPulse.slnx -c Release --no-restore
       - run: dotnet test ServerPulse.slnx -c Release --no-build

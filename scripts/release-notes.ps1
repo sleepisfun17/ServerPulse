@@ -1,0 +1,21 @@
+# Writes the release notes for one version: its CHANGELOG.md section, install notes and the SHA-256 of each zip.
+# Used by .github/workflows/release.yml; preview locally: pwsh scripts/release-notes.ps1 -Version 2.0.0
+param([Parameter(Mandatory)][string]$Version, [string[]]$Files = @())
+$ErrorActionPreference = 'Stop'
+$repo = Split-Path $PSScriptRoot -Parent
+$lines = Get-Content (Join-Path $repo 'CHANGELOG.md')
+$start = [Array]::FindIndex($lines, [Predicate[string]]{ param($l) $l -eq "## [$Version]" })
+if ($start -lt 0) { throw "CHANGELOG.md has no '## [$Version]' section." }
+$end = [Array]::FindIndex($lines, $start + 1, [Predicate[string]]{ param($l) $l -like '## *' })
+if ($end -lt 0) { $end = $lines.Count }
+$section = ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
+$out = @(
+    $section
+    ''
+    '**Installing:** unzip the Hub and Agent packages on the target machines, edit `appsettings.json`, then run `Install-ServerPulse.ps1` from an elevated Windows PowerShell prompt. See the [README](https://github.com/sleepisfun17/ServerPulse#run-as-windows-services). Executables are self-contained win-x64 and unsigned.'
+)
+foreach ($file in $Files) {
+    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+    $out += @('', "SHA-256 of ``$(Split-Path $file -Leaf)``: ``$hash``")
+}
+$out -join "`n"

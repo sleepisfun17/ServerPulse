@@ -1,0 +1,8 @@
+# Changelog
+
+## [2.0.0]
+
+- Agent schema version 2 adds thermal readings, collector diagnostics and Hyper-V VM ids. The Hub still accepts version 1 Agents.
+- Alert thresholds are configurable under `Hub:Alerts`, memory alerts were added, and stale alerts clear when a drive or service disappears.
+- The Hub can post alert and recovery transitions to a Discord webhook.
+- Unit and endpoint tests run in CI. Package versions are locked with `packages.lock.json`.

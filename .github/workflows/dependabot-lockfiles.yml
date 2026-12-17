@@ -1,0 +1,95 @@
+# Dependabot bumps a version in a csproj but does not update every packages.lock.json that
+# depends on it (projects reach packages through project references), so CI's
+# --locked-mode restore fails. This workflow regenerates the lock files on Dependabot pull requests, pushes
+# the result to the pull request branch, and starts CI on the new commit.
+#
+# The restore runs with a read-only token; only the second job, which runs no repository code, can push.
+# A push made with GITHUB_TOKEN does not start other workflows, so CI is started with workflow_dispatch.
+name: Dependabot lock files
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths: ['Directory.Build.props', '**/packages.lock.json', '**/*.csproj']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependabot-lockfiles-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  regenerate:
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    outputs:
+      patch: ${{ steps.diff.outputs.patch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      # The solution restore covers every packages.lock.json in the repository.
+      - name: Regenerate the lock files
+        run: |
+          dotnet restore ServerPulse.slnx --force-evaluate
+
+      - name: Collect the lock file changes
+        id: diff
+        shell: pwsh
+        run: |
+          $patch = git diff -- '*packages.lock.json' | Out-String
+          if ([string]::IsNullOrWhiteSpace($patch)) {
+            Write-Output 'The lock files already match.'
+            exit 0
+          }
+          git diff --stat -- '*packages.lock.json'
+          $encoded = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($patch))
+          "patch=$encoded" >> $env:GITHUB_OUTPUT
+
+  push:
+    needs: regenerate
+    if: needs.regenerate.outputs.patch != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    env:
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      # Only lock files may change; anything else in the patch is refused.
+      - name: Apply and push the lock file changes
+        env:
+          PATCH: ${{ needs.regenerate.outputs.patch }}
+        run: |
+          printf '%s' "$PATCH" | base64 --decode > "$RUNNER_TEMP/lockfiles.patch"
+          git apply --include='*packages.lock.json' --include='*/packages.lock.json' "$RUNNER_TEMP/lockfiles.patch"
+          if git status --porcelain | grep -v 'packages.lock.json$'; then
+            echo 'The patch changed files other than lock files.' >&2
+            exit 1
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -am 'Update lock files for the package bump'
+          # No force push: if Dependabot pushed again meanwhile, this fails and the new push runs this workflow again.
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Start CI on the updated branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
