@@ -4,12 +4,12 @@ Start here when picking up work.
 
 ## Waiting for a person
 
-- Push `v2.0.0` and confirm the Release and CI workflows run, the draft release has both zips, and the Hub zip installs on a test machine.
+- Review the `v2.0.1` draft release (both zips present, notes correct), install the Hub zip on a test machine, then publish it. The `v2.0.0` tag and draft were removed; its changelog section stays as the history of the first 2.x features.
 - Open the dashboard in light and dark at phone and desktop width. Check node card selection, badges, chart colors, the header toggle and the taller selects.
 - Give one Agent its own `Hub:NodeKeys` key and confirm it reports while the shared key is rejected for that node.
 - Send a real alert to a Discord webhook and a recovery message.
 - Run the Agent with each role enabled (Hyper-V, SQL, file server, thermal) on the matching machine.
-- Point the README download instructions at the GitHub Releases page once a release exists.
+- Publish the 2.0.1 draft so the README download link at the GitHub Releases page works.
 
 ## Open work
 
