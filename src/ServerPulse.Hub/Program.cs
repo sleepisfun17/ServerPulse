@@ -6,6 +6,7 @@ using ServerPulse.Contracts;
 using ServerPulse.Hub;
 
 const int maxSampleBytes = 64 * 1024;
+const int MinimumApiKeyLength = 16;
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
@@ -25,6 +26,9 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["urls"])
 var key = builder.Configuration["Hub:ApiKey"];
 if (string.IsNullOrWhiteSpace(key) || key.Any(character => character is < '!' or > '~'))
     throw new InvalidOperationException("Set Hub:ApiKey or Hub__ApiKey to printable ASCII characters without spaces.");
+
+if (key.Length < MinimumApiKeyLength)
+    throw new InvalidOperationException($"Hub:ApiKey must be at least {MinimumApiKeyLength} characters.");
 
 var keyHash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
 var roster = builder.Configuration.GetSection("Hub:Nodes").GetChildren()

@@ -21,7 +21,7 @@ dotnet build ServerPulse.slnx
 
 ## Configure the Hub
 
-1. Set `Hub:ApiKey` in the staged Hub settings, or supply `Hub__ApiKey` to the Hub process. Use a random shared key made up of printable ASCII characters without spaces. Protect the settings and certificate with filesystem permissions.
+1. Set `Hub:ApiKey` in the staged Hub settings, or supply `Hub__ApiKey` to the Hub process. Use a random shared key of at least 16 printable ASCII characters without spaces; the Hub refuses to start with a shorter key. Protect the settings and certificate with filesystem permissions.
 2. Set the keys under `Hub:Nodes` to the actual Windows computer names. In particular, replace the example `SQL-VM` key with your SQL machine's name and keep its value as `Sql`. Run `hostname` on a monitored machine to check its name. The roster values are the labels shown before the first sample arrives.
 3. Configure HTTPS with a trusted internal certificate. The default listener is local HTTP at `http://127.0.0.1:5080` for testing. To bind the LAN interface, add the following `Kestrel` section at the top level of the Hub settings, alongside `Hub`.
 
