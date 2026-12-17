@@ -1,0 +1,39 @@
+# Checks documentation changes, which ci.yml skips: relative links in Markdown must resolve and the change must have no
+# whitespace errors. No network access is needed and nothing is built.
+name: Docs
+
+on:
+  push:
+    branches: [main]
+    paths: ['**.md', 'docs/**', 'scripts/check-docs.ps1', '.github/workflows/docs.yml']
+  pull_request:
+    paths: ['**.md', 'docs/**', 'scripts/check-docs.ps1', '.github/workflows/docs.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check-docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check links and whitespace
+        shell: pwsh
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          # The commit the change is compared with: the pull request base, or the previous tip of the pushed branch.
+          # A new branch or a manual run has none, so only the links are checked.
+          $base = if ($env:PR_BASE) { $env:PR_BASE } elseif ($env:PUSH_BEFORE -and $env:PUSH_BEFORE -notmatch '^0+$') { $env:PUSH_BEFORE } else { '' }
+          if ($base) { git cat-file -e "$base^{commit}" 2>$null; if ($LASTEXITCODE -ne 0) { $base = '' } }
+          ./scripts/check-docs.ps1 -DiffBase $base

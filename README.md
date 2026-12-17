@@ -4,7 +4,7 @@ ServerPulse monitors Windows machines on your LAN. The Agent pushes a sample eve
 
 ## Use the published v2 build
 
-The ready-to-deploy Windows x64 packages are in `artifacts\publish-v2\Hub` and `artifacts\publish-v2\Agent`. Each folder contains the executable and its matching `appsettings.json`. Copy the appropriate pair and `Install-ServerPulse.ps1` to each deployment machine. The executables include the .NET runtime.
+Download `ServerPulse-Hub-<version>-win-x64.zip` and `ServerPulse-Agent-<version>-win-x64.zip` from the [GitHub Releases](https://github.com/sleepisfun17/ServerPulse/releases) page. Each zip contains the executable, its matching `appsettings.json` and `Install-ServerPulse.ps1`. Unzip the Hub package on the Hub machine and the Agent package on each monitored machine. The executables include the .NET runtime.
 
 Choose one Windows machine for the Hub and run an Agent on each machine you want to monitor. If a monitored machine also hosts the Hub, run both components there.
 

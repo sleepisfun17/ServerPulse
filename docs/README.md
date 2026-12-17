@@ -1,0 +1,22 @@
+# Documentation
+
+| File | Purpose |
+| --- | --- |
+| [../README.md](../README.md) | Install, configure and operate ServerPulse |
+| [../AGENTS.md](../AGENTS.md) | Architecture, conventions and release steps for coding agents |
+| [ROADMAP.md](ROADMAP.md) | Open work and checks waiting for a person |
+| [../CHANGELOG.md](../CHANGELOG.md) | Release history; feeds the GitHub Release notes |
+
+## Feature status
+
+Status is as of 2026-12-17. "Needs human check" means the code and unit tests exist but nobody has verified it on real hardware or a real service.
+
+| Feature | Status |
+| --- | --- |
+| Agent sampling, Hub ingest, alerts, hourly history | Unit and endpoint tests pass; in use |
+| Hyper-V, SQL and SMB role metrics | Needs human check on each role's real machine |
+| Thermal zone metrics | Needs human check; platforms may expose no usable counters |
+| Discord notifications | Unit tests with a fake HTTP handler only; needs human check against a real webhook |
+| Light theme and theme toggle | Needs human check in a browser (not rendered yet) |
+| Touch-target sizes, hidden-tab redraw pause | Needs human check in a browser at phone and desktop width |
+| Tag-driven release workflow | Needs human check: no tag has been pushed yet |
