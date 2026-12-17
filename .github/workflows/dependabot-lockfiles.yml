@@ -93,3 +93,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
+      # GitHub also creates a pull_request CI run for the bot's commit. For a Dependabot pull request that run cannot
+      # start (it ends as failed or waiting for approval), so it would leave a red mark on the pull request. The run
+      # started above is the real result and shows on the same commit; this removes the placeholder.
+      - name: Remove the placeholder pull request run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$(git rev-parse HEAD)
+          for attempt in 1 2 3 4 5 6; do
+            sleep 10
+            ids=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event pull_request --commit "$sha" \
+              --json databaseId,status,conclusion \
+              --jq '.[] | select(.status == "completed" and (.conclusion == "failure" or .conclusion == "action_required")) | .databaseId')
+            if [ -n "$ids" ]; then
+              for id in $ids; do gh run delete "$id" --repo "$GITHUB_REPOSITORY" || true; done
+              break
+            fi
+          done

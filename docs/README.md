@@ -21,4 +21,5 @@ Status is as of 2026-12-17. "Needs human check" means the code and unit tests ex
 | Touch-target sizes, hidden-tab redraw pause | Needs human check in a browser at phone and desktop width |
 | Configurable highlight and hourly CPU threshold | Unit tests pass; needs human check in a browser with a changed `Hub:Alerts:Cpu:RaisePercent` |
 | Per-node API keys | Endpoint and unit tests pass; needs human check with a real Agent using a node key |
+| Dependabot lock-file bot and CI visibility | Needs human check on the next Dependabot PR: the PR should show one green CI check and no red placeholder run |
 | Tag-driven release workflow | Needs human check: no tag has been pushed yet |
