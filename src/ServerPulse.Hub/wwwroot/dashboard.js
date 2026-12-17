@@ -402,16 +402,40 @@ const chartSpecs = [
   ] }
 ];
 
-function newChart(spec) {
+const liveCharts = new Map();
+
+function chartColors() {
   const theme = getComputedStyle(document.documentElement);
+  const read = (name) => theme.getPropertyValue(name).trim();
+  return { text: read("--quiet"), grid: read("--chart-grid"), read };
+}
+
+// Chart.js keeps resolved colors, so a theme change repaints every chart that exists.
+function applyChartTheme(chart, spec) {
+  const { text, grid, read } = chartColors();
+  chart.options.color = text;
+  for (const axis of Object.values(chart.options.scales)) {
+    axis.grid.color = grid;
+    axis.ticks.color = text;
+  }
+  spec.series.forEach(({ color }, index) => { chart.data.datasets[index].borderColor = read(color); });
+  chart.update("none");
+}
+
+document.addEventListener("themechange", () => {
+  for (const [chart, spec] of liveCharts) applyChartTheme(chart, spec);
+});
+
+function newChart(spec) {
+  const { text, grid, read } = chartColors();
   const formatValue = spec.formatValue ?? (spec.percent ? percent : throughput);
-  return new Chart(byId(`${spec.id}-chart`), {
+  const chart = new Chart(byId(`${spec.id}-chart`), {
     type: "line",
     data: {
       datasets: spec.series.map(({ label, color }) => ({
         label,
         data: [],
-        borderColor: theme.getPropertyValue(color).trim(),
+        borderColor: read(color),
         borderWidth: 2,
         pointRadius: ({ dataset, dataIndex }) => {
           const previous = dataset.data[dataIndex - 1];
@@ -428,7 +452,7 @@ function newChart(spec) {
       animation: false,
       parsing: false,
       normalized: true,
-      color: "#a8b5c9",
+      color: text,
       interaction: { mode: "nearest", axis: "x", intersect: false },
       plugins: {
         legend: { display: false },
@@ -440,23 +464,25 @@ function newChart(spec) {
       scales: {
         x: {
           type: "linear",
-          grid: { color: "#263244" },
+          grid: { color: grid },
           afterBuildTicks: (axis) => {
             const step = (axis.max - axis.min) / 4;
             axis.ticks = Array.from({ length: 5 }, (_, index) => ({ value: axis.min + index * step }));
           },
-          ticks: { color: "#a8b5c9", maxTicksLimit: 5, maxRotation: 0, callback: (value) => timeShort.format(value), font: { size: 11 } }
+          ticks: { color: text, maxTicksLimit: 5, maxRotation: 0, callback: (value) => timeShort.format(value), font: { size: 11 } }
         },
         y: {
           min: 0,
           max: spec.percent ? 100 : undefined,
           suggestedMax: spec.percent ? undefined : 1,
-          grid: { color: "#2a3648" },
-          ticks: { color: "#a8b5c9", maxTicksLimit: 5, callback: spec.percent ? (value) => `${value}%` : (value) => precise.format(value), font: { size: 11 } }
+          grid: { color: grid },
+          ticks: { color: text, maxTicksLimit: 5, callback: spec.percent ? (value) => `${value}%` : (value) => precise.format(value), font: { size: 11 } }
         }
       }
     }
   });
+  liveCharts.set(chart, spec);
+  return chart;
 }
 
 function seriesData(points, read, device, start, maximumGap) {

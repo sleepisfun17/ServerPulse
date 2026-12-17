@@ -6,4 +6,5 @@
 - Alert thresholds are configurable under `Hub:Alerts`, memory alerts were added, and stale alerts clear when a drive or service disappears.
 - The Hub can post alert and recovery transitions to a Discord webhook.
 - The Hub refuses to start with an API key shorter than 16 characters.
+- The dashboard has a light theme that follows the system setting, with a toggle in the header.
 - Unit and endpoint tests run in CI. Package versions are locked with `packages.lock.json`.

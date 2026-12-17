@@ -15,6 +15,7 @@ internal static class Dashboard
         MapAsset(app, "/dashboard.css", "dashboard.css", "text/css; charset=utf-8");
         MapAsset(app, "/dashboard.js", "dashboard.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/operations.js", "operations.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/theme.js", "theme.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
         MapAsset(app, "/chartjs-color-LICENSE.md", "chartjs-color-LICENSE.md", "text/plain; charset=utf-8");

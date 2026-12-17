@@ -3,9 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="dark light">
   <title>ServerPulse</title>
   <link rel="stylesheet" href="/dashboard.css">
+  <script src="/theme.js"></script>
   <script src="/chart.umd.min.js" defer></script>
   <script src="/dashboard.js" type="module"></script>
 </head>
@@ -16,6 +17,7 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>ServerPulse</span>
       </div>
+      <button id="theme-toggle" class="theme-toggle" type="button">Light theme</button>
       <div id="connection" class="connection" data-state="connecting" role="status">
         <span class="status-dot" aria-hidden="true"></span>
         <span id="connection-label">Connecting…</span>
