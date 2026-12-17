@@ -371,8 +371,8 @@
       },
       "System.CodeDom": {
         "type": "Transitive",
-        "resolved": "10.0.14",
-        "contentHash": "oJYTzyBcc2g06mU699LaJfm964mdlFg6l7BPeqdu8bmK6Fdy9fL9BWugGsZAqWtjnNWp4tanZZ9DlZwHJmmhgg=="
+        "resolved": "10.0.16",
+        "contentHash": "h9R3zkggJXXxK5O4tR1Ile66oqBcGrK30HOF4dku4AflxJTU+suDFUIhBNAl39/w1z0868eRs5OOKZlQaIuZ/A=="
       },
       "System.Diagnostics.EventLog": {
         "type": "Transitive",
@@ -381,10 +381,10 @@
       },
       "System.Management": {
         "type": "Transitive",
-        "resolved": "10.0.14",
-        "contentHash": "ywAltakc72Oe7liNatclpyq8oiLYx0VMSjQvphlsbPbiQ9glrV3JKvn5M2xFbsOzzh8sV3QAiUdmu2AV/ffN7Q==",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
         "dependencies": {
-          "System.CodeDom": "10.0.14"
+          "System.CodeDom": "10.0.16"
         }
       },
       "System.ServiceProcess.ServiceController": {
@@ -440,7 +440,7 @@
         "dependencies": {
           "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.0, )",
           "ServerPulse.Contracts": "[2.0.0, )",
-          "System.Management": "[10.0.14, )"
+          "System.Management": "[10.0.16, )"
         }
       },
       "serverpulse.contracts": {
@@ -462,10 +462,10 @@
       },
       "System.Management": {
         "type": "Transitive",
-        "resolved": "10.0.14",
-        "contentHash": "ywAltakc72Oe7liNatclpyq8oiLYx0VMSjQvphlsbPbiQ9glrV3JKvn5M2xFbsOzzh8sV3QAiUdmu2AV/ffN7Q==",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
         "dependencies": {
-          "System.CodeDom": "10.0.14"
+          "System.CodeDom": "10.0.16"
         }
       },
       "System.ServiceProcess.ServiceController": {
