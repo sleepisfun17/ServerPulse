@@ -13,7 +13,7 @@ Start here when picking up work.
 
 ## Open work
 
-- `NodeStore` holds one lock while subscribing (copies up to 3,601 points per node) and each SSE client serializes every event separately. Fine for a few nodes; revisit before scaling.
+- `NodeStore` lock cost was measured on 2026-12-17 (release build, 20 nodes with a full hour of samples): `Subscribe` holds the lock about 1-2 ms, an ingest about 2 microseconds and `GetNodes` 7 microseconds, so the single lock is not a bottleneck and was left alone. The real cost of an SSE connect is the initial snapshot: about 11.7 MiB of JSON and 50-80 ms CPU per client at 20 nodes (roughly 1.7 MiB and under 10 ms at 3 nodes), serialized outside the lock for each client. If nodes grow well beyond a handful, cache the serialized history for a second or send it in a smaller window before changing the lock.
 - Read endpoints are unauthenticated and `/api/stream` allows 32 clients with no per-address limit.
 - The dashboard's 85% highlight and the hourly "above 85%" figure are fixed and do not follow `Hub:Alerts`.
 - P/Invoke uses `DllImport` and raw `IntPtr` counter handles; migrate to `LibraryImport` only if AOT or trimming becomes a goal.
