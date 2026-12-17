@@ -23,7 +23,8 @@ dotnet build ServerPulse.slnx
 
 1. Set `Hub:ApiKey` in the staged Hub settings, or supply `Hub__ApiKey` to the Hub process. Use a random shared key of at least 16 printable ASCII characters without spaces; the Hub refuses to start with a shorter key. Protect the settings and certificate with filesystem permissions.
 2. Set the keys under `Hub:Nodes` to the actual Windows computer names. In particular, replace the example `SQL-VM` key with your SQL machine's name and keep its value as `Sql`. Run `hostname` on a monitored machine to check its name. The roster values are the labels shown before the first sample arrives.
-3. Configure HTTPS with a trusted internal certificate. The default listener is local HTTP at `http://127.0.0.1:5080` for testing. To bind the LAN interface, add the following `Kestrel` section at the top level of the Hub settings, alongside `Hub`.
+3. Optionally give a node its own key under `Hub:NodeKeys`, using the same computer name as in `Hub:Nodes`, for example `"NodeKeys": { "SQL-VM": "<random key>" }` or `Hub__NodeKeys__SQL-VM`. That node then accepts only its own key, so a leaked shared key or another node's key cannot submit data as it. Nodes without an entry keep using `Hub:ApiKey`. Node keys follow the same rules as the shared key, must be at least 16 characters, and must differ from every other key. Set the matching `Agent:ApiKey` on that machine. Roll out by updating the Hub first and each Agent second; until its Agent is updated, that node reports `401`.
+4. Configure HTTPS with a trusted internal certificate. The default listener is local HTTP at `http://127.0.0.1:5080` for testing. To bind the LAN interface, add the following `Kestrel` section at the top level of the Hub settings, alongside `Hub`.
 
 ```json
 "Kestrel": {

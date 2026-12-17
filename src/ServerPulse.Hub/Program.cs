@@ -1,12 +1,9 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.EventLog;
 using ServerPulse.Contracts;
 using ServerPulse.Hub;
 
 const int maxSampleBytes = 64 * 1024;
-const int MinimumApiKeyLength = 16;
 var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 {
     Args = args,
@@ -23,18 +20,14 @@ if (string.IsNullOrWhiteSpace(builder.Configuration["urls"])
     builder.WebHost.UseUrls("http://127.0.0.1:5080");
 }
 
-var key = builder.Configuration["Hub:ApiKey"];
-if (string.IsNullOrWhiteSpace(key) || key.Any(character => character is < '!' or > '~'))
-    throw new InvalidOperationException("Set Hub:ApiKey or Hub__ApiKey to printable ASCII characters without spaces.");
-
-if (key.Length < MinimumApiKeyLength)
-    throw new InvalidOperationException($"Hub:ApiKey must be at least {MinimumApiKeyLength} characters.");
-
-var keyHash = SHA256.HashData(Encoding.UTF8.GetBytes(key));
 var roster = builder.Configuration.GetSection("Hub:Nodes").GetChildren()
     .ToDictionary(node => node.Key, node => node.Value ?? node.Key, StringComparer.OrdinalIgnoreCase);
 if (roster.Count == 0)
     throw new InvalidOperationException("Configure at least one node under Hub:Nodes.");
+
+var nodeKeys = builder.Configuration.GetSection("Hub:NodeKeys").GetChildren()
+    .ToDictionary(node => node.Key, node => node.Value, StringComparer.OrdinalIgnoreCase);
+var apiKeys = ApiKeys.Create(builder.Configuration["Hub:ApiKey"], nodeKeys, roster.Keys);
 
 var alertOptions = builder.Configuration.GetSection("Hub:Alerts").Get<AlertOptions>() ?? new AlertOptions();
 alertOptions.Validate();
@@ -112,6 +105,9 @@ async Task<IResult> IngestAsync(HttpRequest request, NodeStore store, Cancellati
     if (MetricValidation.Validate(sample) is { } validationError)
         return Results.BadRequest(validationError);
 
+    if (!apiKeys.Authorizes(sample.Hostname, SuppliedKey(request)))
+        return Results.Unauthorized();
+
     return store.Ingest(sample) ? Results.NoContent() : Results.StatusCode(StatusCodes.Status403Forbidden);
 }
 
@@ -137,14 +133,19 @@ async Task<IResult> CheckAgentAsync(HttpRequest request, NodeStore store, Cancel
     if (check?.Hostname is not { Length: <= 255 } hostname || string.IsNullOrWhiteSpace(hostname))
         return Results.BadRequest("A valid Windows hostname is required.");
 
+    if (!apiKeys.Authorizes(hostname, SuppliedKey(request)))
+        return Results.Unauthorized();
+
     return store.IsKnownNode(hostname) ? Results.NoContent() : Results.StatusCode(StatusCodes.Status403Forbidden);
 }
+
+// RejectAgentRequest has already proven the header holds exactly one known key.
+static string SuppliedKey(HttpRequest request) => request.Headers["X-Api-Key"].ToString();
 
 IResult? RejectAgentRequest(HttpRequest request)
 {
     if (!request.Headers.TryGetValue("X-Api-Key", out var suppliedKey) || suppliedKey.Count != 1
-        || suppliedKey[0] is not { } candidate
-        || !CryptographicOperations.FixedTimeEquals(keyHash, SHA256.HashData(Encoding.UTF8.GetBytes(candidate))))
+        || suppliedKey[0] is not { } candidate || !apiKeys.IsKnown(candidate))
     {
         return Results.Unauthorized();
     }
