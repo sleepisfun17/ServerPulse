@@ -103,7 +103,8 @@ internal static class Dashboard
 
 internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest);
 internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
-    DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts);
+    DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds);
+internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent);
 internal sealed record DashboardSample(NodeStatus Node, ChartPoint Point);
 internal sealed record DashboardStatus(NodeStatus Node);
 internal sealed record DashboardSubscription(DashboardSnapshot Snapshot, Channel<DashboardEvent> Events);

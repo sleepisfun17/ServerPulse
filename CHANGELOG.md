@@ -6,6 +6,7 @@
 - Alert thresholds are configurable under `Hub:Alerts`, memory alerts were added, and stale alerts clear when a drive or service disappears.
 - The Hub can post alert and recovery transitions to a Discord webhook.
 - Nodes can have their own API key under `Hub:NodeKeys`; a node with a key accepts only that key. Existing shared-key setups keep working.
+- Dashboard highlights and the Hourly Peaks "Above CPU threshold" column follow `Hub:Alerts`. The hourly API fields are now `cpuThresholdPercent` and `cpuAboveThresholdSeconds` (were `cpuAbove85Seconds`); saved history from earlier builds still loads.
 - The Hub refuses to start with an API key shorter than 16 characters.
 - The dashboard has a light theme that follows the system setting, with a toggle in the header.
 - Unit and endpoint tests run in CI. Package versions are locked with `packages.lock.json`.

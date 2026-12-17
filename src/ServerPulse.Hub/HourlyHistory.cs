@@ -3,7 +3,7 @@ using ServerPulse.Contracts;
 
 namespace ServerPulse.Hub;
 
-internal sealed class HourlyHistory
+internal sealed class HourlyHistory(double cpuThresholdPercent = HourBucket.DefaultCpuThresholdPercent)
 {
     private static readonly TimeSpan UsageGap = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ThermalGap = TimeSpan.FromSeconds(60);
@@ -159,8 +159,8 @@ internal sealed class HourlyHistory
             if (cpu is { } cpuPercent)
             {
                 hour.Cpu = hour.Cpu.AddInterval(cpuPercent, seconds).AddPeak(cpuPercent, start);
-                if (cpuPercent > 85)
-                    hour.CpuAbove85Seconds += seconds;
+                if (cpuPercent > hour.CpuThresholdPercent)
+                    hour.CpuAboveThresholdSeconds += seconds;
             }
             if (memory is { } memoryPercent)
                 hour.Memory = hour.Memory.AddInterval(memoryPercent, seconds).AddPeak(memoryPercent, start);
@@ -179,7 +179,7 @@ internal sealed class HourlyHistory
         var key = HourStart(timestamp);
         if (!_hours.TryGetValue(key, out var bucket))
         {
-            bucket = new HourBucket(key);
+            bucket = new HourBucket(key) { CpuThresholdPercent = cpuThresholdPercent };
             _hours.Add(key, bucket);
         }
         return bucket;
@@ -201,7 +201,21 @@ internal sealed record HourBucket(DateTimeOffset HourStartUtc)
 {
     public UsageTotals Cpu { get; set; }
     public UsageTotals Memory { get; set; }
-    public double CpuAbove85Seconds { get; set; }
+    public const double DefaultCpuThresholdPercent = 85;
+
+    // Each hour keeps the threshold it was measured against, so changing Hub:Alerts never rewrites saved hours.
+    // Files written before the threshold became configurable have neither property and mean 85%.
+    public double CpuThresholdPercent { get; set; } = DefaultCpuThresholdPercent;
+    public double CpuAboveThresholdSeconds { get; set; }
+
+    // Reads the pre-configurable property name from older history files; it is never written.
+    [JsonPropertyName("cpuAbove85Seconds")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? LegacyCpuAbove85Seconds
+    {
+        get => null;
+        set { if (value is { } seconds) CpuAboveThresholdSeconds = seconds; }
+    }
     public double? TemperaturePeakCelsius { get; set; }
     public DateTimeOffset? TemperaturePeakAtUtc { get; set; }
     public string? TemperaturePeakZone { get; set; }
@@ -209,13 +223,13 @@ internal sealed record HourBucket(DateTimeOffset HourStartUtc)
     public double ThermalThrottledSeconds { get; set; }
 
     public HourlyPeak ToResponse(bool isPartial) => new(HourStartUtc, isPartial,
-        Cpu.AveragePercent, Cpu.PeakPercent, Cpu.PeakAtUtc, Cpu.ObservedSeconds, CpuAbove85Seconds,
-        Memory.AveragePercent, Memory.PeakPercent, Memory.PeakAtUtc, Memory.ObservedSeconds,
+        Cpu.AveragePercent, Cpu.PeakPercent, Cpu.PeakAtUtc, Cpu.ObservedSeconds,
+        CpuThresholdPercent, CpuAboveThresholdSeconds, Memory.AveragePercent, Memory.PeakPercent, Memory.PeakAtUtc, Memory.ObservedSeconds,
         TemperaturePeakCelsius, TemperaturePeakAtUtc, TemperaturePeakZone, ThermalObservedSeconds,
         ThermalObservedSeconds > 0 ? ThermalThrottledSeconds : null);
 
     public bool IsValid() => HourStartUtc == HourlyHistory.HourStart(HourStartUtc) && Cpu.IsValid() && Memory.IsValid() &&
-        ValidDuration(CpuAbove85Seconds, Cpu.ObservedSeconds) && ValidDuration(ThermalObservedSeconds, 3600) &&
+        CpuThresholdPercent is > 0 and < 100 && ValidDuration(CpuAboveThresholdSeconds, Cpu.ObservedSeconds) && ValidDuration(ThermalObservedSeconds, 3600) &&
         ValidDuration(ThermalThrottledSeconds, ThermalObservedSeconds) &&
         (TemperaturePeakCelsius is not { } temperature || double.IsFinite(temperature));
 
@@ -244,7 +258,8 @@ internal readonly record struct UsageTotals(double WeightedPercentSeconds, doubl
 }
 
 internal sealed record HourlyPeak(DateTimeOffset HourStartUtc, bool IsPartial, double? CpuAveragePercent,
-    double? CpuPeakPercent, DateTimeOffset? CpuPeakAtUtc, double CpuObservedSeconds, double CpuAbove85Seconds,
+    double? CpuPeakPercent, DateTimeOffset? CpuPeakAtUtc, double CpuObservedSeconds,
+    double CpuThresholdPercent, double CpuAboveThresholdSeconds,
     double? MemoryAveragePercent, double? MemoryPeakPercent, DateTimeOffset? MemoryPeakAtUtc, double MemoryObservedSeconds,
     double? TemperaturePeakCelsius, DateTimeOffset? TemperaturePeakAtUtc, string? TemperaturePeakZone,
     double ThermalObservedSeconds, double? ThermalThrottledSeconds);

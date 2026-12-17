@@ -10,6 +10,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     private const int MaxClients = 32;
     private const int ClientQueueCapacity = 32;
 
+    private readonly AlertOptions _options = alertOptions ?? new();
     private readonly TimeSpan _offlineAfter = TimeSpan.FromSeconds((alertOptions ?? new()).OfflineAfterSeconds);
     private readonly TimeSpan _startupGrace = TimeSpan.FromSeconds((alertOptions ?? new()).StartupGraceSeconds);
     private readonly object _gate = new();
@@ -138,7 +139,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             var history = _nodes.ToDictionary(entry => entry.Key, entry => entry.Value.History.ChartPoints());
             var alerts = _nodes.Values.SelectMany(node => node.Alerts.Active).ToArray();
             _clients.Add(events);
-            return new DashboardSubscription(new DashboardSnapshot(nodes, history, clock.GetUtcNow(), alerts), events);
+            var thresholds = new DashboardThresholds(_options.Cpu.RaisePercent, _options.Memory.RaisePercent, _options.Drive.RaisePercent);
+            return new DashboardSubscription(new DashboardSnapshot(nodes, history, clock.GetUtcNow(), alerts, thresholds), events);
         }
     }
 
@@ -256,7 +258,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         public bool WasReportedOnline { get; set; }
         public bool WasLatestRetained { get; set; }
         public SampleRing History { get; } = new();
-        public HourlyHistory Hourly { get; } = new();
+        public HourlyHistory Hourly { get; } = new((alertOptions ?? new()).Cpu.RaisePercent);
         public RoleHistoryObservations Roles { get; } = new();
         public NodeAlerts Alerts { get; } = new(hostname, clock, alertOptions);
     }

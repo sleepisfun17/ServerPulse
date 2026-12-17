@@ -62,7 +62,7 @@ function alertRow(alert, occurredAtUtc, recovered, selectNode, nodes) {
 }
 
 function compareHours(sort) {
-  const key = { peak: "cpuPeakPercent", duration: "cpuAbove85Seconds" }[sort];
+  const key = { peak: "cpuPeakPercent", duration: "cpuAboveThresholdSeconds" }[sort];
   return (first, second) => {
     const age = Date.parse(second.hourStartUtc) - Date.parse(first.hourStartUtc);
     if (!key) return age;
@@ -105,8 +105,9 @@ function hourRow(hour) {
     return cell;
   };
   number(numberWith(hour.cpuAveragePercent, "%"));
-  addPeak(row, hour.cpuPeakPercent, "%", hour.cpuPeakAtUtc, hour.cpuPeakPercent > 85);
-  number(duration(hour.cpuObservedSeconds > 0 ? hour.cpuAbove85Seconds : null));
+  addPeak(row, hour.cpuPeakPercent, "%", hour.cpuPeakAtUtc, hour.cpuPeakPercent > hour.cpuThresholdPercent);
+  const above = number(duration(hour.cpuObservedSeconds > 0 ? hour.cpuAboveThresholdSeconds : null));
+  if (hour.cpuObservedSeconds > 0) above.append(textElement("span", `above ${hour.cpuThresholdPercent}%`, "quiet-detail"));
   number(numberWith(hour.memoryAveragePercent, "%"));
   addPeak(row, hour.memoryPeakPercent, "%", hour.memoryPeakAtUtc);
 

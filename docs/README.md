@@ -19,5 +19,6 @@ Status is as of 2026-12-17. "Needs human check" means the code and unit tests ex
 | Discord notifications | Unit tests with a fake HTTP handler only; needs human check against a real webhook |
 | Light theme and theme toggle | Needs human check in a browser (not rendered yet) |
 | Touch-target sizes, hidden-tab redraw pause | Needs human check in a browser at phone and desktop width |
+| Configurable highlight and hourly CPU threshold | Unit tests pass; needs human check in a browser with a changed `Hub:Alerts:Cpu:RaisePercent` |
 | Per-node API keys | Endpoint and unit tests pass; needs human check with a real Agent using a node key |
 | Tag-driven release workflow | Needs human check: no tag has been pushed yet |

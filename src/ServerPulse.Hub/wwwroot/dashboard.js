@@ -3,7 +3,9 @@ import { createOperations } from "./operations.js";
 const historyWindowMs = 60 * 60 * 1000;
 const gapMs = 15 * 1000;
 const roleStaleMs = 60 * 1000;
-const warningPercent = 85;
+// Replaced by the Hub's Hub:Alerts values in each snapshot; these match the Hub defaults until it arrives.
+let thresholds = { cpuPercent: 85, memoryPercent: 90, drivePercent: 85 };
+const thresholdKeys = { cpu: "cpuPercent", memory: "memoryPercent", disk: "drivePercent" };
 
 const nodes = new Map();
 const history = new Map();
@@ -131,11 +133,12 @@ function renderCard(node) {
   };
   for (const [metric, value] of Object.entries(readings)) {
     const metricElement = card.querySelector(`[data-metric="${metric}"]`);
-    const warning = metric !== "memory" && value > warningPercent;
+    const limit = thresholds[thresholdKeys[metric]];
+    const warning = value > limit;
     metricElement.dataset.warning = String(warning);
     const metricValue = metricElement.querySelector(".metric-value");
     metricValue.textContent = percent(value);
-    if (warning) metricValue.append(element("span", "visually-hidden", " (above 85%)"));
+    if (warning) metricValue.append(element("span", "visually-hidden", ` (above ${limit}%)`));
     metricElement.querySelector(".meter > span").style.width = `${value ?? 0}%`;
   }
 }
@@ -238,7 +241,7 @@ const rolePanels = {
       panel.append(element("h4", "disk-title", "Drive capacity"));
       const rows = node.latest.disks.map((disk) => [
         [disk.drive], [gigabytes(disk.freeGb), "number"], [gigabytes(disk.totalGb), "number"],
-        [percent(disk.usedPercent), disk.usedPercent > warningPercent ? "number drive-warning" : "number"]
+        [percent(disk.usedPercent), disk.usedPercent > thresholds.drivePercent ? "number drive-warning" : "number"]
       ]);
       panel.append(table([["Drive"], ["Free", "number"], ["Total", "number"], ["Used", "number"]], rows));
     } else if (node.latest) {
@@ -364,7 +367,7 @@ function renderDetail(node) {
   const currentDisk = latest?.disks?.find((sample) => sample.drive === disk);
   const currentNetwork = latest?.network?.find((sample) => sample.id === network);
   elementReading("cpu-reading", percent(latest?.cpu.usagePercent), latest?.cpu.logicalCoreCount ? `${count(latest.cpu.logicalCoreCount)} logical cores` : null);
-  byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > warningPercent);
+  byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > thresholds.cpuPercent);
   elementReading("memory-reading", percent(latest?.memory.usedPercent), Number.isFinite(latest?.memory.usedGb) ? `${gigabytes(latest.memory.usedGb)} / ${gigabytes(latest.memory.totalGb)}` : null);
   byId("disk-read").textContent = throughput(currentDisk?.readMbPerSecond);
   byId("disk-write").textContent = throughput(currentDisk?.writeMbPerSecond);
@@ -533,6 +536,7 @@ const operations = createOperations({ selectNode, invalidate: queueRender, now: 
 stream.addEventListener("snapshot", (event) => {
   const data = JSON.parse(event.data);
   setClock(data.serverTimeUtc);
+  thresholds = data.thresholds ?? thresholds;
   nodes.clear();
   history.clear();
   const ordered = [...data.nodes].sort((a, b) => nodeRank(a) - nodeRank(b) || a.hostname.localeCompare(b.hostname));

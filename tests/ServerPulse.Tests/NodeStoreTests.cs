@@ -115,6 +115,79 @@ public class NodeStoreTests
         Assert.Equal(expected, actual);
         Assert.Equal(90, actual.CpuPeakPercent);
         Assert.Equal(10, actual.CpuObservedSeconds);
-        Assert.Equal(10, actual.CpuAbove85Seconds);
+        Assert.Equal(10, actual.CpuAboveThresholdSeconds);
+    }
+
+    private static AlertOptions CpuThreshold(double raise, double clear) =>
+        new() { Cpu = new SustainedAlertOptions { RaisePercent = raise, ClearPercent = clear } };
+
+    [Fact]
+    public void HourlyAboveFigureFollowsTheConfiguredCpuThreshold()
+    {
+        var store = new NodeStore(_roster, _clock, NullLogger<NodeStore>.Instance, CpuThreshold(50, 40));
+        store.Ingest(TestData.Sample(cpu: 60));
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        store.Ingest(TestData.Sample(cpu: 60, sampledAt: _clock.GetUtcNow()));
+
+        var hour = Assert.Single(store.GetHourlyPeaks("NODE-A")!.Hours);
+        Assert.Equal(50, hour.CpuThresholdPercent);
+        Assert.Equal(10, hour.CpuAboveThresholdSeconds);
+    }
+
+    [Fact]
+    public void SavedHoursKeepTheirOwnThresholdWhenConfigurationChanges()
+    {
+        var store = new NodeStore(_roster, _clock, NullLogger<NodeStore>.Instance, CpuThreshold(50, 40));
+        store.Ingest(TestData.Sample(cpu: 60));
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        store.Ingest(TestData.Sample(cpu: 60, sampledAt: _clock.GetUtcNow()));
+        var json = JsonSerializer.Serialize(store.CaptureHourlyCheckpoint(0)!.Checkpoint, HubJson.Context.HourlyCheckpoint);
+
+        var restarted = new NodeStore(_roster, _clock, NullLogger<NodeStore>.Instance, CpuThreshold(70, 60));
+        restarted.RestoreHourlyCheckpoint(JsonSerializer.Deserialize(json, HubJson.Context.HourlyCheckpoint)!);
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        restarted.Ingest(TestData.Sample(cpu: 60, sampledAt: _clock.GetUtcNow()));
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        restarted.Ingest(TestData.Sample(cpu: 60, sampledAt: _clock.GetUtcNow()));
+
+        var hour = Assert.Single(restarted.GetHourlyPeaks("NODE-A")!.Hours);
+        Assert.Equal(50, hour.CpuThresholdPercent);
+        Assert.True(hour.CpuAboveThresholdSeconds >= 10);
+    }
+
+    [Fact]
+    public void HistoryFilesWrittenBeforeConfigurableThresholdsStillLoad()
+    {
+        var store = CreateStore();
+        store.Ingest(TestData.Sample(cpu: 90));
+        _clock.Advance(TimeSpan.FromSeconds(10));
+        store.Ingest(TestData.Sample(cpu: 90, sampledAt: _clock.GetUtcNow()));
+        var json = JsonSerializer.Serialize(store.CaptureHourlyCheckpoint(0)!.Checkpoint, HubJson.Context.HourlyCheckpoint);
+        var legacy = System.Text.RegularExpressions.Regex.Replace(json, "\"cpuThresholdPercent\":[0-9.]+,", "")
+            .Replace("cpuAboveThresholdSeconds", "cpuAbove85Seconds");
+        Assert.DoesNotContain("cpuThresholdPercent", legacy);
+
+        var restored = new NodeStore(_roster, _clock, NullLogger<NodeStore>.Instance, CpuThreshold(70, 60));
+        restored.RestoreHourlyCheckpoint(JsonSerializer.Deserialize(legacy, HubJson.Context.HourlyCheckpoint)!);
+
+        var hour = Assert.Single(restored.GetHourlyPeaks("NODE-A")!.Hours);
+        Assert.Equal(85, hour.CpuThresholdPercent);
+        Assert.Equal(10, hour.CpuAboveThresholdSeconds);
+        Assert.DoesNotContain("cpuAbove85Seconds",
+            JsonSerializer.Serialize(restored.CaptureHourlyCheckpoint(0)!.Checkpoint, HubJson.Context.HourlyCheckpoint));
+    }
+
+    [Fact]
+    public void SnapshotCarriesTheAlertThresholds()
+    {
+        var options = CpuThreshold(70, 60);
+        options.Memory = new SustainedAlertOptions { RaisePercent = 95, ClearPercent = 90 };
+        options.Drive = new CapacityAlertOptions { RaisePercent = 75, ClearPercent = 70 };
+        var store = new NodeStore(_roster, _clock, NullLogger<NodeStore>.Instance, options);
+
+        var subscription = store.Subscribe()!;
+        store.Unsubscribe(subscription);
+
+        Assert.Equal(new DashboardThresholds(70, 95, 75), subscription.Snapshot.Thresholds);
     }
 }
