@@ -243,12 +243,12 @@
       },
       "Microsoft.Extensions.Hosting.WindowsServices": {
         "type": "Transitive",
-        "resolved": "10.0.0",
-        "contentHash": "4jFNSKTrGd2bHjIHY+TMqcB56gtIm91fNwfqWp2SMvVAvuweAnUMDWiai1CN4boM2s0zi4xVU9rWDLjIA58tDQ==",
+        "resolved": "10.0.16",
+        "contentHash": "R9p+JGIbFyalZe1UPtDk6T+cT0r7KIvnBsMi94xZNrIr0nj6txlKyr52aCL2zXBxHkskxhH4q4p9Hg7IUQSV5w==",
         "dependencies": {
-          "Microsoft.Extensions.Hosting": "10.0.0",
-          "Microsoft.Extensions.Logging.EventLog": "10.0.0",
-          "System.ServiceProcess.ServiceController": "10.0.0"
+          "Microsoft.Extensions.Hosting": "10.0.16",
+          "Microsoft.Extensions.Logging.EventLog": "10.0.16",
+          "System.ServiceProcess.ServiceController": "10.0.16"
         }
       },
       "Microsoft.Extensions.Logging": {
@@ -389,10 +389,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "10.0.0",
-        "contentHash": "PaFmFQXX/qL1vl0CfdJUMPMYT8TOEHlcdEiOZtd4LV2rcaS/WDQM4bpECcbRM4BrD+DWkWd/jtb6iPOqAX9TWA==",
+        "resolved": "10.0.16",
+        "contentHash": "EWa8OLhEQfLMfAfPlGvZZeahZCmNB4FMbXf75gpsZO1QX9w3V2v0sNujKkFB4Kh20qmhGCU0OeY4Vt4BqeMcMA==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "10.0.0"
+          "System.Diagnostics.EventLog": "10.0.16"
         }
       },
       "xunit.abstractions": {
@@ -438,7 +438,7 @@
       "serverpulse.agent": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.0, )",
+          "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.16, )",
           "ServerPulse.Contracts": "[2.0.0, )",
           "System.Management": "[10.0.14, )"
         }
@@ -449,7 +449,7 @@
       "serverpulse.hub": {
         "type": "Project",
         "dependencies": {
-          "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.0, )",
+          "Microsoft.Extensions.Hosting.WindowsServices": "[10.0.16, )",
           "ServerPulse.Contracts": "[2.0.0, )"
         }
       }
@@ -470,10 +470,10 @@
       },
       "System.ServiceProcess.ServiceController": {
         "type": "Transitive",
-        "resolved": "10.0.0",
-        "contentHash": "PaFmFQXX/qL1vl0CfdJUMPMYT8TOEHlcdEiOZtd4LV2rcaS/WDQM4bpECcbRM4BrD+DWkWd/jtb6iPOqAX9TWA==",
+        "resolved": "10.0.16",
+        "contentHash": "EWa8OLhEQfLMfAfPlGvZZeahZCmNB4FMbXf75gpsZO1QX9w3V2v0sNujKkFB4Kh20qmhGCU0OeY4Vt4BqeMcMA==",
         "dependencies": {
-          "System.Diagnostics.EventLog": "10.0.0"
+          "System.Diagnostics.EventLog": "10.0.16"
         }
       }
     }
