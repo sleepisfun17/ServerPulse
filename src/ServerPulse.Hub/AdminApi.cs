@@ -15,7 +15,7 @@ internal sealed record ViewModeRequest(bool RequireViewerLogin);
 internal sealed record ApproveRequest(string? DisplayName);
 internal sealed record RenameRequest(string? DisplayName);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
-    long HistoryBytes = 0);
+    long HistoryBytes = 0, UpdateInfo? Update = null);
 internal sealed record ErrorMessage(string Error);
 
 /// <summary>Sign-in, account and machine management endpoints. Everything that changes state needs the custom request header.</summary>
@@ -103,7 +103,7 @@ internal static class AdminApi
         {
             response.Headers.CacheControl = "no-store";
             return Results.Json(new ManageState([.. machines.Machines], [.. machines.Pending], [.. users.List()], users.RequireViewerLogin,
-                    services.GetService<HistoryStore>()?.SizeBytes ?? 0),
+                    services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info),
                 HubJson.Context.ManageState);
         });
 
@@ -130,6 +130,23 @@ internal static class AdminApi
                 return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
             store.SetDisplayName(ComputerNames.Normalize(name), MachineRegistry.Clean(request.DisplayName));
             return Results.NoContent();
+        });
+
+        admin.MapPost("/updates/check", async (UpdateService updates, CancellationToken cancellationToken) =>
+        {
+            await updates.CheckAsync(cancellationToken);
+            return Results.Json(updates.Info, HubJson.Context.UpdateInfo);
+        });
+
+        // Queues one computer, or every approved computer when name is "all". Agents fetch the package on their next poll.
+        admin.MapPost("/machines/{name}/update", (string name, MachineRegistry machines, UpdateService updates) =>
+        {
+            var targets = name.Equals("all", StringComparison.OrdinalIgnoreCase)
+                ? machines.Machines.Select(machine => machine.Name).ToArray()
+                : machines.IsApproved(name) ? [ComputerNames.Normalize(name)] : [];
+            if (targets.Length == 0)
+                return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+            return targets.Count(updates.Queue) > 0 ? Results.NoContent() : Error("No newer version is available.", StatusCodes.Status409Conflict);
         });
 
         admin.MapPut("/machines/{name}/alerts", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>

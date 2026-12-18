@@ -19,6 +19,7 @@ public sealed class HubFactory(string apiKey = HubFactory.ApiKey, IReadOnlyDicti
         builder.UseSetting("Hub:HistoryPath", Path.Combine(_data.FullName, "hourly-peaks.json"));
         builder.UseSetting("Hub:Notifications:DiscordWebhookUrl", "");
         builder.UseSetting("Hub:Tls:SelfSigned", "false");
+        builder.UseSetting("Hub:Updates:Enabled", "false");
         builder.UseSetting("Hub:DataPath", DataDirectory);
         foreach (var (name, value) in settings ?? new Dictionary<string, string>())
             builder.UseSetting(name, value);

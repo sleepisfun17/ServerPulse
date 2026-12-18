@@ -140,6 +140,17 @@ builder.Services.AddSingleton(new HistoryLocation(string.IsNullOrWhiteSpace(hist
     ? "data/hourly-peaks.json" : historyPath));
 builder.Services.AddHostedService<HistoryPersistence>();
 builder.Services.AddHostedService<HistoryMaintenance>();
+var updateOptions = builder.Configuration.GetSection("Hub:Updates").Get<UpdateOptions>() ?? new UpdateOptions();
+updateOptions.Validate();
+builder.Services.AddSingleton(updateOptions);
+builder.Services.AddSingleton(provider =>
+{
+    var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+    client.DefaultRequestHeaders.UserAgent.ParseAdd("ServerPulse-Hub");
+    var version = typeof(UpdateService).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{Math.Max(v.Build, 0)}" : "0.0.0";
+    return new UpdateService(client, updateOptions, dataPath, provider.GetRequiredService<TimeProvider>(), version);
+});
+builder.Services.AddHostedService<UpdateCheckWorker>();
 
 var app = builder.Build();
 if (!userStore.HasAdmin)
@@ -176,6 +187,25 @@ app.Lifetime.ApplicationStarted.Register(() =>
 });
 app.MapPost("/api/ingest", IngestAsync);
 app.MapPost("/api/agent/check", CheckAgentAsync);
+app.MapGet("/api/agent/update", async (string? hostname, HttpRequest request, UpdateService updates, CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(hostname) || hostname.Length > 255 || !apiKeys.Authorizes(hostname, SuppliedKey(request)))
+        return Results.Unauthorized();
+    hostname = ComputerNames.Normalize(hostname);
+    return await updates.GetOfferAsync(hostname, cancellationToken) is { } offer
+        ? Results.Json(offer.Offer, HubJson.Context.AgentUpdateOffer)
+        : Results.NoContent();
+});
+app.MapGet("/api/agent/update/package", async (string? hostname, HttpRequest request, UpdateService updates, CancellationToken cancellationToken) =>
+{
+    if (string.IsNullOrWhiteSpace(hostname) || hostname.Length > 255 || !apiKeys.Authorizes(hostname, SuppliedKey(request)))
+        return Results.Unauthorized();
+    hostname = ComputerNames.Normalize(hostname);
+    if (await updates.GetOfferAsync(hostname, cancellationToken) is not { } offer)
+        return Results.NotFound();
+    updates.Unqueue(hostname);
+    return Results.File(offer.Path, "application/zip");
+});
 app.MapGet("/api/nodes", (NodeStore store, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";
