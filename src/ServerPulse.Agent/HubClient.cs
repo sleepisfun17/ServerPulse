@@ -43,7 +43,7 @@ internal static class HubClient
             Console.Error.WriteLine(response.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => "The Hub rejected the API key. Check that the Agent and Hub keys match.",
-                HttpStatusCode.Forbidden => $"Hostname '{hostname}' is missing from the Hub roster.",
+                HttpStatusCode.Forbidden => $"Hostname '{hostname}' is missing from the Hub roster. List this computer under Hub:Nodes (Windows reports at most 15 characters of a computer name) and restart the Hub service.",
                 HttpStatusCode.NotFound => "The Hub check endpoint was not found. Check the Hub URL and upgrade the Hub first.",
                 _ => $"The Hub check failed with HTTP {(int)response.StatusCode}."
             });

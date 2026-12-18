@@ -93,7 +93,7 @@ begin
 #if Component == "Hub"
   InputPage := CreateInputQueryPage(wpWelcome, 'Computers to monitor',
     'Which Windows computers will report to this Hub?',
-    'Enter the computer names, separated by commas. Each one needs the ServerPulse Agent installed. ' +
+    'Enter the computer names, separated by commas. Each one needs the ServerPulse Agent installed. Windows shortens names to 15 characters; that is handled for you. ' +
     'You can change this list later in the Hub''s appsettings.json (Hub:Nodes). A secret API key is created for you.');
   InputPage.Add('Computer names (run "hostname" on each machine):', False);
   InputPage.Values[0] := GetComputerNameString;

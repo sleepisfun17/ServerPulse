@@ -37,13 +37,13 @@ if (!hasExplicitEndpoints && !useSelfSigned)
     builder.WebHost.UseUrls("http://127.0.0.1:5080");
 }
 
-var roster = builder.Configuration.GetSection("Hub:Nodes").GetChildren()
-    .ToDictionary(node => node.Key, node => node.Value ?? node.Key, StringComparer.OrdinalIgnoreCase);
+var roster = ComputerNames.ToDictionary(builder.Configuration.GetSection("Hub:Nodes").GetChildren(),
+    node => node.Value ?? node.Key, "Hub:Nodes");
 if (roster.Count == 0)
     throw new InvalidOperationException("Configure at least one node under Hub:Nodes.");
 
-var nodeKeys = builder.Configuration.GetSection("Hub:NodeKeys").GetChildren()
-    .ToDictionary(node => node.Key, node => node.Value, StringComparer.OrdinalIgnoreCase);
+var nodeKeys = ComputerNames.ToDictionary<string?>(builder.Configuration.GetSection("Hub:NodeKeys").GetChildren(),
+    node => node.Value, "Hub:NodeKeys");
 var apiKeys = ApiKeys.Create(builder.Configuration["Hub:ApiKey"], nodeKeys, roster.Keys);
 
 var alertOptions = builder.Configuration.GetSection("Hub:Alerts").Get<AlertOptions>() ?? new AlertOptions();

@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.1.3]
+
+- Computer names longer than 15 characters now work in Hub:Nodes and Hub:NodeKeys: Windows reports only the first 15 characters, so the Hub shortens configured names the same way (two names that collide are rejected at startup). The Agent's roster error explains the rule.
+
 ## [2.1.2]
 
 - The Hub wizard asks for the address Agents use to reach the Hub (`-HubHost` / `Hub:Tls:Host`), so the install code works when the computer name does not resolve on the network (for example a name ending in a hyphen).
