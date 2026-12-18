@@ -447,7 +447,9 @@ function availableDevices(current, points, key, idKey, labelKey) {
       if (!result.has(device[idKey])) result.set(device[idKey], device[labelKey]);
     }
   }
-  return result;
+  if (key !== "network") return result;
+  const virtual = /vethernet|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
+  return new Map([...result].sort((a, b) => virtual.test(a[1]) - virtual.test(b[1])));
 }
 
 function setDeviceOptions(select, devices, saved, emptyLabel) {
