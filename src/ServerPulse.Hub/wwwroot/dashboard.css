@@ -17,6 +17,8 @@
   --disk-write: #6edce4;
   --network-download: #65d5bd;
   --network-upload: #f1bb80;
+  --gpu: #e6a2ff;
+  --gpu-memory: #ffb38a;
   --masthead-bg: #141925;
   --masthead-border: #263142;
   --brand-bg: #aabaff;
@@ -66,6 +68,8 @@
     --disk-write: #0b7a85;
     --network-download: #0e7c6b;
     --network-upload: #a9610a;
+    --gpu: #8f3bb8;
+    --gpu-memory: #b4501a;
     --masthead-bg: #ffffff;
     --masthead-border: #d5dbe8;
     --brand-bg: #3b4fd6;
@@ -110,6 +114,8 @@
   --disk-write: #0b7a85;
   --network-download: #0e7c6b;
   --network-upload: #a9610a;
+  --gpu: #8f3bb8;
+  --gpu-memory: #b4501a;
   --masthead-bg: #ffffff;
   --masthead-border: #d5dbe8;
   --brand-bg: #3b4fd6;
@@ -222,6 +228,8 @@ h3 { font-size: 1rem; font-weight: 650; }
 .disk-write { background: var(--disk-write); }
 .network-download { background: var(--network-download); }
 .network-upload { background: var(--network-upload); }
+.gpu-use { background: var(--gpu); }
+.gpu-memory { background: var(--gpu-memory); }
 .device-picker { max-width: 72%; }
 select { width: 100%; max-width: 12rem; color: var(--text); background: var(--control-bg); border: 1px solid var(--control-border); border-radius: 6px; padding: .25rem .4rem; font-size: .76rem; }
 select:disabled { color: var(--quiet); }
@@ -353,3 +361,14 @@ body[data-locked] main { display: none; }
 .range-picker button:first-child { border-inline-start: 0; }
 .range-picker button:hover { color: var(--text); }
 .range-picker button[aria-pressed="true"] { color: var(--brand-ink); background: var(--brand-bg); font-weight: 600; }
+
+/* Hardware panels: drives, GPU engines and temperatures. */
+.hardware-row { display: grid; gap: .25rem; padding: .45rem 0; border-top: 1px solid var(--divider); }
+.hardware-row:first-of-type { border-top: 0; }
+.hardware-head { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
+.hardware-head strong { overflow-wrap: anywhere; }
+.hardware-sub { font-size: .8rem; color: var(--quiet); }
+.usage-bar { display: block; height: 6px; background: var(--meter-track); border-radius: 4px; }
+.usage-bar > span { display: block; height: 100%; background: var(--disk-meter); border-radius: 4px; }
+.usage-bar[data-warning="true"] > span { background: var(--amber); }
+.temp-value[data-hot="true"] { color: var(--amber); font-weight: 600; }

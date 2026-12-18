@@ -326,6 +326,119 @@ function renderRoles(node, roles) {
   services.replaceChildren(list);
 }
 
+// Panels that show every drive, GPU and temperature at once (the charts above show one drive or adapter at a time).
+let lastHardwareKey;
+
+function usageBar(value, limit) {
+  const bar = element("span", "usage-bar");
+  bar.dataset.warning = String(value > limit);
+  const fill = element("span");
+  fill.style.width = `${Math.min(100, Math.max(0, value ?? 0))}%`;
+  bar.append(fill);
+  return bar;
+}
+
+function hardwareRow(title, valueText, bar, details) {
+  const row = element("div", "hardware-row");
+  const head = element("div", "hardware-head");
+  head.append(element("strong", null, title), element("span", null, valueText));
+  row.append(head);
+  if (bar) row.append(bar);
+  for (const text of details.filter(Boolean)) row.append(element("span", "hardware-sub", text));
+  return row;
+}
+
+function healthBadge(health) {
+  const badge = element("span", "badge", health ?? "Unknown");
+  badge.dataset.status = { Healthy: "ONLINE", Warning: "Paused", Unhealthy: "Stopped" }[health] ?? "unknown";
+  return badge;
+}
+
+function drivesPanel(latest) {
+  const panel = element("section", "panel side-panel");
+  panel.append(element("h3", null, "Drives"));
+  for (const disk of latest.disks) {
+    panel.append(hardwareRow(disk.drive, percent(disk.usedPercent), usageBar(disk.usedPercent, thresholds.drivePercent), [
+      `${gigabytes(disk.freeGb)} free of ${gigabytes(disk.totalGb)}`,
+      `Read ${throughput(disk.readMbPerSecond)} · Write ${throughput(disk.writeMbPerSecond)}`
+    ]));
+  }
+  if (latest.physicalDisks?.length) {
+    panel.append(element("h4", "disk-title", "Physical drives"));
+    for (const disk of latest.physicalDisks) {
+      const row = hardwareRow(disk.name, "", null, [
+        [disk.mediaType, Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : null].filter(Boolean).join(" · "),
+        [Number.isFinite(disk.wearPercent) ? `Wear ${percent(disk.wearPercent)}` : null,
+          Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h powered on` : null,
+          disk.readErrors || disk.writeErrors ? `Errors ${count(disk.readErrors ?? 0)} read / ${count(disk.writeErrors ?? 0)} write` : null].filter(Boolean).join(" · ")
+      ]);
+      row.querySelector(".hardware-head").append(healthBadge(disk.health));
+      panel.append(row);
+    }
+  }
+  return panel;
+}
+
+function gpuPanel(gpus) {
+  const panel = element("section", "panel side-panel");
+  panel.append(element("h3", null, "Graphics"));
+  for (const gpu of gpus) {
+    const memory = Number.isFinite(gpu.memoryUsedGb) ? `${gigabytes(gpu.memoryUsedGb)}${Number.isFinite(gpu.memoryTotalGb) ? ` / ${gigabytes(gpu.memoryTotalGb)}` : ""} memory` : null;
+    const busy = (gpu.engines ?? []).filter((engine) => engine.usagePercent >= 1).sort((a, b) => b.usagePercent - a.usagePercent).slice(0, 4)
+      .map((engine) => `${engine.type} ${percent(engine.usagePercent)}`).join(" · ");
+    const power = [Number.isFinite(gpu.powerWatts) ? `${decimal.format(gpu.powerWatts)} W` : null, Number.isFinite(gpu.fanPercent) ? `fan ${percent(gpu.fanPercent)}` : null,
+      Number.isFinite(gpu.coreClockMhz) ? `${count(gpu.coreClockMhz)} MHz` : null].filter(Boolean).join(" · ");
+    panel.append(hardwareRow(gpu.name, percent(gpu.usagePercent), usageBar(gpu.usagePercent, 90), [memory, busy, power]));
+  }
+  return panel;
+}
+
+function temperatureRows(latest) {
+  const rows = [];
+  for (const zone of latest?.thermal?.zones ?? []) if (Number.isFinite(zone.temperatureCelsius)) rows.push(["Zone", zone.name, zone.temperatureCelsius, 85]);
+  for (const gpu of latest?.gpus ?? []) if (Number.isFinite(gpu.temperatureCelsius)) rows.push(["GPU", gpu.name, gpu.temperatureCelsius, 85]);
+  for (const disk of latest?.physicalDisks ?? []) if (Number.isFinite(disk.temperatureCelsius)) rows.push([disk.mediaType ?? "Drive", disk.name, disk.temperatureCelsius, 60]);
+  return rows;
+}
+
+function temperaturesPanel(rows) {
+  const panel = element("section", "panel side-panel");
+  panel.append(element("h3", null, "Temperatures"));
+  for (const [source, name, value, hot] of rows) {
+    const row = element("div", "hardware-row");
+    const head = element("div", "hardware-head");
+    const reading = element("span", "temp-value", `${decimal.format(value)} °C`);
+    reading.dataset.hot = String(value >= hot);
+    head.append(element("strong", null, name), reading);
+    row.append(head, element("span", "hardware-sub", source));
+    panel.append(row);
+  }
+  return panel;
+}
+
+function renderHardware(node) {
+  const latest = node.latest;
+  const key = `${node.hostname}|${latest?.sampledAtUtc}|${thresholds.drivePercent}`;
+  if (key === lastHardwareKey) return;
+  lastHardwareKey = key;
+  const panels = [];
+  if (latest?.disks?.length) panels.push(drivesPanel(latest));
+  if (latest?.gpus?.length) panels.push(gpuPanel(latest.gpus));
+  const temperatures = temperatureRows(latest);
+  if (temperatures.length) panels.push(temperaturesPanel(temperatures));
+  if (latest?.extras) {
+    const panel = element("section", "panel side-panel");
+    panel.append(element("h3", null, "System"));
+    panel.append(statistics([
+      latest.extras.cpuModel ? ["Processor", latest.extras.cpuModel] : null,
+      Number.isFinite(latest.extras.pageFileUsedPercent) ? ["Page file in use", percent(latest.extras.pageFileUsedPercent)] : null,
+      Number.isFinite(latest.extras.processorQueueLength) ? ["Processor queue", count(latest.extras.processorQueueLength)] : null
+    ].filter(Boolean)));
+    panels.push(panel);
+  }
+  byId("hardware-panels").replaceChildren(...panels);
+}
+
 function availableDevices(current, points, key, idKey, labelKey) {
   const result = new Map();
   for (const device of current ?? []) result.set(device[idKey], device[labelKey]);
@@ -353,13 +466,15 @@ function setDeviceOptions(select, devices, saved, emptyLabel) {
 
 const diskSelect = byId("disk-select");
 const networkSelect = byId("network-select");
+const gpuSelect = byId("gpu-select");
 function saveDeviceSelection() {
-  deviceChoices.set(selectedHostname, { disk: diskSelect.value, network: networkSelect.value });
+  deviceChoices.set(selectedHostname, { disk: diskSelect.value, network: networkSelect.value, gpu: gpuSelect.value });
   setPref("devices", Object.fromEntries(deviceChoices));
   queueRender(true);
 }
 diskSelect.addEventListener("change", saveDeviceSelection);
 networkSelect.addEventListener("change", saveDeviceSelection);
+gpuSelect.addEventListener("change", saveDeviceSelection);
 
 function renderDetail(node) {
   const latest = node.latest;
@@ -367,14 +482,23 @@ function renderDetail(node) {
   byId("detail-name").textContent = labelOf(node);
   setBadge(byId("detail-status"), node.status);
   byId("detail-meta").textContent = latest ? [latest.osVersion, uptime(latest.uptimeSeconds), lastSeen(node)].join(" · ") : lastSeen(node);
+  byId("detail-name").title = node.fullName && node.fullName !== node.hostname ? `${node.fullName} (reports as ${node.hostname})` : node.hostname;
   const roles = rolesFor(node);
   const points = history.get(node.hostname) ?? [];
   if (!operations.updateNode(node, roles, chartsNeedRender, points)) return;
   renderRoles(node, roles);
+  renderHardware(node);
 
   const saved = deviceChoices.get(node.hostname);
   const disk = setDeviceOptions(diskSelect, availableDevices(latest?.disks, points, "disks", "drive", "drive"), saved?.disk, "No drives");
   const network = setDeviceOptions(networkSelect, availableDevices(latest?.network, points, "network", "id", "name"), saved?.network, "No interfaces");
+  const hasGpu = Boolean(latest?.gpus?.length) || points.some((point) => point.gpus?.length);
+  byId("gpu-panel").hidden = !hasGpu;
+  const gpu = hasGpu ? setDeviceOptions(gpuSelect, availableDevices(latest?.gpus, points, "gpus", "id", "name"), saved?.gpu, "No GPU") : "";
+  const currentGpu = latest?.gpus?.find((entry) => entry.id === gpu);
+  byId("gpu-use").textContent = percent(currentGpu?.usagePercent);
+  byId("gpu-memory").textContent = Number.isFinite(currentGpu?.memoryUsedGb)
+    ? `${gigabytes(currentGpu.memoryUsedGb)}${Number.isFinite(currentGpu.memoryTotalGb) ? ` / ${gigabytes(currentGpu.memoryTotalGb)}` : ""}` : "—";
   const currentDisk = latest?.disks?.find((sample) => sample.drive === disk);
   const currentNetwork = latest?.network?.find((sample) => sample.id === network);
   elementReading("cpu-reading", percent(latest?.cpu.usagePercent), latest?.cpu.logicalCoreCount ? `${count(latest.cpu.logicalCoreCount)} logical cores` : null);
@@ -384,7 +508,7 @@ function renderDetail(node) {
   byId("disk-write").textContent = throughput(currentDisk?.writeMbPerSecond);
   byId("network-download").textContent = throughput(currentNetwork?.downloadMbPerSecond);
   byId("network-upload").textContent = throughput(currentNetwork?.uploadMbPerSecond);
-  if (chartsNeedRender) renderCharts(points, disk, network);
+  if (chartsNeedRender) renderCharts(points, disk, network, gpu);
 }
 
 function queueRender(renderChartsToo) {
@@ -409,6 +533,10 @@ const chartSpecs = [
   { id: "disk", series: [
     { label: "Read", color: "--disk-read", key: (disk) => `disk:${disk}:read`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.readMbPerSecond },
     { label: "Write", color: "--disk-write", key: (disk) => `disk:${disk}:write`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.writeMbPerSecond }
+  ] },
+  { id: "gpu", percent: true, series: [
+    { label: "Usage", color: "--gpu", key: (gpu) => `gpu:${gpu}:use`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.usagePercent },
+    { label: "Memory", color: "--gpu-memory", key: (gpu) => `gpu:${gpu}:mem`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.memoryUsedPercent }
   ] },
   { id: "network", series: [
     { label: "Download", color: "--network-download", key: (nic) => `net:${nic}:down`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
@@ -602,25 +730,27 @@ function drawHistoryChart(spec, data, device) {
   spec.chart.update("none");
 }
 
-function renderCharts(points, disk, network) {
+function renderCharts(points, disk, network, gpu) {
   if (typeof Chart === "undefined") {
     byId("chart-error").hidden = false;
     return;
   }
-  const devices = { disk, network };
+  const devices = { disk, network, gpu };
   const status = byId("history-status");
+  const specs = chartSpecs.filter((spec) => spec.id !== "gpu" || gpu);
   if (range === "1h") {
     status.hidden = true;
-    for (const spec of chartSpecs) drawChart(spec, points, devices[spec.id]);
+    for (const spec of specs) drawChart(spec, points, devices[spec.id]);
     return;
   }
 
   const keys = ["cpu", "mem"];
   if (disk) keys.push(`disk:${disk}:read`, `disk:${disk}:write`);
   if (network) keys.push(`net:${network}:down`, `net:${network}:up`);
+  if (gpu) keys.push(`gpu:${gpu}:use`, `gpu:${gpu}:mem`);
   loadHistory(selectedHostname, keys);
   const current = historyView.host === selectedHostname && historyView.range === range ? historyView.data : null;
-  for (const spec of chartSpecs) drawHistoryChart(spec, current, devices[spec.id]);
+  for (const spec of specs) drawHistoryChart(spec, current, devices[spec.id]);
   let message = "";
   if (historyView.failed) message = current ? `Could not refresh history (${historyView.failed}). Showing the last update.` : historyView.failed;
   else if (!current) message = "Loading history…";

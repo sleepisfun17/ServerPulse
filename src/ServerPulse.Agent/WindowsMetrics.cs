@@ -18,6 +18,9 @@ internal sealed class WindowsMetrics : IDisposable
     private readonly string[] services;
     private readonly int? windowsLogicalCores;
     private readonly PdhCounter? cpuCounter;
+    private readonly PdhCounter? pageFileCounter;
+    private readonly PdhCounter? queueCounter;
+    private readonly string? cpuModel = ReadCpuModel();
     private readonly PdhCounter? hypervisorCoreCounter;
     private CpuTimes? cpuBaseline;
 
@@ -28,6 +31,8 @@ internal sealed class WindowsMetrics : IDisposable
         var cores = WindowsNative.GetActiveProcessorCount(ushort.MaxValue);
         windowsLogicalCores = cores > 0 && cores <= int.MaxValue ? (int)cores : null;
         fastCounters = new PdhQuery(logger);
+        pageFileCounter = fastCounters.Add(@"\Paging File(_Total)\% Usage", CounterKind.Percent);
+        queueCounter = fastCounters.Add(@"\System\Processor Queue Length", CounterKind.Integer);
         if (settings.EnableHyperV)
         {
             cpuCounter = fastCounters.Add(@"\Hyper-V Hypervisor Logical Processor(_Total)\% Total Run Time", CounterKind.PercentRate);
@@ -39,22 +44,38 @@ internal sealed class WindowsMetrics : IDisposable
         }
     }
 
-    public MetricSample Collect(RoleSnapshots roles)
+    public MetricSample Collect(RoleSnapshots roles, ExtraSnapshots extraSnapshots)
     {
         var sampledAt = DateTimeOffset.UtcNow;
         var diagnostics = new CollectionDiagnostics();
         var drives = EnumerateDrives(diagnostics, sampledAt);
         fastCounters.Collect();
         var roleSamples = roles.Read(diagnostics);
+        var (gpus, physicalDisks) = extraSnapshots.Read(diagnostics);
 
-        return new MetricSample(2, hostname, settings.NodeRole, sampledAt, osVersion,
+        return new MetricSample(3, hostname, settings.NodeRole, sampledAt, osVersion,
             Environment.TickCount64 / 1000, ReadCpu(diagnostics, sampledAt), ReadMemory(diagnostics, sampledAt),
             ReadDriveMetrics(drives, diagnostics, sampledAt), network.Read(diagnostics, sampledAt),
             Array.ConvertAll(services, name => ReadService(name, diagnostics, sampledAt)), roleSamples.HyperV,
-            roleSamples.Sql, roleSamples.FileServer, roleSamples.Thermal, diagnostics.ToArray(), fullName);
+            roleSamples.Sql, roleSamples.FileServer, roleSamples.Thermal, diagnostics.ToArray(), fullName,
+            gpus, physicalDisks, new SystemExtras(pageFileCounter?.Value, queueCounter?.Integer is { } queue ? (int)Math.Min(queue, 100000) : null, cpuModel));
     }
 
     public void Dispose() => fastCounters.Dispose();
+
+    private static string? ReadCpuModel()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+            var name = (key?.GetValue("ProcessorNameString") as string)?.Trim();
+            return string.IsNullOrEmpty(name) || name.Length > 256 ? null : name;
+        }
+        catch (Exception exception) when (exception is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return null;
+        }
+    }
 
     private CpuMetrics ReadCpu(CollectionDiagnostics diagnostics, DateTimeOffset sampledAt)
     {

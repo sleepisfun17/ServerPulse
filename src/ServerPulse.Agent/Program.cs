@@ -2,6 +2,10 @@ using System.Threading.Channels;
 using ServerPulse.Agent;
 using ServerPulse.Contracts;
 
+// "ServerPulse.Agent.exe --probe" prints what this computer can report (GPUs, physical drives) without a Hub. Run it as an administrator.
+if (args.Contains("--probe", StringComparer.OrdinalIgnoreCase))
+    return Probe.Run();
+
 AgentInvocation invocation;
 try
 {
@@ -63,6 +67,7 @@ builder.Services.AddSingleton(_ => Channel.CreateBounded<MetricSample>(new Bound
     FullMode = BoundedChannelFullMode.DropOldest
 }));
 builder.Services.AddSingleton<RoleSnapshots>();
+builder.Services.AddSingleton<ExtraSnapshots>();
 builder.Services.AddSingleton<WindowsMetrics>();
 builder.Services.AddHostedService<SamplingWorker>();
 builder.Services.AddHostedService<PublishingWorker>();
@@ -72,6 +77,10 @@ if (settings.EnableSqlMetrics || settings.EnableFileServerMetrics)
     builder.Services.AddHostedService<CounterRoleWorker>();
 if (settings.EnableThermalMetrics)
     builder.Services.AddHostedService<ThermalWorker>();
+if (settings.EnableGpuMetrics)
+    builder.Services.AddHostedService<GpuWorker>();
+if (settings.EnablePhysicalDiskMetrics)
+    builder.Services.AddHostedService<PhysicalDiskWorker>();
 
 using var host = builder.Build();
 await host.RunAsync();

@@ -123,9 +123,23 @@
               <canvas id="network-chart" role="img" aria-label="Network download and upload throughput over the last hour"></canvas>
             </div>
           </section>
+          <section id="gpu-panel" class="panel chart-panel" aria-labelledby="gpu-title" hidden>
+            <div class="panel-heading">
+              <h3 id="gpu-title">GPU</h3>
+              <div class="device-picker"><label for="gpu-select" class="visually-hidden">Graphics adapter</label><select id="gpu-select" disabled><option value="">No GPU</option></select></div>
+            </div>
+            <ul class="chart-legend" aria-label="Latest GPU readings">
+              <li><span class="swatch gpu-use" aria-hidden="true"></span>Usage <strong id="gpu-use">—</strong></li>
+              <li><span class="swatch gpu-memory" aria-hidden="true"></span>Memory <strong id="gpu-memory">—</strong></li>
+            </ul>
+            <div class="plot">
+              <canvas id="gpu-chart" role="img" aria-label="GPU usage and memory over the selected range"></canvas>
+            </div>
+          </section>
         </div>
         <aside class="detail-sidebar" aria-label="Role metrics and service status">
           <div id="role-panels"></div>
+          <div id="hardware-panels"></div>
           <section class="panel side-panel" aria-labelledby="services-title">
             <h3 id="services-title">Windows services</h3>
             <div id="services"></div>

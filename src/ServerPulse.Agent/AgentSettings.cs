@@ -13,6 +13,10 @@ internal sealed class AgentSettings
     public bool EnableSqlMetrics { get; set; }
     public bool EnableFileServerMetrics { get; set; }
     public bool EnableThermalMetrics { get; set; }
+    /// <summary>Graphics adapter usage and memory (any brand). On by default; it costs one small WMI query per sample.</summary>
+    public bool EnableGpuMetrics { get; set; } = true;
+    /// <summary>Health, temperature and wear of physical drives. On by default; read every five minutes.</summary>
+    public bool EnablePhysicalDiskMetrics { get; set; } = true;
     public string SqlInstanceName { get; set; } = "MSSQLSERVER";
     public string[] Services { get; set; } = [];
 

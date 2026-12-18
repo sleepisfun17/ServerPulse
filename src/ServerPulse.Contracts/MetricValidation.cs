@@ -4,9 +4,14 @@ public static class MetricValidation
 {
     public static string? Validate(MetricSample sample)
     {
-        if (sample.SchemaVersion is not (1 or 2))
+        if (sample.SchemaVersion is not (1 or 2 or 3))
         {
-            return "Expected schemaVersion 1 or 2.";
+            return "Expected schemaVersion 1, 2 or 3.";
+        }
+
+        if (sample.SchemaVersion < 3 && (sample.Gpus is not null || sample.PhysicalDisks is not null || sample.Extras is not null))
+        {
+            return "GPU, physical disk and extra metrics require schemaVersion 3.";
         }
 
         if (sample.SchemaVersion == 1 && (sample.Thermal is not null || sample.Diagnostics is not null ||
@@ -75,6 +80,22 @@ public static class MetricValidation
             return "Invalid or duplicate thermal zone metrics.";
         }
 
+        if (sample.Gpus is { } gpus && (gpus.Length > 8 || !ValidRows(gpus, gpu => gpu.Id, IsGpu)))
+        {
+            return "Invalid or duplicate GPU metrics.";
+        }
+
+        if (sample.PhysicalDisks is { } physical && (physical.Length > 64 || !ValidRows(physical, disk => disk.Id, IsPhysicalDisk)))
+        {
+            return "Invalid or duplicate physical disk metrics.";
+        }
+
+        if (sample.Extras is { } extras && (!IsPercent(extras.PageFileUsedPercent) || extras.ProcessorQueueLength is < 0 or > 100000 ||
+            (extras.CpuModel is not null && !HasText(extras.CpuModel, 256))))
+        {
+            return "Invalid extra metrics.";
+        }
+
         if (sample.Diagnostics is { } diagnostics && (diagnostics.Length > 64 || diagnostics.Any(item => !IsDiagnostic(item))))
         {
             return "Invalid collector diagnostics.";
@@ -87,6 +108,19 @@ public static class MetricValidation
         disk.Drive is { Length: 2 } && char.IsAsciiLetter(disk.Drive[0]) && disk.Drive[1] == ':' &&
         IsPercent(disk.UsedPercent) &&
         AreNonnegative(disk.UsedGb, disk.FreeGb, disk.TotalGb, disk.ReadMbPerSecond, disk.WriteMbPerSecond);
+
+    private static bool IsGpu(GpuMetrics gpu) =>
+        HasText(gpu.Id, 128) && HasText(gpu.Name, 256) && IsPercent(gpu.UsagePercent) && IsPercent(gpu.FanPercent) &&
+        AreNonnegative(gpu.MemoryUsedGb, gpu.MemoryTotalGb, gpu.SharedMemoryUsedGb, gpu.PowerWatts, gpu.CoreClockMhz) &&
+        IsTemperature(gpu.TemperatureCelsius) &&
+        (gpu.Engines is null || (gpu.Engines.Length <= 16 && gpu.Engines.All(engine => engine is not null && HasText(engine.Type, 64) && IsPercent(engine.UsagePercent))));
+
+    private static bool IsPhysicalDisk(PhysicalDiskMetrics disk) =>
+        HasText(disk.Id, 128) && HasText(disk.Name, 256) && (disk.MediaType is null || HasText(disk.MediaType, 32)) &&
+        (disk.Health is null || HasText(disk.Health, 32)) && IsTemperature(disk.TemperatureCelsius) && IsPercent(disk.WearPercent) &&
+        disk.PowerOnHours is null or >= 0 && disk.ReadErrors is null or >= 0 && disk.WriteErrors is null or >= 0 && AreNonnegative(disk.SizeGb);
+
+    private static bool IsTemperature(double? value) => value is null or > -100 and <= 300;
 
     private static bool IsNetworkAdapter(NetworkMetrics adapter) =>
         HasText(adapter.Id, 256) && HasText(adapter.Name, 256) &&

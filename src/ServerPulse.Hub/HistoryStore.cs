@@ -120,6 +120,17 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
                 Add(keys, $"disk:{disk.Drive}:read", disk.ReadMbPerSecond);
                 Add(keys, $"disk:{disk.Drive}:write", disk.WriteMbPerSecond);
             }
+            foreach (var gpu in sample.Gpus ?? [])
+            {
+                Add(keys, $"gpu:{gpu.Id}:use", gpu.UsagePercent);
+                if (gpu.MemoryUsedGb is { } used && gpu.MemoryTotalGb is > 0 and var total)
+                    Add(keys, $"gpu:{gpu.Id}:mem", Math.Min(100, used / total * 100));
+                Add(keys, $"temp:gpu:{gpu.Id}", gpu.TemperatureCelsius);
+            }
+            foreach (var physical in sample.PhysicalDisks ?? [])
+                Add(keys, $"temp:disk:{physical.Id}", physical.TemperatureCelsius);
+            Add(keys, "pagefile", sample.Extras?.PageFileUsedPercent);
+            Add(keys, "queue", sample.Extras?.ProcessorQueueLength);
             foreach (var adapter in sample.Network ?? [])
             {
                 Add(keys, $"net:{adapter.Id}:down", adapter.DownloadMbPerSecond);

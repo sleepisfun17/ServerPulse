@@ -119,13 +119,17 @@ internal sealed record DashboardEvent(string Name, NodeStatus? Node = null, Char
 }
 
 internal sealed record ChartPoint(DateTimeOffset ReceivedAtUtc, double? CpuUsagePercent, double? MemoryUsedPercent,
-    ChartDisk[]? Disks, NetworkMetrics[]? Network)
+    ChartDisk[]? Disks, NetworkMetrics[]? Network, ChartGpu[]? Gpus = null)
 {
     public static ChartPoint From(MetricSample sample, DateTimeOffset receivedAt) => new(receivedAt,
         sample.Cpu.UsagePercent, sample.Memory.UsedPercent,
         sample.Disks?.Select(disk => new ChartDisk(disk.Drive, disk.ReadMbPerSecond, disk.WriteMbPerSecond)).ToArray(),
-        sample.Network);
+        sample.Network,
+        sample.Gpus?.Select(gpu => new ChartGpu(gpu.Id, gpu.Name, gpu.UsagePercent,
+            gpu.MemoryUsedGb is { } used && gpu.MemoryTotalGb is > 0 and var total ? Math.Min(100, used / total * 100) : null)).ToArray());
 }
+
+internal sealed record ChartGpu(string Id, string Name, double? UsagePercent, double? MemoryUsedPercent);
 
 internal sealed record ChartDisk(string Drive, double? ReadMbPerSecond, double? WriteMbPerSecond);
 

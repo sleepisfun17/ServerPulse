@@ -20,7 +20,43 @@ public sealed record MetricSample(
     FileServerMetrics? FileServer,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ThermalMetrics? Thermal = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MetricDiagnostic[]? Diagnostics = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FullName = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FullName = null,
+    // Schema version 3.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GpuMetrics[]? Gpus = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhysicalDiskMetrics[]? PhysicalDisks = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SystemExtras? Extras = null);
+
+/// <summary>One graphics adapter. Usage is the busiest engine; memory comes from the Windows GPU counters.</summary>
+public sealed record GpuMetrics(
+    string Id,
+    string Name,
+    double? UsagePercent,
+    double? MemoryUsedGb,
+    double? MemoryTotalGb,
+    double? SharedMemoryUsedGb,
+    GpuEngineMetrics[]? Engines,
+    double? TemperatureCelsius = null,
+    double? PowerWatts = null,
+    double? FanPercent = null,
+    double? CoreClockMhz = null);
+
+public sealed record GpuEngineMetrics(string Type, double? UsagePercent);
+
+/// <summary>One physical drive as Windows reports it (health, temperature and wear come from the drive itself).</summary>
+public sealed record PhysicalDiskMetrics(
+    string Id,
+    string Name,
+    string? MediaType,
+    string? Health,
+    double? TemperatureCelsius,
+    double? WearPercent,
+    long? PowerOnHours,
+    long? ReadErrors,
+    long? WriteErrors,
+    double? SizeGb);
+
+/// <summary>Small extras: page file use, processor queue length (the Windows stand-in for load average) and the CPU model.</summary>
+public sealed record SystemExtras(double? PageFileUsedPercent, int? ProcessorQueueLength, string? CpuModel);
 
 public sealed record CpuMetrics(double? UsagePercent, int? LogicalCoreCount);
 
@@ -87,6 +123,8 @@ public static class MetricJson
         var sample = root.Deserialize(MetricJsonContext.Default.MetricSample);
         if (sample is { SchemaVersion: 1 } && HasVersionTwoProperties(root))
             throw new JsonException("Thermal, diagnostics, VM identity and full computer name require schemaVersion 2.");
+        if (sample is { SchemaVersion: < 3 } && (root.TryGetProperty("gpus", out _) || root.TryGetProperty("physicalDisks", out _) || root.TryGetProperty("extras", out _)))
+            throw new JsonException("GPU, physical disk and extra metrics require schemaVersion 3.");
 
         return sample;
     }
