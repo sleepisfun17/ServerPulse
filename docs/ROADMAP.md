@@ -31,6 +31,7 @@ History comes first because every new chart is only worth an hour without it, an
 - The live stream sends only the last hour; longer ranges load on demand from a new `GET /api/nodes/{hostname}/history?range=` endpoint. This also fixes the large SSE snapshot (see Open work).
 - One-time import of `data/machines.json` and `data/hourly-peaks.json` into the database; the files are kept as a backup. Hourly Peaks becomes a view over the database. `users.json` stays a separate, ACL-restricted file.
 - Database size estimate and a "storage used" line in Manage.
+- **Remember view choices.** The disk, network and VM dropdowns, the selected machine, the open tab, the Hourly Peaks sort and the chart range are saved in the browser (localStorage, per machine) and restored after a refresh. Today they reset on every reload. A choice that no longer exists (a removed drive) falls back to the first item.
 
 #### 2.4 More metrics (Agent schema version 3)
 
@@ -63,21 +64,24 @@ Everything here is read without extra installs unless marked optional. Each coll
 - The Hub checks GitHub releases once a day and shows "Update available" for itself and for each Agent.
 - Agents download the new build from the Hub (only the Hub talks to the internet), check its SHA-256 and update through the installer with rollback; one click per machine or "update all". The Hub updates itself the same way, or by running the new wizard.
 - `scripts/Get-ServerPulse.ps1` stays for manual installs.
-- Needs a decision first: the repository is private, and GitHub only lets the Hub read private releases with a token. Either make the repository public or store a read-only token on the Hub.
+- The repository will be made public before this release (decided 2026-12-18), so the Hub reads releases without a token.
 
 #### 2.8 Windows extras
 
 - Top processes by CPU and memory (top 10, sent every 30 seconds, only while someone views that machine).
 - Pending reboot (Windows Update and other reasons), last boot time, last Windows Update install date.
 - Counts of errors and warnings in the System and Application event logs over the last hour, with the newest messages on demand.
-- **CPU temperature add-on (optional, off by default).** Windows has no supported CPU temperature interface. Options to research before building: the LibreHardwareMonitor library (MPL-2.0; needs a kernel driver, and the older WinRing0 driver is flagged by Microsoft Defender, so check which driver current versions use), or reading values from HWiNFO's shared memory when HWiNFO is already running. Pick one only if it does not trip antivirus or need a driver installed silently.
+- **CPU and motherboard temperatures (optional, off by default).** Windows has no supported CPU temperature interface, so the Agent reads another tool's sensors instead of shipping a driver. Two sources, picked per machine in the Hub:
+  1. **HWiNFO shared memory (first).** The owner already runs HWiNFO. The Agent reads HWiNFO's shared-memory sensor block (CPU package and core temperatures, motherboard, fans, voltages, power) when HWiNFO is running with "Shared Memory Support" on. Check before building: that the Local System service can open HWiNFO's shared memory from the user session, whether the free version still limits shared memory to 12 hours per enable, and that HWiNFO only runs after sign-in (no CPU temperature before someone logs on, unless HWiNFO is set to start at boot).
+  2. **LibreHardwareMonitor with PawnIO (second).** Recent LibreHardwareMonitor versions use PawnIO, a signed open-source kernel driver, instead of the WinRing0 driver that Microsoft Defender flags. The Agent would use the LibreHardwareMonitor library (MPL-2.0) only when PawnIO is already installed by the owner (the Agent never installs a driver). Confirm the PawnIO and library versions and the license notice before building.
+  Values appear in the Temperatures panel from 2.4 and can raise alerts from 2.6.
 - Optional later: Docker Desktop containers, battery and UPS status.
 
 ### Open decisions
 
-- Updates: make the repository public, or give the Hub a GitHub token (2.7).
-- CPU temperature: which source, or none (2.8).
-- History retention defaults (24 h raw, 7 d at 1 minute, 30 d at 10 minutes) and whether layouts are per machine for everyone (planned) or per user.
+- Layouts are per machine for everyone (planned) or per user (2.5).
+
+Settled 2026-12-18: the repository goes public before 2.7; CPU temperature comes from HWiNFO first, LibreHardwareMonitor with PawnIO second; history keeps every sample 24 h, 1-minute average and peak 7 d, 10-minute average and peak 30 d (peaks keep short spikes visible on long ranges).
 
 ## Open work
 
