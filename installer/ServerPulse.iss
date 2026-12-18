@@ -51,7 +51,7 @@ Source: "..\Install-ServerPulse.ps1"; DestDir: "{tmp}\stage"; Flags: ignoreversi
 
 #if Component == "Hub"
 [Run]
-Filename: "notepad.exe"; Parameters: """{app}\data\install-code.txt"""; Description: "Show the Agent install code (paste it into each Agent setup; it contains the API key, keep it private)"; Flags: postinstall nowait skipifsilent unchecked
+Filename: "notepad.exe"; Parameters: """{app}\data\install-code.txt"""; Description: "Show the Agent install code (paste it into each Agent setup; it contains the API key, keep it private)"; Flags: postinstall nowait skipifsilent unchecked runascurrentuser
 #endif
 
 [UninstallRun]

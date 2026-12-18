@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.1.1]
+
+- Fix: the Hub wizard's "Show the Agent install code" option failed with "no permission" because it opened the protected file as a non-elevated user.
+
 ## [2.1.0]
 
 - New `Get-ServerPulse.ps1` release asset: one-command install, update check and manual update from GitHub releases, with SHA-256 verification.
