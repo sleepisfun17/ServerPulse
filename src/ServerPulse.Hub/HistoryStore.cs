@@ -82,7 +82,7 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
             }
             _available = true;
         }
-        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is SqliteException or IOException or UnauthorizedAccessException or DllNotFoundException or TypeInitializationException or BadImageFormatException)
         {
             _logger.LogWarning(exception, "The history database at {Path} could not be opened; charts longer than one hour are unavailable.", path);
         }
