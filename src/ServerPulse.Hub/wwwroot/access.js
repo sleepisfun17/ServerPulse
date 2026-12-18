@@ -156,6 +156,21 @@ function machineRow(machine) {
     button("Remove", "danger", () => {
       if (confirm(`Remove ${machine.name}? Its charts disappear until it is approved again.`)) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
     }));
+  const levels = element("span", "alert-levels");
+  const fields = [["cpuRaisePercent", "CPU %"], ["memoryRaisePercent", "Memory %"], ["driveRaisePercent", "Drive %"]].map(([key, label]) => {
+    const field = element("input");
+    field.type = "number";
+    field.min = "10";
+    field.max = "99";
+    field.placeholder = label;
+    field.value = machine.alerts?.[key] ?? "";
+    field.setAttribute("aria-label", `${label} alert level for ${machine.name} (empty uses the Hub default)`);
+    return [key, field];
+  });
+  levels.append(element("span", "muted quiet-detail", "Alert at "), ...fields.map(([, field]) => field),
+    button("Save alert levels", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
+      Object.fromEntries(fields.map(([key, field]) => [key, field.value === "" ? null : Number(field.value)])))));
+  row.append(levels);
   return row;
 }
 

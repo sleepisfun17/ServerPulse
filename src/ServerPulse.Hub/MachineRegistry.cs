@@ -138,6 +138,19 @@ internal sealed class MachineRegistry
         }
     }
 
+    public bool SetAlerts(string name, AlertThresholds? thresholds)
+    {
+        name = ComputerNames.Normalize(name);
+        lock (_gate)
+        {
+            if (!_machines.TryGetValue(name, out var machine))
+                return false;
+            _machines[name] = machine with { Alerts = thresholds };
+            Save();
+            return true;
+        }
+    }
+
     /// <summary>Computer names are letters, digits, hyphens, underscores and dots; anything else never reaches the pending list.</summary>
     public static bool IsValidComputerName(string name) =>
         name.Length is >= 1 and <= 255 && name.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
@@ -163,7 +176,7 @@ internal sealed class MachineRegistry
     }
 }
 
-internal sealed record MachineEntry(string Name, string Role, string? DisplayName);
+internal sealed record MachineEntry(string Name, string Role, string? DisplayName, AlertThresholds? Alerts = null);
 
 internal sealed record PendingEntry(string Name, string? FullName, DateTimeOffset FirstSeenUtc, DateTimeOffset LastSeenUtc);
 

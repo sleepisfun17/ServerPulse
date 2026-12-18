@@ -59,6 +59,7 @@ if (args is ["reset-admin"])
 var userStore = new UserStore(Path.Combine(dataPath, "users.json"));
 var machineRegistry = new MachineRegistry(Path.Combine(dataPath, "machines.json"), roster, TimeProvider.System);
 roster = machineRegistry.Machines.ToDictionary(machine => machine.Name, machine => machine.Role, StringComparer.OrdinalIgnoreCase);
+var alertThresholds = machineRegistry.Machines.Where(machine => machine.Alerts is not null).ToDictionary(machine => machine.Name, machine => machine.Alerts, StringComparer.OrdinalIgnoreCase);
 var displayNames = machineRegistry.Machines.ToDictionary(machine => machine.Name, machine => machine.DisplayName, StringComparer.OrdinalIgnoreCase);
 builder.Services.AddSingleton(userStore);
 builder.Services.AddSingleton(machineRegistry);
@@ -126,8 +127,14 @@ if (historyOptions.Enabled)
     builder.Services.AddSingleton<IMetricHistory>(provider => provider.GetRequiredService<HistoryStore>());
     builder.Services.AddHostedService<HistoryDatabaseWorker>();
 }
-builder.Services.AddSingleton(provider => new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
-    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames, provider.GetService<IMetricHistory>()));
+builder.Services.AddSingleton(provider =>
+{
+    var store = new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
+        provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames, provider.GetService<IMetricHistory>());
+    foreach (var (name, thresholds) in alertThresholds)
+        store.SetAlertThresholds(name, thresholds);
+    return store;
+});
 var historyPath = builder.Configuration["Hub:HistoryPath"];
 builder.Services.AddSingleton(new HistoryLocation(string.IsNullOrWhiteSpace(historyPath)
     ? "data/hourly-peaks.json" : historyPath));

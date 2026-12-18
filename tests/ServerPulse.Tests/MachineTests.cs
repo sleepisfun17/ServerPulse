@@ -84,6 +84,22 @@ public sealed class MachineTests : IDisposable
     }
 
     [Fact]
+    public async Task AdministratorCanSetPerMachineAlertLevels()
+    {
+        using var admin = await AdminAsync();
+        using var save = await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/machines/NODE-A/alerts", new { cpuRaisePercent = 70, memoryRaisePercent = (double?)null, driveRaisePercent = 90 });
+        Assert.Equal(HttpStatusCode.NoContent, save.StatusCode);
+        var manage = await admin.GetFromJsonAsync<JsonElement>("/api/admin/manage");
+        var machine = manage.GetProperty("machines").EnumerateArray().Single(entry => entry.GetProperty("name").GetString() == "NODE-A");
+        Assert.Equal(70, machine.GetProperty("alerts").GetProperty("cpuRaisePercent").GetDouble());
+
+        using var tooLow = await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/machines/NODE-A/alerts", new { cpuRaisePercent = 3 });
+        Assert.Equal(HttpStatusCode.BadRequest, tooLow.StatusCode);
+        using var missing = await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/machines/NOPE-PC/alerts", new { cpuRaisePercent = 70 });
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    [Fact]
     public async Task OnlyAdministratorsSeeOrChangeMachines()
     {
         using var anonymous = _factory.CookieClient();

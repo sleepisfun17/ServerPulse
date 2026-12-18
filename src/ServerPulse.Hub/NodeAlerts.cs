@@ -10,12 +10,14 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
     private const string Disk = "driveCapacity";
     private const string Service = "serviceStopped";
 
-    private readonly AlertOptions _options = alertOptions ?? new AlertOptions();
+    private AlertOptions _options = alertOptions ?? new AlertOptions();
     private readonly Dictionary<(string Type, string? Subject), ActiveAlert> _active = [];
     private Dictionary<string, int> _stoppedReadings = new(StringComparer.OrdinalIgnoreCase);
     private long? _cpuCandidateSince;
     private long? _memoryCandidateSince;
     private DateTimeOffset? _lastSampleUtc;
+
+    public void SetOptions(AlertOptions options) => _options = options;
 
     public IEnumerable<ActiveAlert> Active => _active.Values;
 

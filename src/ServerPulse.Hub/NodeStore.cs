@@ -51,6 +51,15 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         }
     }
 
+    public void SetAlertThresholds(string hostname, AlertThresholds? thresholds)
+    {
+        lock (_gate)
+        {
+            if (_nodes.TryGetValue(hostname, out var node))
+                node.Alerts.SetOptions(_options.WithThresholds(thresholds));
+        }
+    }
+
     public void SetDisplayName(string hostname, string? displayName)
     {
         lock (_gate)
@@ -316,7 +325,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         public SampleRing History { get; } = new();
         public HourlyHistory Hourly { get; } = new((alertOptions ?? new()).Cpu.RaisePercent);
         public RoleHistoryObservations Roles { get; } = new();
-        public NodeAlerts Alerts { get; } = new(hostname, clock, alertOptions);
+        public NodeAlerts Alerts { get; } = new(hostname, clock, alertOptions?.Clone());
     }
 
     private sealed record ReceivedSample(long Timestamp, MetricSample Sample, ChartPoint Point, RoleObservations Roles);

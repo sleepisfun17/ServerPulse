@@ -132,6 +132,17 @@ internal static class AdminApi
             return Results.NoContent();
         });
 
+        admin.MapPut("/machines/{name}/alerts", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.AlertThresholds);
+            if (!AlertThresholds.IsValid(request))
+                return Error("Use alert levels between 10 and 99 percent.");
+            if (!machines.SetAlerts(name, request))
+                return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+            store.SetAlertThresholds(ComputerNames.Normalize(name), request);
+            return Results.NoContent();
+        });
+
         admin.MapDelete("/machines/{name}", (string name, MachineRegistry machines, NodeStore store) =>
         {
             if (!machines.Remove(name))
