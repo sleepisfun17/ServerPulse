@@ -97,6 +97,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = '${{ steps.version.outputs.version }}'
-          $zips = (Get-ChildItem dist -Include *.zip, *.exe -Recurse).FullName
+          # The Hub verifies each Agent update against this file before it hands the package to a computer.
+          Get-ChildItem dist -Include *.zip, *.exe -Recurse | Sort-Object Name |
+              ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name } |
+              Set-Content -Encoding ascii dist/SHA256SUMS.txt
+          $zips = (Get-ChildItem dist -Include *.zip, *.exe, SHA256SUMS.txt -Recurse).FullName
           ./scripts/release-notes.ps1 -Version $version -Files $zips | Set-Content -Encoding utf8 release-notes.md
           gh release create '${{ github.ref_name }}' @zips scripts/Get-ServerPulse.ps1 --draft --verify-tag --title "ServerPulse $version" --notes-file release-notes.md

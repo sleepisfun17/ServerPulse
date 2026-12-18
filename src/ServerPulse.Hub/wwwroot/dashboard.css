@@ -374,3 +374,5 @@ body[data-locked] main { display: none; }
 .usage-bar > span { display: block; height: 100%; background: var(--disk-meter); border-radius: 4px; }
 .usage-bar[data-warning="true"] > span { background: var(--amber); }
 .temp-value[data-hot="true"] { color: var(--amber); font-weight: 600; }
+.update-banner { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0; }
+.update-banner .header-button { margin-inline-start: 0; }

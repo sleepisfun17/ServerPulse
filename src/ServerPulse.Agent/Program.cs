@@ -71,6 +71,7 @@ builder.Services.AddSingleton<ExtraSnapshots>();
 builder.Services.AddSingleton<WindowsMetrics>();
 builder.Services.AddHostedService<SamplingWorker>();
 builder.Services.AddHostedService<PublishingWorker>();
+builder.Services.AddHostedService<UpdateWorker>();
 if (settings.EnableHyperV)
     builder.Services.AddHostedService<HyperVWorker>();
 if (settings.EnableSqlMetrics || settings.EnableFileServerMetrics)

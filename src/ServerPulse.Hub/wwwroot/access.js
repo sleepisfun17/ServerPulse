@@ -167,11 +167,36 @@ function machineRow(machine) {
     field.setAttribute("aria-label", `${label} alert level for ${machine.name} (empty uses the Hub default)`);
     return [key, field];
   });
+  if (manage.update?.available) {
+    const queued = manage.update.queued?.some((name) => name.toLowerCase() === machine.name.toLowerCase());
+    row.append(queued ? element("span", "muted quiet-detail", "Update queued") : button("Update", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`)));
+  }
   levels.append(element("span", "muted quiet-detail", "Alert at "), ...fields.map(([, field]) => field),
     button("Save alert levels", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
       Object.fromEntries(fields.map(([key, field]) => [key, field.value === "" ? null : Number(field.value)])))));
   row.append(levels);
   return row;
+}
+
+function updateBanner() {
+  const update = manage.update;
+  const box = element("div", "update-banner");
+  if (!update?.enabled) {
+    box.append(element("span", "muted quiet-detail", "Update checks are turned off (Hub:Updates:Enabled)."));
+    return box;
+  }
+  const status = update.available
+    ? `Version ${update.latestVersion} is available (this Hub runs ${update.currentVersion}). Update the Hub first with its setup wizard, then update the computers here.`
+    : update.latestVersion ? `Up to date (${update.currentVersion}).` : "No published release has been found yet.";
+  box.append(element("span", update.available ? "" : "muted quiet-detail", status));
+  if (update.error) box.append(element("span", "muted quiet-detail", ` ${update.error}`));
+  box.append(button("Check now", "", () => act("POST", "/api/admin/updates/check")));
+  if (update.available && manage.machines.length) {
+    box.append(button("Update all computers", "primary", () => {
+      if (confirm("Restart every Agent service to install the new version?")) act("POST", "/api/admin/machines/all/update");
+    }));
+  }
+  return box;
 }
 
 function pendingRow(pending) {
@@ -248,6 +273,7 @@ function renderManage() {
   else waiting.list.append(element("li", "muted", "No computers are waiting. Install the Agent on a computer with the install code and it shows up here."));
   parts.push(waiting.heading, waiting.list);
 
+  parts.push(updateBanner());
   const machines = section("Computers");
   if (manage.machines.length) machines.list.append(...manage.machines.map(machineRow));
   else machines.list.append(element("li", "muted", "No computers are approved yet."));
