@@ -16,6 +16,7 @@ param(
     [string] $Version,
     [uri] $HubUrl,
     [string] $ApiKey,
+    [string] $HubCertificateSha256,
     [pscredential] $Credential
 )
 
@@ -91,6 +92,7 @@ try {
         if ($Component -eq 'Agent') {
             $settings.Agent.HubUrl = $HubUrl.AbsoluteUri.TrimEnd('/')
             $settings.Agent.ApiKey = $ApiKey
+            if ($HubCertificateSha256) { $settings.Agent.HubCertificateSha256 = $HubCertificateSha256 }
         }
         else {
             if (!$ApiKey) {

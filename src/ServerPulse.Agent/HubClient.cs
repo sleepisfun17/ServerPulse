@@ -1,11 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
 
 namespace ServerPulse.Agent;
 
 internal static class HubClient
 {
-    public static HttpClient Create(string apiKey)
+    public static HttpClient Create(string apiKey, byte[]? certificatePin = null)
     {
         var handler = new SocketsHttpHandler
         {
@@ -13,6 +14,13 @@ internal static class HubClient
             ConnectTimeout = TimeSpan.FromSeconds(2),
             PooledConnectionLifetime = TimeSpan.FromMinutes(5)
         };
+        if (certificatePin is not null)
+        {
+            // A pin replaces chain and hostname validation: only the exact certificate the Hub was set up with is accepted.
+            handler.SslOptions.RemoteCertificateValidationCallback = (_, certificate, _, _) =>
+                certificate is not null && CryptographicOperations.FixedTimeEquals(SHA256.HashData(certificate.GetRawCertData()), certificatePin);
+        }
+
         var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(4) };
         client.DefaultRequestHeaders.Add("X-Api-Key", apiKey);
         return client;
@@ -20,7 +28,7 @@ internal static class HubClient
 
     public static async Task<int> CheckAsync(AgentSettings settings, Uri checkUrl)
     {
-        using var client = Create(settings.ApiKey);
+        using var client = Create(settings.ApiKey, settings.CertificatePin);
         var hostname = Environment.MachineName;
         try
         {
@@ -44,7 +52,7 @@ internal static class HubClient
         {
             Console.Error.WriteLine(exception.HttpRequestError switch
             {
-                HttpRequestError.SecureConnectionError => "HTTPS validation failed. Check certificate trust, expiry, and hostname.",
+                HttpRequestError.SecureConnectionError => "HTTPS validation failed. Check certificate trust, expiry, and hostname, or that Agent:HubCertificateSha256 matches the Hub certificate.",
                 HttpRequestError.NameResolutionError => "The Hub hostname could not be resolved. Check the Hub URL and DNS.",
                 _ => "Could not connect to the Hub. Check the Hub URL, listener, and firewall."
             });

@@ -13,9 +13,26 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 builder.Services.AddWindowsService(options => options.ServiceName = "ServerPulse.Hub");
 if (OperatingSystem.IsWindows())
     ConfigureAlertEventLog(builder.Logging);
-builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = maxSampleBytes);
-if (string.IsNullOrWhiteSpace(builder.Configuration["urls"])
-    && !builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
+var hasExplicitEndpoints = !string.IsNullOrWhiteSpace(builder.Configuration["urls"])
+    || builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any();
+var useSelfSigned = !hasExplicitEndpoints && builder.Configuration.GetValue("Hub:Tls:SelfSigned", false);
+var tlsPort = builder.Configuration.GetValue("Hub:Tls:Port", 7043);
+if (tlsPort is < 1 or > 65535)
+    throw new InvalidOperationException("Hub:Tls:Port must be 1-65535.");
+string? certificateFingerprint = null;
+builder.WebHost.ConfigureKestrel(options =>
+{
+    options.Limits.MaxRequestBodySize = maxSampleBytes;
+    if (!useSelfSigned)
+        return;
+    var certificatePath = Path.GetFullPath(builder.Configuration["Hub:Tls:CertificatePath"] is { Length: > 0 } configured
+        ? configured : "data/hub-certificate.pfx", AppContext.BaseDirectory);
+    var certificate = HubCertificate.LoadOrCreate(certificatePath, Environment.MachineName, TimeProvider.System);
+    certificateFingerprint = HubCertificate.Fingerprint(certificate);
+    File.WriteAllText(Path.ChangeExtension(certificatePath, ".sha256"), certificateFingerprint + "\n");
+    options.ListenAnyIP(tlsPort, listen => listen.UseHttps(certificate));
+});
+if (!hasExplicitEndpoints && !useSelfSigned)
 {
     builder.WebHost.UseUrls("http://127.0.0.1:5080");
 }
@@ -56,6 +73,11 @@ builder.Services.AddHostedService<HistoryPersistence>();
 builder.Services.AddHostedService<HistoryMaintenance>();
 
 var app = builder.Build();
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    if (certificateFingerprint is not null)
+        app.Logger.LogInformation("Hub HTTPS certificate SHA-256 fingerprint (set as Agent:HubCertificateSha256): {Fingerprint}", certificateFingerprint);
+});
 app.MapPost("/api/ingest", IngestAsync);
 app.MapPost("/api/agent/check", CheckAgentAsync);
 app.MapGet("/api/nodes", (NodeStore store, HttpResponse response) =>

@@ -87,6 +87,43 @@ function Test-AgentConfiguration([string] $Executable, [string] $Path, [hashtabl
     finally { $process.Dispose() }
 }
 
+function Initialize-CertificateTrust([string] $Pin) {
+    if (!('ServerPulseTrust' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+
+public static class ServerPulseTrust
+{
+    public static string Pin;
+    public static readonly RemoteCertificateValidationCallback Callback = Check;
+
+    private static bool Check(object sender, X509Certificate certificate, X509Chain chain, SslPolicyErrors errors)
+    {
+        if (certificate == null) return false;
+        if (!string.IsNullOrEmpty(Pin))
+        {
+            using (var sha = SHA256.Create())
+                return string.Equals(BitConverter.ToString(sha.ComputeHash(certificate.GetRawCertData())).Replace("-", ""),
+                    Pin, StringComparison.OrdinalIgnoreCase);
+        }
+        if (errors == SslPolicyErrors.None) return true;
+        // The installer only talks to a Hub that has no pin on this same computer: accept its self-signed certificate.
+        var request = sender as HttpWebRequest;
+        return request != null && request.RequestUri.IsLoopback;
+    }
+}
+'@
+    }
+    $normalized = if ($Pin) { $Pin -replace '[:\s-]', '' }
+    if ($normalized -and $normalized -notmatch '^[0-9A-Fa-f]{64}$') { throw 'The Hub certificate fingerprint must be 64 hexadecimal digits.' }
+    [ServerPulseTrust]::Pin = $normalized
+    [Net.ServicePointManager]::ServerCertificateValidationCallback = [ServerPulseTrust]::Callback
+}
+
 function Get-ServerPulseNodes([uri] $Address) {
     $result = Invoke-RestMethod -Uri ($Address.AbsoluteUri.TrimEnd('/') + '/api/nodes') `
         -UseBasicParsing -TimeoutSec 3
@@ -279,6 +316,8 @@ if ($Component -eq 'Agent') {
             [uri] $serviceOverrides['Agent__HubUrl']
         }
         else { [uri] $settings.Agent.HubUrl }
+        $pin = if ($serviceOverrides.ContainsKey('Agent__HubCertificateSha256')) { $serviceOverrides['Agent__HubCertificateSha256'] } else { $settings.Agent.HubCertificateSha256 }
+        Initialize-CertificateTrust $pin
     }
 }
 else {
@@ -296,13 +335,19 @@ else {
         if ($settings.Kestrel.Endpoints -or $settings.Urls -or $configuredListener) {
             throw 'Pass -HubUrl with the address clients use for the configured Hub listener.'
         }
-        $HubUrl = [uri] 'http://127.0.0.1:5080'
+        $selfSigned = $settings.Hub.Tls -and $settings.Hub.Tls.SelfSigned
+        if ($selfSigned) {
+            $port = if ($settings.Hub.Tls.Port) { $settings.Hub.Tls.Port } else { 7043 }
+            $HubUrl = [uri] "https://localhost:$port"
+        }
+        else { $HubUrl = [uri] 'http://127.0.0.1:5080' }
     }
     if (!$HubUrl.IsAbsoluteUri -or $HubUrl.UserInfo -or $HubUrl.Query -or $HubUrl.Fragment -or
         ($HubUrl.Scheme -ne 'https' -and ($HubUrl.Scheme -ne 'http' -or !$HubUrl.IsLoopback))) {
         throw 'HubUrl must be HTTPS or HTTP on loopback, without credentials, query or fragment.'
     }
     $probeAddress = $HubUrl
+    Initialize-CertificateTrust $null
 }
 
 if ($CheckOnly) {
@@ -412,4 +457,19 @@ finally {
 if ([IO.File]::Exists($backup)) {
     try { [IO.File]::Delete($backup) }
     catch { Write-Warning "Remove the previous executable at '$backup' when convenient." }
+}
+
+if ($Component -eq 'Hub' -and $settings.Hub.Tls -and $settings.Hub.Tls.SelfSigned -and !$settings.Kestrel.Endpoints -and !$settings.Urls) {
+    $tlsPort = if ($settings.Hub.Tls.Port) { [int] $settings.Hub.Tls.Port } else { 7043 }
+    $ruleName = "ServerPulse Hub (TCP $tlsPort)"
+    if (!(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
+        # Local subnet only: the dashboard has no login, so it is not opened to other networks.
+        $null = New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP `
+            -LocalPort $tlsPort -RemoteAddress LocalSubnet -Profile Domain, Private
+        Write-Output "Allowed inbound TCP $tlsPort from the local subnet in Windows Firewall ('$ruleName')."
+    }
+    $fingerprintFile = [IO.Path]::Combine($destination, 'data', 'hub-certificate.sha256')
+    if ([IO.File]::Exists($fingerprintFile)) {
+        Write-Output "Hub certificate fingerprint (give it to each Agent as Agent:HubCertificateSha256): $((Get-Content -LiteralPath $fingerprintFile -TotalCount 1).Trim())"
+    }
 }

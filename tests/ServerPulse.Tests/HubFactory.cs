@@ -16,6 +16,7 @@ public sealed class HubFactory(string apiKey = HubFactory.ApiKey, IReadOnlyDicti
         builder.UseSetting("Hub:Nodes:NODE-A", "General");
         builder.UseSetting("Hub:HistoryPath", Path.Combine(_data.FullName, "hourly-peaks.json"));
         builder.UseSetting("Hub:Notifications:DiscordWebhookUrl", "");
+        builder.UseSetting("Hub:Tls:SelfSigned", "false");
         foreach (var (name, value) in settings ?? new Dictionary<string, string>())
             builder.UseSetting(name, value);
         // Keep test alerts out of the Windows event log.

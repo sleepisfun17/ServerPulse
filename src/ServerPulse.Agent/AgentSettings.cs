@@ -4,6 +4,8 @@ internal sealed class AgentSettings
 {
     public string HubUrl { get; set; } = "";
     public string ApiKey { get; set; } = "";
+    /// <summary>SHA-256 fingerprint (hex) of the Hub certificate. When set, only that exact certificate is trusted for HTTPS.</summary>
+    public string HubCertificateSha256 { get; set; } = "";
     public string NodeRole { get; set; } = "General";
     public int SampleIntervalSeconds { get; set; } = 5;
     public int RoleIntervalSeconds { get; set; } = 20;
@@ -14,6 +16,16 @@ internal sealed class AgentSettings
     public string SqlInstanceName { get; set; } = "MSSQLSERVER";
     public string[] Services { get; set; } = [];
 
+    /// <summary>The pinned Hub certificate hash, or null when no valid pin is configured (pins ignore case, colons and spaces).</summary>
+    public byte[]? CertificatePin
+    {
+        get
+        {
+            var hex = new string((HubCertificateSha256 ?? "").Where(c => c is not (':' or ' ' or '-')).ToArray());
+            return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? Convert.FromHexString(hex) : null;
+        }
+    }
+
     public HubEndpoints ValidateAndGetHubEndpoints()
     {
         if (!Uri.TryCreate(HubUrl, UriKind.Absolute, out var hub) || hub.UserInfo.Length > 0 ||
@@ -22,6 +34,9 @@ internal sealed class AgentSettings
         {
             throw new InvalidOperationException("Agent:HubUrl must use HTTPS, or HTTP on loopback for local testing.");
         }
+
+        if (CertificatePin is null && !string.IsNullOrWhiteSpace(HubCertificateSha256))
+            throw new InvalidOperationException("Agent:HubCertificateSha256 must be a 64-digit hexadecimal SHA-256 fingerprint.");
 
         if (string.IsNullOrWhiteSpace(ApiKey) || ApiKey.Any(character => character is < '!' or > '~'))
             throw new InvalidOperationException("Agent:ApiKey must contain printable ASCII characters without spaces.");

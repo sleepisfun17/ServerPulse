@@ -12,7 +12,7 @@ internal sealed class PublishingWorker(
 {
     protected override async Task RunAsync(CancellationToken stoppingToken)
     {
-        using var client = HubClient.Create(settings.ApiKey);
+        using var client = HubClient.Create(settings.ApiKey, settings.CertificatePin);
 
         string? lastFailure = null;
         await foreach (var sample in outgoing.Reader.ReadAllAsync(stoppingToken))

@@ -14,9 +14,9 @@ Each release also carries `Get-ServerPulse.ps1`, which downloads the release zip
 
 ```powershell
 # Hub (generates Hub:ApiKey if you omit -ApiKey and prints it once)
-.\Get-ServerPulse.ps1 -Component Hub -HubUrl 'http://127.0.0.1:5080'
-# Agent (use the Hub's key)
-.\Get-ServerPulse.ps1 -Component Agent -HubUrl 'https://hub.example.lan:7043' -ApiKey '<key>'
+.\Get-ServerPulse.ps1 -Component Hub
+# Agent (use the Hub's key and the fingerprint the Hub installer printed)
+.\Get-ServerPulse.ps1 -Component Agent -HubUrl 'https://hub-pc:7043' -ApiKey '<key>' -HubCertificateSha256 '<fingerprint>'
 # Later: see whether a newer release exists, then apply it
 .\Get-ServerPulse.ps1 -Component Agent -Action Check
 .\Get-ServerPulse.ps1 -Component Agent -Action Update
@@ -39,7 +39,9 @@ dotnet build ServerPulse.slnx
 
 1. Set `Hub:ApiKey` in the staged Hub settings, or supply `Hub__ApiKey` to the Hub process. Use a random shared key of at least 16 printable ASCII characters without spaces; the Hub refuses to start with a shorter key. Protect the settings and certificate with filesystem permissions.
 2. Set the keys under `Hub:Nodes` to the actual Windows computer names. In particular, replace the example `SQL-VM` key with your SQL machine's name and keep its value as `Sql`. Run `hostname` on a monitored machine to check its name. The roster values are the labels shown before the first sample arrives.
-3. Optionally give a node its own key under `Hub:NodeKeys`, using the same computer name as in `Hub:Nodes`, for example `"NodeKeys": { "SQL-VM": "<random key>" }` or `Hub__NodeKeys__SQL-VM`. That node then accepts only its own key, so a leaked shared key or another node's key cannot submit data as it. Nodes without an entry keep using `Hub:ApiKey`. Node keys follow the same rules as the shared key, must be at least 16 characters, and must differ from every other key. Set the matching `Agent:ApiKey` on that machine. Roll out by updating the Hub first and each Agent second; until its Agent is updated, that node reports `401`.
+4. HTTPS needs no setup. With the shipped `Hub:Tls:SelfSigned` set to `true` and no `Kestrel` or `urls` listener configured, the Hub creates its own certificate (`data/hub-certificate.pfx`, readable only by SYSTEM, Administrators and the service account) the first time it starts and listens on `https://<computer name>:7043` (`Hub:Tls:Port`). Agents do not trust a certificate authority; they pin the certificate's SHA-256 fingerprint, which the Hub logs at startup and writes to `data/hub-certificate.sha256` (the installer prints it too). The certificate lasts ten years; replacing it changes the fingerprint and every Agent must be given the new one. Browsers show a certificate warning for this certificate; accept it once. The installer opens the port to the local subnet only in Windows Firewall.
+
+   To use your own certificate (for example from an internal CA, or for a browser without warnings), set `Hub:Tls:SelfSigned` to `false` and add a top-level `Kestrel` section alongside `Hub`. Any `Kestrel` or `urls` setting also takes precedence over the self-signed listener. With `SelfSigned` off and no listener, the Hub listens on `http://127.0.0.1:5080` for local testing only.
 4. Configure HTTPS with a trusted internal certificate. The default listener is local HTTP at `http://127.0.0.1:5080` for testing. To bind the LAN interface, add the following `Kestrel` section at the top level of the Hub settings, alongside `Hub`.
 
 ```json
@@ -61,7 +63,7 @@ The default `Hub:HistoryPath` is `data/hourly-peaks.json` beside the Hub executa
 
 ## Configure the Agents
 
-In each Agent's staged `appsettings.json`, set `Agent:HubUrl` to the Hub base URL, for example `https://serverpulse.internal.example:7043`. Set `Agent:ApiKey` or `Agent__ApiKey` to the Hub's shared key. Set the role and service names to match the machine.
+In each Agent's staged `appsettings.json`, set `Agent:HubUrl` to the Hub base URL, for example `https://hub-pc:7043`, and `Agent:HubCertificateSha256` to the Hub certificate fingerprint (64 hex digits; case, colons and spaces are ignored). With a fingerprint set, only that exact certificate is trusted and hostname or CA checks are skipped; leave it empty when the Hub uses a CA-issued certificate. Set `Agent:ApiKey` or `Agent__ApiKey` to the Hub's shared key. Set the role and service names to match the machine.
 
 | Node | `NodeRole` | Enable | `Services` example |
 |---|---|---|---|
@@ -75,11 +77,11 @@ You can start each executable in a console to verify its connection and permissi
 
 ## Run as Windows Services
 
-Configure the staged `appsettings.json` before first installation. From an elevated Windows PowerShell prompt, install the Hub first, then run the Agent command on each monitored machine. Replace the staging paths and HTTPS address with your own. The installer prompts for the service account on first install and preserves the registered account and deployed settings on updates.
+Configure the staged `appsettings.json` before first installation. From an elevated Windows PowerShell prompt, install the Hub first, then run the Agent command on each monitored machine. Replace the staging paths with your own. A Hub with the default self-signed certificate needs no `-HubUrl`. The installer prompts for the service account on first install and preserves the registered account and deployed settings on updates.
 
 ```powershell
 .\Install-ServerPulse.ps1 -Component Hub -PublishDirectory 'C:\ServerPulse-Staging\Hub' `
-    -HubUrl 'https://serverpulse.internal.example:7043'
+    -HubUrl 'https://hub-pc:7043'
 
 .\Install-ServerPulse.ps1 -Component Agent -PublishDirectory 'C:\ServerPulse-Staging\Agent'
 ```

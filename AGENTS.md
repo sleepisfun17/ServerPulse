@@ -21,10 +21,10 @@ dotnet test ServerPulse.slnx                    # xUnit, tests\ServerPulse.Tests
 To exercise changes end to end, run both components in consoles:
 
 ```powershell
-$env:Hub__ApiKey = 'dev-key'; dotnet run --project src/ServerPulse.Hub      # listens on http://127.0.0.1:5080 by default
+$env:Hub__ApiKey = 'dev-key-0123456789'; $env:Hub__Tls__SelfSigned = 'false'; dotnet run --project src/ServerPulse.Hub   # http://127.0.0.1:5080; without the override it listens on https://0.0.0.0:7043 with a self-signed certificate
 ```
 ```powershell
-$env:Agent__ApiKey = 'dev-key'; $env:Agent__HubUrl = 'http://127.0.0.1:5080'; dotnet run --project src/ServerPulse.Agent
+$env:Agent__ApiKey = 'dev-key-0123456789'; $env:Agent__HubUrl = 'http://127.0.0.1:5080'; dotnet run --project src/ServerPulse.Agent
 ```
 
 The Hub refuses to start without `Hub:ApiKey` and at least one entry in `Hub:Nodes`; the roster key must equal the Agent machine's `hostname` or ingest returns 403. The Agent only permits plain HTTP for loopback Hub URLs. `ServerPulse.Agent.exe --check` (optionally `--check --check-config <absolute path>`) validates TLS, key and roster membership via `POST /api/agent/check` without sending a sample.
@@ -59,6 +59,7 @@ Three projects in `src/`:
 - `Directory.Build.props` holds the product `<Version>`, nullable, implicit usings, embedded PDBs, lock files (`RestorePackagesWithLockFile`), `RuntimeIdentifiers=win-x64` and `EnableSingleFileAnalyzer`. The last two keep the implicit ILLink pack in every restore so a locked self-contained single-file publish matches the lock files; do not remove them.
 - Packages are locked: commit the `packages.lock.json` changes whenever a package reference changes (`dotnet restore ServerPulse.slnx`). CI restores with `--locked-mode`. `nuget.config` allows only nuget.org.
 - Keys: `Hub:ApiKey` is the shared key; `Hub:NodeKeys:<host>` optionally gives a roster node its own key (`ApiKeys` class). Both need 16+ printable ASCII characters and all keys must be distinct. Auth runs in two steps: the header must hold some known key, then after the body is parsed the key must authorize that hostname (a node with its own key rejects every other key with 401).
+- TLS: the shipped Hub settings set `Hub:Tls:SelfSigned`; `HubCertificate` creates a 10-year ECDSA certificate in `data/hub-certificate.pfx` (ACL restricted, never regenerated when unreadable) and writes its fingerprint to `data/hub-certificate.sha256`. Agents pin that SHA-256 with `Agent:HubCertificateSha256` (`HubClient.Create`), which replaces chain and hostname validation. Any `urls` or `Kestrel:Endpoints` setting disables the self-signed listener. The installer trusts a loopback Hub certificate for its own probes and opens the port to the local subnet only. Tests set `Hub:Tls:SelfSigned=false`.
 - JSON serialization uses source-generated contexts everywhere (`MetricJsonContext`, `HubJson.Context`); don't introduce reflection-based `JsonSerializer` calls.
 - Configuration is standard .NET: `appsettings.json` beside the exe (excluded from the single-file bundle) overridden by env vars such as `Hub__ApiKey`, `Agent__ApiKey`, `Kestrel__Endpoints__...`. Hub HTTPS/LAN binding is configured through a top-level `Kestrel` section (see README).
 

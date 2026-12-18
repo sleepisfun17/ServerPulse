@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - New `Get-ServerPulse.ps1` release asset: one-command install, update check and manual update from GitHub releases, with SHA-256 verification.
+- The Hub creates its own HTTPS certificate on first start (`Hub:Tls:SelfSigned`, default on in the shipped settings) and listens on port 7043; Agents pin its SHA-256 fingerprint with `Agent:HubCertificateSha256`, so no certificate authority or `Kestrel` section is needed. Existing installs keep their settings and listeners. The installer opens the port to the local subnet and prints the fingerprint.
 
 ## [2.0.1]
 
