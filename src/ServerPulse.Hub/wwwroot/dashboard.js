@@ -448,7 +448,7 @@ function availableDevices(current, points, key, idKey, labelKey) {
     }
   }
   if (key !== "network") return result;
-  const virtual = /vethernet|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
+  const virtual = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
   return new Map([...result].sort((a, b) => virtual.test(a[1]) - virtual.test(b[1])));
 }
 
