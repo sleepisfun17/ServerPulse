@@ -233,6 +233,15 @@
     </form>
   </dialog>
 
+  <dialog id="confirm-dialog" class="dialog" role="alertdialog" aria-labelledby="confirm-message">
+    <form method="dialog" class="confirm-form">
+      <p id="confirm-message"></p>
+      <div class="inline-form">
+        <button type="submit" value="cancel" class="header-button" id="confirm-cancel">Cancel</button>
+        <button type="submit" value="ok" class="header-button danger" id="confirm-ok">Confirm</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="manage-dialog" class="dialog wide" aria-labelledby="manage-title">
     <div class="dialog-heading">
       <h2 id="manage-title">Manage</h2>

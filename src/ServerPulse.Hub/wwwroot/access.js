@@ -40,6 +40,19 @@ function button(label, className, handler) {
   return result;
 }
 
+// A page dialog instead of window.confirm: it matches the theme, traps focus and Escape means "cancel".
+function askConfirm(message, confirmLabel = "Confirm") {
+  const dialog = byId("confirm-dialog");
+  byId("confirm-message").textContent = message;
+  byId("confirm-ok").textContent = confirmLabel;
+  return new Promise((resolve) => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+    dialog.returnValue = "cancel";
+    dialog.showModal();
+    byId("confirm-cancel").focus();
+  });
+}
+
 function showError(id, message) {
   const target = byId(id);
   target.textContent = message ?? "";
@@ -153,8 +166,8 @@ function machineRow(machine) {
   input.setAttribute("aria-label", `Display name for ${machine.name}`);
   row.append(label, input,
     button("Save name", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value })),
-    button("Remove", "danger", () => {
-      if (confirm(`Remove ${machine.name}? Its charts disappear until it is approved again.`)) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
+    button("Remove", "danger", async () => {
+      if (await askConfirm(`Remove ${machine.name}? Its charts disappear until it is approved again.`, "Remove")) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
     }));
   const levels = element("span", "alert-levels");
   const fields = [["cpuRaisePercent", "CPU %"], ["memoryRaisePercent", "Memory %"], ["driveRaisePercent", "Drive %"]].map(([key, label]) => {
@@ -192,8 +205,8 @@ function updateBanner() {
   if (update.error) box.append(element("span", "muted quiet-detail", ` ${update.error}`));
   box.append(button("Check now", "", () => act("POST", "/api/admin/updates/check")));
   if (update.available && manage.machines.length) {
-    box.append(button("Update all computers", "primary", () => {
-      if (confirm("Restart every Agent service to install the new version?")) act("POST", "/api/admin/machines/all/update");
+    box.append(button("Update all computers", "primary", async () => {
+      if (await askConfirm("Restart every Agent service to install the new version?", "Update all")) act("POST", "/api/admin/machines/all/update");
     }));
   }
   return box;
@@ -230,8 +243,8 @@ function userRow(user) {
     button("Set password", "", () => {
       if (password.value) act("PUT", `/api/admin/users/${encodeURIComponent(user.name)}/password`, { newPassword: password.value });
     }),
-    button("Remove", "danger", () => {
-      if (confirm(`Remove the account ${user.name}?`)) act("DELETE", `/api/admin/users/${encodeURIComponent(user.name)}`);
+    button("Remove", "danger", async () => {
+      if (await askConfirm(`Remove the account ${user.name}?`, "Remove")) act("DELETE", `/api/admin/users/${encodeURIComponent(user.name)}`);
     }));
   return row;
 }
