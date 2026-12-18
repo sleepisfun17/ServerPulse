@@ -71,9 +71,9 @@ Everything here is read without extra installs unless marked optional. Each coll
 - Top processes by CPU and memory (top 10, sent every 30 seconds, only while someone views that machine).
 - Pending reboot (Windows Update and other reasons), last boot time, last Windows Update install date.
 - Counts of errors and warnings in the System and Application event logs over the last hour, with the newest messages on demand.
-- **CPU and motherboard temperatures (optional, off by default).** Windows has no supported CPU temperature interface, so the Agent reads another tool's sensors instead of shipping a driver. Two sources, picked per machine in the Hub:
-  1. **HWiNFO shared memory (first).** The owner already runs HWiNFO. The Agent reads HWiNFO's shared-memory sensor block (CPU package and core temperatures, motherboard, fans, voltages, power) when HWiNFO is running with "Shared Memory Support" on. Check before building: that the Local System service can open HWiNFO's shared memory from the user session, whether the free version still limits shared memory to 12 hours per enable, and that HWiNFO only runs after sign-in (no CPU temperature before someone logs on, unless HWiNFO is set to start at boot).
-  2. **LibreHardwareMonitor with PawnIO (second).** Recent LibreHardwareMonitor versions use PawnIO, a signed open-source kernel driver, instead of the WinRing0 driver that Microsoft Defender flags. The Agent would use the LibreHardwareMonitor library (MPL-2.0) only when PawnIO is already installed by the owner (the Agent never installs a driver). Confirm the PawnIO and library versions and the license notice before building.
+- **CPU and motherboard temperatures (optional, off by default).** Windows has no supported CPU temperature interface, so the Agent reads sensors through a separately installed, signed driver or another tool, never a driver it ships itself. Picked per machine in the Hub:
+  1. **LibreHardwareMonitor with PawnIO (main source).** LibreHardwareMonitor replaced the WinRing0 driver that Microsoft Defender flags with PawnIO, a signed open-source driver (PawnIO 2.1.0 is supported from LibreHardwareMonitor 0.9.6). The Agent uses the `LibreHardwareMonitorLib` package (MPL-2.0; keep its license notice) for CPU package and core temperatures, CPU power and clocks, motherboard sensors and fans. PawnIO must be installed: the Agent wizard gets an optional "Install PawnIO for CPU temperatures" checkbox that runs PawnIO's own signed setup (downloaded from its official release and hash-checked); the Agent only detects it otherwise. The owner already uses PawnIO in another project. Some chipsets lost sensors in the WinRing0 to PawnIO move, so a missing value shows as "unavailable", not zero. Check before building: the current library and PawnIO versions, and that the Local System service reads the sensors.
+  2. **HWiNFO shared memory (fallback).** Reads everything HWiNFO shows while it runs with "Shared Memory Support" on. The free HWiNFO switches shared memory off after 12 hours until it is turned on again by hand (HWiNFO Pro has no limit), and HWiNFO usually runs only after sign-in, so it suits HWiNFO Pro owners or short checks, not 24/7 monitoring. The dashboard shows "HWiNFO shared memory is off" instead of silently going blank.
   Values appear in the Temperatures panel from 2.4 and can raise alerts from 2.6.
 - Optional later: Docker Desktop containers, battery and UPS status.
 
@@ -81,7 +81,7 @@ Everything here is read without extra installs unless marked optional. Each coll
 
 - Layouts are per machine for everyone (planned) or per user (2.5).
 
-Settled 2026-12-18: the repository goes public before 2.7; CPU temperature comes from HWiNFO first, LibreHardwareMonitor with PawnIO second; history keeps every sample 24 h, 1-minute average and peak 7 d, 10-minute average and peak 30 d (peaks keep short spikes visible on long ranges).
+Settled 2026-12-18: the repository goes public before 2.7; CPU temperature comes from LibreHardwareMonitor with PawnIO (the wizard may install PawnIO), with HWiNFO shared memory as a fallback because the free version stops sharing after 12 hours; history keeps every sample 24 h, 1-minute average and peak 7 d, 10-minute average and peak 30 d (peaks keep short spikes visible on long ranges).
 
 ## Open work
 
