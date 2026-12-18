@@ -190,7 +190,8 @@ function Get-ServerPulseNodes([uri] $Address) {
         -UseBasicParsing -TimeoutSec 3
     $text = ([string] $response.Content).Trim()
     # A new Hub has no computers yet, so an empty list is a valid answer.
-    $result = @($text | ConvertFrom-Json)
+    # Windows PowerShell 5.1 hands a JSON list of two or more items over as one object; ForEach-Object unrolls it.
+    $result = @($text | ConvertFrom-Json | ForEach-Object { $_ })
     if ($text -notmatch '^\[' -or ($result | Where-Object { !$_.hostname -or $_.status -notin @('ONLINE', 'OFFLINE') })) {
         throw 'The Hub returned an unexpected roster response.'
     }
