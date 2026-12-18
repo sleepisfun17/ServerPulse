@@ -8,8 +8,14 @@ param(
     [string] $InstallDirectory,
     [uri] $HubUrl,
     [pscredential] $Credential,
-    [switch] $CheckOnly
-)
+    # Agent only: the code the Hub writes to data\install-code.txt (carries the Hub address, key and certificate fingerprint).
+    [string] $InstallCode,
+    # Hub only: write these into the settings before installing. -Nodes are Windows computer names, each given the General role.
+    [string] $HubApiKey,
+    [string[]] $Nodes,    # Prompt asks for a Windows account; the others use a built-in account and need no password.
+    [ValidateSet('Prompt', 'LocalSystem', 'NetworkService', 'LocalService')]
+    [string] $ServiceAccount = 'Prompt',
+    [switch] $CheckOnly)
 
 $ErrorActionPreference = 'Stop'
 $serviceName = "ServerPulse.$Component"
@@ -31,6 +37,42 @@ $settingsPath = if ([IO.File]::Exists($targetSettings)) { $targetSettings } else
 function Read-Settings([string] $Path) {
     try { Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json }
     catch { throw "Cannot read the JSON settings file at '$Path'." }
+}
+
+function Set-InstallCode([string] $Code, [string] $Path) {
+    if ($Code -notmatch '^SP1\.([A-Za-z0-9_-]+)$') { throw 'The install code is not valid. Copy it again from the Hub (data\install-code.txt).' }
+    $text = $Matches[1].Replace('-', '+').Replace('_', '/')
+    $text = $text.PadRight($text.Length + (4 - $text.Length % 4) % 4, '=')
+    try { $values = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($text)) | ConvertFrom-Json }
+    catch { throw 'The install code is damaged. Copy it again from the Hub.' }
+    if (!$values.url -or !$values.key) { throw 'The install code is incomplete.' }
+    $settings = Read-Settings $Path
+    $settings.Agent.HubUrl = [string] $values.url
+    $settings.Agent.ApiKey = [string] $values.key
+    $settings.Agent.HubCertificateSha256 = if ($values.pin) { [string] $values.pin } else { '' }
+    $settings | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $Path
+}
+
+function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path) {
+    $settings = Read-Settings $Path
+    if (!$Key -and !$settings.Hub.ApiKey) {
+        $bytes = [byte[]]::new(24)
+        $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
+        $rng.GetBytes($bytes)
+        $Key = [Convert]::ToBase64String($bytes).Replace('+', 'A').Replace('/', 'B').Replace('=', '')
+    }
+    if ($Key) { $settings.Hub.ApiKey = $Key }
+    # powershell -File passes "a,b" as one string; accept comma, semicolon or space separated names.
+    $Computers = @($Computers -split '[,;\s]+' | Where-Object { $_ })
+    if ($Computers) {
+        $roster = [ordered] @{}
+        foreach ($name in $Computers) {
+            if ($name -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$') { throw "'$name' is not a valid Windows computer name." }
+            $roster[$name] = 'General'
+        }
+        $settings.Hub.Nodes = [pscustomobject] $roster
+    }
+    $settings | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $Path
 }
 
 function Get-ServiceOverrides {
@@ -306,6 +348,15 @@ if ((!$CheckOnly -or $Component -eq 'Agent') -and ![IO.File]::Exists($checkExe))
     throw "Executable '$checkExe' is missing. Run Publish.ps1 or provide the publish directory."
 }
 $serviceOverrides = if (!$CheckOnly) { Get-ServiceOverrides }
+if ($InstallCode) {
+    if ($Component -ne 'Agent') { throw '-InstallCode applies to the Agent only.' }
+    if (!$CheckOnly -or $settingsPath -ne $targetSettings) { Set-InstallCode $InstallCode $settingsPath }
+}
+if (($HubApiKey -or $Nodes) -and !$CheckOnly) {
+    if ($Component -ne 'Hub') { throw '-HubApiKey and -Nodes apply to the Hub only.' }
+    if ($settingsPath -eq $targetSettings) { throw 'The Hub is already installed; edit its appsettings.json instead of passing -HubApiKey or -Nodes.' }
+    Set-HubSettings $HubApiKey $Nodes $settingsPath
+}
 $settings = Read-Settings $settingsPath
 
 if ($Component -eq 'Agent') {
@@ -367,9 +418,15 @@ if ($registration) {
     $accountSid = Resolve-AccountSid $registration.StartName
 }
 else {
-    if (!$Credential) { $Credential = Get-Credential -Message "Windows service account for $serviceName" }
-    if (!$Credential) { throw 'A service account is required for a new installation.' }
-    $accountSid = Resolve-AccountSid $Credential.UserName
+    if ($ServiceAccount -eq 'Prompt') {
+        if (!$Credential) { $Credential = Get-Credential -Message "Windows service account for $serviceName" }
+        if (!$Credential) { throw 'A service account is required for a new installation.' }
+        $accountSid = Resolve-AccountSid $Credential.UserName
+    }
+    else {
+        $builtInAccount = @{ LocalSystem = 'LocalSystem'; NetworkService = 'NT AUTHORITY\NetworkService'; LocalService = 'NT AUTHORITY\LocalService' }[$ServiceAccount]
+        $accountSid = Resolve-AccountSid $builtInAccount
+    }
 }
 
 $null = [IO.Directory]::CreateDirectory($destination)
@@ -412,8 +469,18 @@ try {
     }
 
     if (!$registration) {
-        $null = New-Service -Name $serviceName -DisplayName "ServerPulse $Component" `
-            -BinaryPathName ('"' + $targetExe + '"') -StartupType Automatic -Credential $Credential
+        if ($ServiceAccount -eq 'Prompt') {
+            $null = New-Service -Name $serviceName -DisplayName "ServerPulse $Component" `
+                -BinaryPathName ('"' + $targetExe + '"') -StartupType Automatic -Credential $Credential
+        }
+        else {
+            $null = New-Service -Name $serviceName -DisplayName "ServerPulse $Component" `
+                -BinaryPathName ('"' + $targetExe + '"') -StartupType Automatic
+            if ($ServiceAccount -ne 'LocalSystem') {
+                $createdService = $true
+                Invoke-ServiceControl @('config', $serviceName, 'obj=', $builtInAccount)
+            }
+        }
         $createdService = $true
     }
 
@@ -471,5 +538,9 @@ if ($Component -eq 'Hub' -and $settings.Hub.Tls -and $settings.Hub.Tls.SelfSigne
     $fingerprintFile = [IO.Path]::Combine($destination, 'data', 'hub-certificate.sha256')
     if ([IO.File]::Exists($fingerprintFile)) {
         Write-Output "Hub certificate fingerprint (give it to each Agent as Agent:HubCertificateSha256): $((Get-Content -LiteralPath $fingerprintFile -TotalCount 1).Trim())"
+    }
+    $codeFile = [IO.Path]::Combine($destination, 'data', 'install-code.txt')
+    if ([IO.File]::Exists($codeFile)) {
+        Write-Output "Agent install code (paste into the Agent installer; it contains the API key, keep it private): $((Get-Content -LiteralPath $codeFile -TotalCount 1).Trim())"
     }
 }

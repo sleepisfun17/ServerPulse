@@ -8,6 +8,15 @@ Download `ServerPulse-Hub-<version>-win-x64.zip` and `ServerPulse-Agent-<version
 
 Choose one Windows machine for the Hub and run an Agent on each machine you want to monitor. If a monitored machine also hosts the Hub, run both components there.
 
+### Setup wizards (easiest)
+
+The release also has two setup programs:
+
+1. Run `ServerPulse-Hub-Setup-<version>.exe` on the Hub computer. It asks which computers will report (Windows computer names, comma separated), creates the secret key and HTTPS certificate, installs the Hub as a service running as Network Service, and opens the Hub port to the local subnet only. At the end, tick **Show the Agent install code**.
+2. Run `ServerPulse-Agent-Setup-<version>.exe` on each monitored computer and paste the install code. The code (`SP1.窶ｦ`) carries the Hub address, key and certificate fingerprint; the Agent installs as a service running as Local System.
+
+Both need an administrator, are unsigned (Windows SmartScreen shows "Windows protected your PC": choose **More info**, **Run anyway**), and re-running a wizard of a newer version updates the install and keeps its settings. The install code contains the Hub's key, so treat it like a password. The wizards call `Install-ServerPulse.ps1`, so the checks and automatic rollback described below still apply. Uninstall from Windows **Installed apps**; the settings and `data` folder stay behind.
+
 ### One-command install and update
 
 Each release also carries `Get-ServerPulse.ps1`, which downloads the release zip, checks its SHA-256 against the release notes and runs `Install-ServerPulse.ps1` for you. From an elevated Windows PowerShell prompt:

@@ -5,8 +5,10 @@
 - New `Get-ServerPulse.ps1` release asset: one-command install, update check and manual update from GitHub releases, with SHA-256 verification.
 - The Hub creates its own HTTPS certificate on first start (`Hub:Tls:SelfSigned`, default on in the shipped settings) and listens on port 7043; Agents pin its SHA-256 fingerprint with `Agent:HubCertificateSha256`, so no certificate authority or `Kestrel` section is needed. Existing installs keep their settings and listeners. The installer opens the port to the local subnet and prints the fingerprint.
 
-## [2.0.1]
+- The Hub writes an Agent install code (`data\install-code.txt`) holding its address, key and certificate fingerprint. `Install-ServerPulse.ps1 -InstallCode` and `Get-ServerPulse.ps1 -InstallCode` configure an Agent from it. The installer also gained `-ServiceAccount` (built-in accounts need no password) and, for the Hub, `-HubApiKey` and `-Nodes`.
+- New Inno Setup wizards (`ServerPulse-Hub-Setup-<version>.exe`, `ServerPulse-Agent-Setup-<version>.exe`) are built by the release workflow and attached to each release.
 
+## [2.0.1]
 - Dashboard highlights and the Hourly Peaks "Above CPU threshold" column follow `Hub:Alerts`. The hourly API fields are now `cpuThresholdPercent` and `cpuAboveThresholdSeconds` (were `cpuAbove85Seconds`); saved history from earlier builds still loads.
 - Test package updates only; no other runtime changes.
 

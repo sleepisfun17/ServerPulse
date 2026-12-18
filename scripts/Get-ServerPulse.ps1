@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 Downloads a ServerPulse release from GitHub, checks its SHA-256 and installs or updates a component.
-  -Action Install  download, write settings (Agent: -HubUrl and -ApiKey), run Install-ServerPulse.ps1  (elevated)
+  -Action Install  download, write settings (Agent: -InstallCode from the Hub, or -HubUrl and -ApiKey; the Hub generates a key if none), run Install-ServerPulse.ps1 (elevated)
   -Action Check    only report whether a newer release exists                                         (no elevation)
   -Action Update   download the newer release and run Install-ServerPulse.ps1 over the old install     (elevated)
 Updates keep the installed appsettings.json; the installer rolls back if the new version fails to start.
@@ -17,6 +17,8 @@ param(
     [uri] $HubUrl,
     [string] $ApiKey,
     [string] $HubCertificateSha256,
+    [string] $InstallCode,
+    [ValidateSet('Prompt', 'LocalSystem', 'NetworkService', 'LocalService')][string] $ServiceAccount = 'Prompt',
     [pscredential] $Credential
 )
 
@@ -63,8 +65,8 @@ if ($Action -eq 'Update') {
 if ($Action -eq 'Install' -and $installed) {
     throw "$Component $installed is already installed. Use -Action Update."
 }
-if ($Action -eq 'Install' -and $Component -eq 'Agent' -and (!$HubUrl -or !$ApiKey)) {
-    throw 'Installing the Agent needs -HubUrl and -ApiKey (the same key as the Hub''s Hub:ApiKey).'
+if ($Action -eq 'Install' -and $Component -eq 'Agent' -and !$InstallCode -and (!$HubUrl -or !$ApiKey)) {
+    throw 'Installing the Agent needs -InstallCode (the contents of install-code.txt in the Hub data folder) or both -HubUrl and -ApiKey.'
 }
 
 $assetName = "ServerPulse-$Component-$latest-win-x64.zip"
@@ -89,7 +91,8 @@ try {
     if ($Action -eq 'Install') {
         $settingsPath = [IO.Path]::Combine($package, 'appsettings.json')
         $settings = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
-        if ($Component -eq 'Agent') {
+        if ($Component -eq 'Agent' -and $InstallCode) { }
+        elseif ($Component -eq 'Agent') {
             $settings.Agent.HubUrl = $HubUrl.AbsoluteUri.TrimEnd('/')
             $settings.Agent.ApiKey = $ApiKey
             if ($HubCertificateSha256) { $settings.Agent.HubCertificateSha256 = $HubCertificateSha256 }
@@ -111,6 +114,8 @@ try {
     $installer = [IO.Path]::Combine($package, 'Install-ServerPulse.ps1')
     $arguments = @{ Component = $Component; PublishDirectory = $package }
     if ($Credential) { $arguments.Credential = $Credential }
+    if ($InstallCode) { $arguments.InstallCode = $InstallCode }
+    if ($ServiceAccount -ne 'Prompt') { $arguments.ServiceAccount = $ServiceAccount }
     if ($Component -eq 'Hub' -and $HubUrl) { $arguments.HubUrl = $HubUrl }
     & $installer @arguments
 }

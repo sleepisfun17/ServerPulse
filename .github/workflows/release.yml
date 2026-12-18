@@ -67,11 +67,28 @@ jobs:
               Compress-Archive -Path "$folder/*" -DestinationPath "dist/ServerPulse-$component-$version-win-x64.zip"
           }
 
+      - name: Build the setup wizards
+        shell: pwsh
+        run: |
+          $version = '${{ steps.version.outputs.version }}'
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+              choco install innosetup --no-progress -y
+              if ($LASTEXITCODE -ne 0) { throw 'Could not install Inno Setup.' }
+          }
+          foreach ($component in 'Hub', 'Agent') {
+              & $iscc /Q "/DComponent=$component" "/DVersion=$version" "/DSourceDir=..\artifacts\publish\$component" '/DOutputDir=..\dist' installer/ServerPulse.iss
+              if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed for $component." }
+              if (-not (Test-Path "dist/ServerPulse-$component-Setup-$version.exe")) { throw "The $component setup wizard was not produced." }
+          }
+
       - name: Keep the packages as workflow artifacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ServerPulse-${{ steps.version.outputs.version }}
-          path: dist/*.zip
+          path: |
+            dist/*.zip
+            dist/*.exe
           if-no-files-found: error
 
       - name: Create the draft release
@@ -80,6 +97,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = '${{ steps.version.outputs.version }}'
-          $zips = (Get-ChildItem dist -Filter *.zip).FullName
+          $zips = (Get-ChildItem dist -Include *.zip, *.exe -Recurse).FullName
           ./scripts/release-notes.ps1 -Version $version -Files $zips | Set-Content -Encoding utf8 release-notes.md
           gh release create '${{ github.ref_name }}' @zips scripts/Get-ServerPulse.ps1 --draft --verify-tag --title "ServerPulse $version" --notes-file release-notes.md

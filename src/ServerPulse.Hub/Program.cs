@@ -75,8 +75,21 @@ builder.Services.AddHostedService<HistoryMaintenance>();
 var app = builder.Build();
 app.Lifetime.ApplicationStarted.Register(() =>
 {
-    if (certificateFingerprint is not null)
-        app.Logger.LogInformation("Hub HTTPS certificate SHA-256 fingerprint (set as Agent:HubCertificateSha256): {Fingerprint}", certificateFingerprint);
+    if (certificateFingerprint is null)
+        return;
+    app.Logger.LogInformation("Hub HTTPS certificate SHA-256 fingerprint (set as Agent:HubCertificateSha256): {Fingerprint}", certificateFingerprint);
+    var host = builder.Configuration["Hub:Tls:Host"] is { Length: > 0 } configuredHost ? configuredHost : Environment.MachineName;
+    var code = InstallCode.Create($"https://{host}:{tlsPort}", builder.Configuration["Hub:ApiKey"]!, certificateFingerprint);
+    var codePath = Path.Combine(AppContext.BaseDirectory, "data", "install-code.txt");
+    try
+    {
+        InstallCode.Write(codePath, code);
+        app.Logger.LogInformation("Agent install code written to {Path}. It contains the API key; treat it as a secret.", codePath);
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    {
+        app.Logger.LogWarning(exception, "Could not write the Agent install code to {Path}.", codePath);
+    }
 });
 app.MapPost("/api/ingest", IngestAsync);
 app.MapPost("/api/agent/check", CheckAgentAsync);

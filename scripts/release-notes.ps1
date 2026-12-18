@@ -12,7 +12,7 @@ $section = ($lines[($start + 1)..($end - 1)] -join "`n").Trim()
 $out = @(
     $section
     ''
-    '**Installing:** unzip the Hub and Agent packages on the target machines, edit `appsettings.json`, then run `Install-ServerPulse.ps1` from an elevated Windows PowerShell prompt. See the [README](https://github.com/sleepisfun17/ServerPulse#run-as-windows-services). Executables are self-contained win-x64 and unsigned.'
+    '**Installing:** run `ServerPulse-Hub-Setup-<version>.exe` on the Hub machine, then `ServerPulse-Agent-Setup-<version>.exe` on each monitored machine and paste the install code the Hub produces. Or unzip the Hub and Agent packages on the target machines, edit `appsettings.json`, then run `Install-ServerPulse.ps1` from an elevated Windows PowerShell prompt. See the [README](https://github.com/sleepisfun17/ServerPulse#run-as-windows-services). Executables are self-contained win-x64 and unsigned.'
 )
 foreach ($file in $Files) {
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()

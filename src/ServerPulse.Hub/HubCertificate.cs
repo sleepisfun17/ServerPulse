@@ -63,7 +63,7 @@ internal static class HubCertificate
     }
 
     /// <summary>Limits the private key file to SYSTEM, Administrators and the account running the Hub.</summary>
-    private static void Restrict(string path)
+    internal static void Restrict(string path)
     {
         if (!OperatingSystem.IsWindows())
             return;
