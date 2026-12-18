@@ -23,6 +23,28 @@ Decided 2026-12-18: Windows only (use Beszel for any Linux box), LAN only (no in
 
 History comes first because every new chart is only worth an hour without it, and it brings the database the later releases build on.
 
+#### 3.0 layout and design fixes (next, before notification channels)
+
+Found on 2026-12-19 from headless Edge screenshots at 390, 800, 1100 and 1440 px of a console Hub fed by a real Agent, plus the user's Manage screenshot. Steps 1 and 2 are bugs and go straight in; steps 3-5 change the look, so 2 rendered previews (dark and light, real data) come first, as the playbook's anti-AI-slop process asks.
+
+1. **Bugs (no preview needed).**
+   - Phone (390 px): node cards, chart headers, the Alerts row and the Network dropdown run off the right edge; header buttons wrap to two lines. Find the overflowing tracks (`minmax(0, 1fr)`, `min-width: 0`, select widths) and shorten the header on phones.
+   - Wide layout (1100 px and up) rendered only "Server overview" in headless Edge, while it works in the user's browser. Confirm whether a chart resize loop is involved before calling it a headless quirk.
+   - Right-hand panels had no spacing between them (fixed: `#hardware-panels` is now a grid with a gap).
+   - Network chart defaulted to the Hyper-V "vSwitch (Default Switch)" (fixed: vSwitch and Default Switch sort last).
+   - Manage alert boxes use the placeholder as the label, so a filled box no longer says what it is, and the Hub default is not shown. Use real labels and show "85 (default)".
+   - Manage update line contradicts itself ("No published release found" plus "latest release has no Agent package"); a release without `SHA256SUMS.txt` (every release before 3.0) should read "the latest release cannot be installed from the Hub; use its setup wizard".
+2. **Temperatures are collected but not visible enough.**
+   - Today: drive temperatures need the Agent running as LocalSystem (the default) and appear only in the Temperatures side panel; thermal zones are off by default (`EnableThermalMetrics`); GPU temperature has no source yet; CPU temperature needs LibreHardwareMonitor with PawnIO (not built). History already records `temp:gpu:*` and `temp:disk:*`, but no chart shows them.
+   - Add the hottest current temperature to the node card (only when a reading exists), a Temperature chart with the range picker, and a plain note in the panel when no source is available ("Run as LocalSystem for drive temperatures; CPU temperature needs PawnIO").
+3. **One screen, less scrolling (preview first).**
+   - Put the important numbers above the fold: card row, then a compact summary strip (CPU, memory, GPU, hottest temperature, busiest drive), then charts.
+   - Charts in an even grid; an odd last chart spans the full width instead of leaving half a row empty.
+   - Drives become one compact table (drive, usage bar with %, free of total, read/write); physical drives collapse into one line ("5 drives healthy") that expands, and only a drive that is not Healthy is shown open.
+   - Side panels (Drives, Graphics, Temperatures, System, Windows services) move into a balanced grid under the charts on narrow screens and a scrollable column beside them on wide screens, each with consistent spacing and headings; empty panels are hidden instead of saying "No services configured".
+4. **Manage dialog (preview first).** Tabs: Computers, Accounts, Updates, Settings. Computer rows: name, display name, Save, Remove, Update, and an "Alert levels" expander with labelled fields. Accounts rows match the computer rows. Updates tab holds the version status and "Check now" / "Update all".
+5. **Check.** Screenshots at phone and desktop width in dark and light after the change, plus one real-browser pass by the user.
+
 #### 2.3 History (about 30 days): built, waiting for a browser check
 
 - One SQLite database, `data/serverpulse.db` (Microsoft.Data.Sqlite; commit the lock files). WAL mode, writes batched every few seconds off the ingest path.
