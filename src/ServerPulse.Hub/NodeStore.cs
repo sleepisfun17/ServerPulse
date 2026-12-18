@@ -4,7 +4,7 @@ using ServerPulse.Contracts;
 namespace ServerPulse.Hub;
 
 internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, TimeProvider clock, ILogger<NodeStore> logger,
-    AlertOptions? alertOptions = null, IAlertNotifier? notifier = null)
+    AlertOptions? alertOptions = null, IAlertNotifier? notifier = null, IReadOnlyDictionary<string, string?>? displayNames = null)
 {
     private static readonly TimeSpan Retention = TimeSpan.FromHours(1);
     private const int MaxClients = 32;
@@ -16,12 +16,54 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     private readonly object _gate = new();
     private readonly long _startedAt = clock.GetTimestamp();
     private readonly Dictionary<string, Node> _nodes = roster.ToDictionary(
-        entry => entry.Key, entry => new Node(entry.Key, entry.Value, clock, alertOptions), StringComparer.OrdinalIgnoreCase);
+        entry => entry.Key, entry => new Node(entry.Key, entry.Value, clock, alertOptions) { DisplayName = displayNames?.GetValueOrDefault(entry.Key) },
+        StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<Channel<DashboardEvent>> _clients = [];
     private long _historyRevision;
     private bool _storageAvailable = true;
 
-    public bool IsKnownNode(string hostname) => _nodes.ContainsKey(hostname);
+    public bool IsKnownNode(string hostname)
+    {
+        lock (_gate)
+            return _nodes.ContainsKey(hostname);
+    }
+
+    public void AddNode(string hostname, string role, string? displayName)
+    {
+        lock (_gate)
+        {
+            if (_nodes.TryGetValue(hostname, out var existing))
+            {
+                existing.DisplayName = displayName;
+            }
+            else
+            {
+                existing = new Node(hostname, role, clock, alertOptions) { DisplayName = displayName };
+                _nodes[hostname] = existing;
+            }
+            Broadcast(new DashboardEvent("status", View(existing, clock.GetTimestamp())));
+        }
+    }
+
+    public void SetDisplayName(string hostname, string? displayName)
+    {
+        lock (_gate)
+        {
+            if (!_nodes.TryGetValue(hostname, out var node))
+                return;
+            node.DisplayName = displayName;
+            Broadcast(new DashboardEvent("status", View(node, clock.GetTimestamp())));
+        }
+    }
+
+    public void RemoveNode(string hostname)
+    {
+        lock (_gate)
+        {
+            if (_nodes.Remove(hostname))
+                Broadcast(new DashboardEvent("roster"));
+        }
+    }
 
     public bool Ingest(MetricSample sample)
     {
@@ -42,6 +84,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             node.LastSeenTimestamp = now;
             node.LastSeenUtc = receivedAt;
             node.Role = sample.NodeRole;
+            node.FullName = sample.FullName ?? node.FullName;
             node.WasReportedOnline = true;
             node.WasLatestRetained = true;
             var roles = node.Roles.Capture(sample, receivedAt, now);
@@ -203,7 +246,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     {
         var latest = node.History.Latest?.Sample;
         return new NodeStatus(node.Hostname, node.Role,
-            IsOffline(node, now) ? "OFFLINE" : "ONLINE", node.LastSeenUtc, latest);
+            IsOffline(node, now) ? "OFFLINE" : "ONLINE", node.LastSeenUtc, latest, node.DisplayName, node.FullName);
     }
 
     private bool IsOffline(Node node, long now) => node.LastSeenTimestamp is not { } lastSeen
@@ -253,6 +296,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     {
         public string Hostname { get; } = hostname;
         public string Role { get; set; } = initialRole;
+        public string? DisplayName { get; set; }
+        public string? FullName { get; set; }
         public long? LastSeenTimestamp { get; set; }
         public DateTimeOffset? LastSeenUtc { get; set; }
         public bool WasReportedOnline { get; set; }

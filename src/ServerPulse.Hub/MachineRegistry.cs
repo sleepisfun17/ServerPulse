@@ -1,0 +1,170 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace ServerPulse.Hub;
+
+/// <summary>
+/// The computers the Hub accepts, kept in <c>data/machines.json</c> so an administrator can approve, rename and remove them
+/// from the dashboard. <c>Hub:Nodes</c> from appsettings.json is merged in at every start, except machines that were
+/// removed on purpose.
+/// </summary>
+internal sealed class MachineRegistry
+{
+    public const int MaxPending = 50;
+    private readonly object _gate = new();
+    private readonly string? _path;
+    private readonly TimeProvider _clock;
+    private readonly Dictionary<string, MachineEntry> _machines = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, PendingEntry> _pending = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _removed = new(StringComparer.OrdinalIgnoreCase);
+
+    public MachineRegistry(string? path, IReadOnlyDictionary<string, string> configured, TimeProvider clock)
+    {
+        _path = path;
+        _clock = clock;
+        if (path is not null && File.Exists(path))
+        {
+            var file = JsonSerializer.Deserialize(File.ReadAllText(path), HubJson.Context.MachinesFile)
+                ?? throw new InvalidDataException("data/machines.json is empty.");
+            foreach (var machine in file.Machines ?? [])
+                _machines[ComputerNames.Normalize(machine.Name)] = machine with { Name = ComputerNames.Normalize(machine.Name) };
+            foreach (var pending in file.Pending ?? [])
+                _pending[ComputerNames.Normalize(pending.Name)] = pending with { Name = ComputerNames.Normalize(pending.Name) };
+            foreach (var name in file.Removed ?? [])
+                _removed.Add(ComputerNames.Normalize(name));
+        }
+
+        foreach (var (name, role) in configured)
+        {
+            if (!_machines.ContainsKey(name) && !_removed.Contains(name))
+                _machines[name] = new MachineEntry(name, role, null);
+            _pending.Remove(name);
+        }
+    }
+
+    public IReadOnlyList<MachineEntry> Machines
+    {
+        get { lock (_gate) return _machines.Values.OrderBy(machine => machine.Name, StringComparer.OrdinalIgnoreCase).ToArray(); }
+    }
+
+    public IReadOnlyList<PendingEntry> Pending
+    {
+        get { lock (_gate) return _pending.Values.OrderBy(pending => pending.FirstSeenUtc).ToArray(); }
+    }
+
+    public bool IsApproved(string name)
+    {
+        lock (_gate) return _machines.ContainsKey(ComputerNames.Normalize(name));
+    }
+
+    /// <summary>Remembers an unknown computer that presented a valid key. False when it is already known or the list is full.</summary>
+    public bool RecordPending(string name, string? fullName)
+    {
+        if (!IsValidComputerName(name))
+            return false;
+        name = ComputerNames.Normalize(name);
+        fullName = fullName is not null && IsValidComputerName(fullName) ? fullName : null;
+        lock (_gate)
+        {
+            if (_machines.ContainsKey(name))
+                return false;
+            var now = _clock.GetUtcNow();
+            if (_pending.TryGetValue(name, out var existing))
+            {
+                var changed = fullName is not null && fullName != existing.FullName;
+                _pending[name] = existing with { LastSeenUtc = now, FullName = fullName ?? existing.FullName };
+                // Agents retry every few seconds; only a changed full name is worth a disk write.
+                if (changed)
+                    Save();
+                return true;
+            }
+            if (_pending.Count >= MaxPending)
+                return false;
+            _pending[name] = new PendingEntry(name, fullName, now, now);
+            Save();
+            return true;
+        }
+    }
+
+    public MachineEntry? Approve(string name, string? displayName)
+    {
+        name = ComputerNames.Normalize(name);
+        lock (_gate)
+        {
+            if (!_pending.Remove(name, out var pending))
+                return null;
+            _removed.Remove(name);
+            var machine = new MachineEntry(name, "General", Clean(displayName));
+            _machines[name] = machine;
+            Save();
+            return machine;
+        }
+    }
+
+    public bool Reject(string name)
+    {
+        lock (_gate)
+        {
+            var removed = _pending.Remove(ComputerNames.Normalize(name));
+            if (removed)
+                Save();
+            return removed;
+        }
+    }
+
+    public bool Remove(string name)
+    {
+        name = ComputerNames.Normalize(name);
+        lock (_gate)
+        {
+            if (!_machines.Remove(name))
+                return false;
+            _removed.Add(name);
+            Save();
+            return true;
+        }
+    }
+
+    public bool Rename(string name, string? displayName)
+    {
+        name = ComputerNames.Normalize(name);
+        lock (_gate)
+        {
+            if (!_machines.TryGetValue(name, out var machine))
+                return false;
+            _machines[name] = machine with { DisplayName = Clean(displayName) };
+            Save();
+            return true;
+        }
+    }
+
+    /// <summary>Computer names are letters, digits, hyphens, underscores and dots; anything else never reaches the pending list.</summary>
+    public static bool IsValidComputerName(string name) =>
+        name.Length is >= 1 and <= 255 && name.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
+
+    public static string? Clean(string? displayName)
+    {
+        var text = displayName?.Trim();
+        return string.IsNullOrEmpty(text) ? null : text;
+    }
+
+    public static bool IsValidDisplayName(string? displayName) =>
+        displayName is null || displayName.Trim().Length <= 64 && displayName.All(character => !char.IsControl(character));
+
+    private void Save()
+    {
+        if (_path is null)
+            return;
+        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        var file = new MachinesFile(1, [.. _machines.Values], [.. _pending.Values], [.. _removed]);
+        var temporary = _path + ".tmp";
+        File.WriteAllText(temporary, JsonSerializer.Serialize(file, HubJson.Context.MachinesFile));
+        File.Move(temporary, _path, overwrite: true);
+    }
+}
+
+internal sealed record MachineEntry(string Name, string Role, string? DisplayName);
+
+internal sealed record PendingEntry(string Name, string? FullName, DateTimeOffset FirstSeenUtc, DateTimeOffset LastSeenUtc);
+
+internal sealed record MachinesFile(int Version, MachineEntry[]? Machines, PendingEntry[]? Pending, string[]? Removed);

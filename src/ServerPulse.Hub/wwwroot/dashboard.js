@@ -1,4 +1,5 @@
 import { createOperations } from "./operations.js";
+import { startAccess, sessionStillValid } from "./access.js";
 
 const historyWindowMs = 60 * 60 * 1000;
 const gapMs = 15 * 1000;
@@ -108,6 +109,9 @@ function selectNode(hostname) {
   queueRender(true);
 }
 
+// A display name set by an administrator wins, then the full computer name, then what Windows reports (15 characters at most).
+const labelOf = (node) => node.displayName || node.fullName || node.hostname;
+
 function makeCard(hostname) {
   const card = byId("node-card-template").content.firstElementChild.cloneNode(true);
   card.querySelector(".hostname").textContent = hostname;
@@ -121,6 +125,7 @@ function renderCard(node) {
   const card = cards.get(node.hostname) ?? makeCard(node.hostname);
   card.setAttribute("aria-pressed", String(node.hostname === selectedHostname));
   card.dataset.status = node.status;
+  card.querySelector(".hostname").textContent = labelOf(node);
   card.querySelector(".role").textContent = roleNames.get(node.nodeRole.toLowerCase()) ?? node.nodeRole;
   setBadge(card.querySelector(".badge"), node.status);
   card.querySelector(".card-footer").textContent = lastSeen(node);
@@ -353,7 +358,7 @@ networkSelect.addEventListener("change", saveDeviceSelection);
 function renderDetail(node) {
   const latest = node.latest;
   byId("node-detail").hidden = false;
-  byId("detail-name").textContent = node.hostname;
+  byId("detail-name").textContent = labelOf(node);
   setBadge(byId("detail-status"), node.status);
   byId("detail-meta").textContent = latest ? [latest.osVersion, uptime(latest.uptimeSeconds), lastSeen(node)].join(" · ") : lastSeen(node);
   const roles = rolesFor(node);
@@ -531,49 +536,63 @@ function trimHistory() {
   }
 }
 
-const stream = new EventSource("/api/stream");
 const operations = createOperations({ selectNode, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, liveGap: gapMs });
-stream.addEventListener("snapshot", (event) => {
-  const data = JSON.parse(event.data);
-  setClock(data.serverTimeUtc);
-  thresholds = data.thresholds ?? thresholds;
-  nodes.clear();
-  history.clear();
-  const ordered = [...data.nodes].sort((a, b) => nodeRank(a) - nodeRank(b) || a.hostname.localeCompare(b.hostname));
-  for (const node of ordered) nodes.set(node.hostname, node);
-  for (const [hostname, points] of Object.entries(data.history)) history.set(hostname, points);
-  for (const [hostname, card] of cards) {
-    if (nodes.has(hostname)) continue;
-    card.remove();
-    cards.delete(hostname);
-  }
-  if (!nodes.has(selectedHostname)) selectedHostname = nodes.keys().next().value;
-  operations.setSnapshot(data.activeAlerts);
-  trimHistory();
-  setConnection("live", "Live connection");
-  queueRender(true);
-});
-stream.addEventListener("sample", (event) => {
-  const { node, point } = JSON.parse(event.data);
-  const statusChanged = nodes.get(node.hostname)?.status !== node.status;
-  nodes.set(node.hostname, node);
-  if (statusChanged) operations.updateAlertReadings(node.hostname);
-  const points = history.get(node.hostname) ?? [];
-  if (points.at(-1)?.receivedAtUtc === point.receivedAtUtc) points.pop();
-  points.push(point);
-  history.set(node.hostname, points);
-  trimHistory();
-  queueRender(node.hostname === selectedHostname);
-});
-stream.addEventListener("status", (event) => {
-  const { node } = JSON.parse(event.data);
-  const statusChanged = nodes.get(node.hostname)?.status !== node.status;
-  nodes.set(node.hostname, node);
-  if (statusChanged) operations.updateAlertReadings(node.hostname);
-  queueRender(false);
-});
-stream.addEventListener("alert", (event) => operations.handleAlert(JSON.parse(event.data)));
-stream.addEventListener("error", () => setConnection("reconnecting", "Reconnecting…"));
+let stream;
+function connect() {
+  stream?.close();
+  stream = new EventSource("/api/stream");
+  stream.addEventListener("snapshot", (event) => {
+    const data = JSON.parse(event.data);
+    setClock(data.serverTimeUtc);
+    thresholds = data.thresholds ?? thresholds;
+    nodes.clear();
+    history.clear();
+    const ordered = [...data.nodes].sort((a, b) => nodeRank(a) - nodeRank(b) || a.hostname.localeCompare(b.hostname));
+    for (const node of ordered) nodes.set(node.hostname, node);
+    for (const [hostname, points] of Object.entries(data.history)) history.set(hostname, points);
+    for (const [hostname, card] of cards) {
+      if (nodes.has(hostname)) continue;
+      card.remove();
+      cards.delete(hostname);
+    }
+    if (!nodes.has(selectedHostname)) selectedHostname = nodes.keys().next().value;
+    operations.setSnapshot(data.activeAlerts);
+    trimHistory();
+    setConnection("live", "Live connection");
+    queueRender(true);
+  });
+  stream.addEventListener("sample", (event) => {
+    const { node, point } = JSON.parse(event.data);
+    const statusChanged = nodes.get(node.hostname)?.status !== node.status;
+    nodes.set(node.hostname, node);
+    if (statusChanged) operations.updateAlertReadings(node.hostname);
+    const points = history.get(node.hostname) ?? [];
+    if (points.at(-1)?.receivedAtUtc === point.receivedAtUtc) points.pop();
+    points.push(point);
+    history.set(node.hostname, points);
+    trimHistory();
+    queueRender(node.hostname === selectedHostname);
+  });
+  stream.addEventListener("status", (event) => {
+    const { node } = JSON.parse(event.data);
+    const statusChanged = nodes.get(node.hostname)?.status !== node.status;
+    nodes.set(node.hostname, node);
+    if (statusChanged) operations.updateAlertReadings(node.hostname);
+    queueRender(false);
+  });
+  stream.addEventListener("alert", (event) => operations.handleAlert(JSON.parse(event.data)));
+  stream.addEventListener("roster", connect);
+  stream.addEventListener("error", async () => {
+    setConnection("reconnecting", "Reconnecting…");
+    // The browser stops retrying when the Hub refuses the stream, for example after the session expired.
+    if (stream.readyState !== EventSource.CLOSED) return;
+    if (await sessionStillValid()) setTimeout(connect, 3000);
+    else location.reload();
+  });
+}
+
+const access = await startAccess();
+if (!access.locked) connect();
 
 // Hidden tabs skip the redraw; returning to the tab redraws at once.
 function refreshView() {

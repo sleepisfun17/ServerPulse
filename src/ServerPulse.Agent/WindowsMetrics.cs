@@ -10,6 +10,7 @@ internal sealed class WindowsMetrics : IDisposable
     private const double BytesPerGb = 1_000_000_000;
     private readonly AgentSettings settings;
     private readonly string hostname = Environment.MachineName;
+    private readonly string? fullName = ComputerIdentity.FullName();
     private readonly string osVersion = RuntimeInformation.OSDescription;
     private readonly PdhQuery fastCounters;
     private readonly Dictionary<string, DriveCounters> driveCounters = new(StringComparer.OrdinalIgnoreCase);
@@ -50,7 +51,7 @@ internal sealed class WindowsMetrics : IDisposable
             Environment.TickCount64 / 1000, ReadCpu(diagnostics, sampledAt), ReadMemory(diagnostics, sampledAt),
             ReadDriveMetrics(drives, diagnostics, sampledAt), network.Read(diagnostics, sampledAt),
             Array.ConvertAll(services, name => ReadService(name, diagnostics, sampledAt)), roleSamples.HyperV,
-            roleSamples.Sql, roleSamples.FileServer, roleSamples.Thermal, diagnostics.ToArray());
+            roleSamples.Sql, roleSamples.FileServer, roleSamples.Thermal, diagnostics.ToArray(), fullName);
     }
 
     public void Dispose() => fastCounters.Dispose();

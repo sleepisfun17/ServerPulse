@@ -27,7 +27,7 @@ $env:Hub__ApiKey = 'dev-key-0123456789'; $env:Hub__Tls__SelfSigned = 'false'; do
 $env:Agent__ApiKey = 'dev-key-0123456789'; $env:Agent__HubUrl = 'http://127.0.0.1:5080'; dotnet run --project src/ServerPulse.Agent
 ```
 
-The Hub refuses to start without `Hub:ApiKey` and at least one entry in `Hub:Nodes`; the roster key must equal the Agent machine's `hostname` or ingest returns 403. The Agent only permits plain HTTP for loopback Hub URLs. `ServerPulse.Agent.exe --check` (optionally `--check --check-config <absolute path>`) validates TLS, key and roster membership via `POST /api/agent/check` without sending a sample.
+The Hub refuses to start without `Hub:ApiKey`. Computers live in `MachineRegistry` (`data/machines.json`, merged with `Hub:Nodes` at start); an unknown host with a valid key is recorded as pending (cap 50) and the Agent sees the same 403 as before, except `/api/agent/check` answers 202 when the request says `allowPending`. The Agent's computer name is at most 15 characters, so the optional `fullName` (schema 2) carries the DNS name. `ServerPulse.Agent.exe --check` (optionally `--check --check-config <absolute path>`) validates TLS, key and roster membership via `POST /api/agent/check` without sending a sample; exit code 2 means "accepted, waiting for approval". The Agent only permits plain HTTP for loopback Hub URLs.
 
 `Install-ServerPulse.ps1 -Component Hub|Agent -PublishDirectory ... [-InstallDirectory ...] [-HubUrl ...] [-CheckOnly]` registers/updates the Windows services (elevated Windows PowerShell 5.1). `artifacts/` is git-ignored and holds local publish outputs. Releases are built by CI from a `v*` tag (see Release below).
 
@@ -73,3 +73,4 @@ Bump `<Version>` in `Directory.Build.props`, add a `## [x.y.z]` section to `CHAN
 - Code changes: build and run `dotnet test ServerPulse.slnx`; report compile and test results separately from runtime checks you did not perform.
 - Dashboard changes cannot be proven by the tests; list the browser checks a person still needs to do (see [docs/ROADMAP.md](docs/ROADMAP.md)).
 - Docs-only changes: run `pwsh scripts/check-docs.ps1`; do not build.
+- Sign-in: `UserStore` (`data/users.json`, PBKDF2, ACL restricted), `SetupCode` (`data/setup-code.txt`, one use), `LoginThrottle`, cookie auth with an `Admin` and a `Viewer` policy, and `AdminApi` (`/api/auth`, `/api/admin`; changing requests need `X-ServerPulse-Request: 1`). `Hub:DataPath` (default `data`) holds all of it; tests point it at a temp folder. `access.js` is the sign-in and Manage UI; sign-in or sign-out reloads the page. Do not log passwords, hashes or the setup code.

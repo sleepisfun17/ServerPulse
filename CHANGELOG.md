@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.2.0]
+
+- Dashboard sign-in. The first visit creates the administrator with a one-time setup code (data\setup-code.txt); administrators can add read-only viewer accounts and choose whether viewing needs a sign-in (open to the LAN by default). Passwords are salted PBKDF2 hashes, sign-in is rate-limited, and a removed account stops working at once. ServerPulse.Hub.exe reset-admin recovers a lost administrator password.
+- Add computers from the dashboard. An Agent with a valid key that the Hub does not know waits under Manage → Waiting for approval; approve it (with an optional display name), rename it or remove it with no file editing or restart. Machines are stored in data\machines.json; Hub:Nodes is still merged in. The shipped Hub:Nodes is now empty.
+- The dashboard shows the full computer name. Agents send it as the optional ullName (schema version 2); the Hub still matches on the 15 characters Windows reports.
+- Wizards check the install code (Agent) or the Hub address before installing, stay open when the install fails so the settings can be corrected (Back, then Install again), offer **Change** when updating, and show one plain sentence instead of PowerShell error details. The Agent installer treats "waiting for approval" as success. The Hub wizard no longer asks for computer names and can show the setup code and open the dashboard.
+- New Hub:DataPath setting (default data).
+
 ## [2.1.3]
 
 - Computer names longer than 15 characters now work in Hub:Nodes and Hub:NodeKeys: Windows reports only the first 15 characters, so the Hub shortens configured names the same way (two names that collide are rejected at startup). The Agent's roster error explains the rule.

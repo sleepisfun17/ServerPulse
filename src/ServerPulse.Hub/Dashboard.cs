@@ -16,6 +16,7 @@ internal static class Dashboard
         MapAsset(app, "/dashboard.js", "dashboard.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/operations.js", "operations.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/theme.js", "theme.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/access.js", "access.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
         MapAsset(app, "/chartjs-color-LICENSE.md", "chartjs-color-LICENSE.md", "text/plain; charset=utf-8");
@@ -54,6 +55,7 @@ internal static class Dashboard
 
                 var data = update switch
                 {
+                    { Name: "roster" } => "{}",
                     { Alert: { } alert } => JsonSerializer.Serialize(alert, HubJson.Context.AlertTransition),
                     { Point: { } point } => JsonSerializer.Serialize(new DashboardSample(update.Node!, point),
                         HubJson.Context.DashboardSample),
@@ -101,7 +103,8 @@ internal static class Dashboard
     }
 }
 
-internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest);
+internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest,
+    string? DisplayName = null, string? FullName = null);
 internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
     DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds);
 internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent);
@@ -125,7 +128,7 @@ internal sealed record ChartPoint(DateTimeOffset ReceivedAtUtc, double? CpuUsage
 
 internal sealed record ChartDisk(string Drive, double? ReadMbPerSecond, double? WriteMbPerSecond);
 
-internal sealed record AgentCheck(string Hostname);
+internal sealed record AgentCheck(string Hostname, string? FullName = null, bool AllowPending = false);
 
 internal static class HubJson
 {
@@ -145,4 +148,16 @@ internal static class HubJson
 [JsonSerializable(typeof(HourlyCheckpoint))]
 [JsonSerializable(typeof(RoleHistoryResponse))]
 [JsonSerializable(typeof(AgentCheck))]
+[JsonSerializable(typeof(MachinesFile))]
+[JsonSerializable(typeof(UsersFile))]
+[JsonSerializable(typeof(AuthState))]
+[JsonSerializable(typeof(SetupRequest))]
+[JsonSerializable(typeof(LoginRequest))]
+[JsonSerializable(typeof(NewUserRequest))]
+[JsonSerializable(typeof(PasswordRequest))]
+[JsonSerializable(typeof(ViewModeRequest))]
+[JsonSerializable(typeof(ApproveRequest))]
+[JsonSerializable(typeof(RenameRequest))]
+[JsonSerializable(typeof(ManageState))]
+[JsonSerializable(typeof(ErrorMessage))]
 internal sealed partial class HubJsonContext : JsonSerializerContext;

@@ -19,7 +19,8 @@ public sealed record MetricSample(
     SqlMetrics? Sql,
     FileServerMetrics? FileServer,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ThermalMetrics? Thermal = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MetricDiagnostic[]? Diagnostics = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MetricDiagnostic[]? Diagnostics = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FullName = null);
 
 public sealed record CpuMetrics(double? UsagePercent, int? LogicalCoreCount);
 
@@ -85,14 +86,14 @@ public static class MetricJson
         var root = document.RootElement;
         var sample = root.Deserialize(MetricJsonContext.Default.MetricSample);
         if (sample is { SchemaVersion: 1 } && HasVersionTwoProperties(root))
-            throw new JsonException("Thermal, diagnostics and VM identity require schemaVersion 2.");
+            throw new JsonException("Thermal, diagnostics, VM identity and full computer name require schemaVersion 2.");
 
         return sample;
     }
 
     private static bool HasVersionTwoProperties(JsonElement root)
     {
-        if (root.TryGetProperty("thermal", out _) || root.TryGetProperty("diagnostics", out _))
+        if (root.TryGetProperty("thermal", out _) || root.TryGetProperty("diagnostics", out _) || root.TryGetProperty("fullName", out _))
             return true;
 
         return root.TryGetProperty("hyperV", out var hyperV) && hyperV.ValueKind == JsonValueKind.Object &&

@@ -1,0 +1,224 @@
+using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+
+namespace ServerPulse.Hub;
+
+internal sealed record AuthState(bool SetupRequired, bool SignedIn, string? User, string? Role, bool RequireViewerLogin);
+internal sealed record SetupRequest(string? Code, string? Name, string? Password);
+internal sealed record LoginRequest(string? Name, string? Password);
+internal sealed record NewUserRequest(string? Name, string? Password, string? Role);
+internal sealed record PasswordRequest(string? CurrentPassword, string? NewPassword);
+internal sealed record ViewModeRequest(bool RequireViewerLogin);
+internal sealed record ApproveRequest(string? DisplayName);
+internal sealed record RenameRequest(string? DisplayName);
+internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin);
+internal sealed record ErrorMessage(string Error);
+
+/// <summary>Sign-in, account and machine management endpoints. Everything that changes state needs the custom request header.</summary>
+internal static class AdminApi
+{
+    public const string RequestHeader = "X-ServerPulse-Request";
+
+    public static void Map(WebApplication app, string dataPath)
+    {
+        var setupCodePath = Path.Combine(dataPath, "setup-code.txt");
+        var auth = app.MapGroup("/api/auth").AddEndpointFilter(RequireRequestHeader);
+        var admin = app.MapGroup("/api/admin").AddEndpointFilter(RequireRequestHeader).RequireAuthorization("Admin");
+
+        auth.MapGet("/state", (HttpContext context, UserStore users, HttpResponse response) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            return Results.Json(StateOf(context, users), HubJson.Context.AuthState);
+        });
+
+        auth.MapPost("/setup", async (HttpContext context, UserStore users, SetupCode setup, LoginThrottle throttle) =>
+        {
+            if (users.HasAdmin)
+                return Error("An administrator already exists.", StatusCodes.Status409Conflict);
+            var address = AddressOf(context);
+            if (throttle.IsBlocked(address))
+                return TooManyAttempts(context);
+            var request = await ReadAsync(context.Request, HubJson.Context.SetupRequest);
+            if (request is null)
+                return Error("Send the setup code, a name and a password.");
+            if (!setup.Matches(request.Code))
+            {
+                throttle.Fail(address);
+                return Error("That setup code is not right. It is in data\\setup-code.txt on the Hub computer.", StatusCodes.Status401Unauthorized);
+            }
+            if (users.Add(request.Name ?? "", request.Password ?? "", UserStore.Admin) is { } problem)
+                return Error(problem);
+            setup.Consume(setupCodePath);
+            await SignInAsync(context, request.Name!, UserStore.Admin);
+            return Results.Json(StateOf(context, users, request.Name, UserStore.Admin), HubJson.Context.AuthState);
+        });
+
+        auth.MapPost("/login", async (HttpContext context, UserStore users, LoginThrottle throttle) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.LoginRequest);
+            var name = request?.Name ?? "";
+            var keys = new[] { AddressOf(context), "user:" + name.ToLowerInvariant() };
+            if (throttle.IsBlocked(keys))
+                return TooManyAttempts(context);
+            var user = request is null ? null : users.Verify(name, request.Password ?? "");
+            if (user is null)
+            {
+                throttle.Fail(keys);
+                return Error("Wrong name or password.", StatusCodes.Status401Unauthorized);
+            }
+            throttle.Succeed(keys);
+            await SignInAsync(context, user.Name, user.Role);
+            return Results.Json(StateOf(context, users, user.Name, user.Role), HubJson.Context.AuthState);
+        });
+
+        auth.MapPost("/logout", async (HttpContext context, UserStore users) =>
+        {
+            await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            return Results.Json(StateOf(context, users, signedOut: true), HubJson.Context.AuthState);
+        });
+
+        auth.MapPost("/password", async (HttpContext context, UserStore users, LoginThrottle throttle) =>
+        {
+            if (context.User.Identity?.Name is not { } name)
+                return Error("Sign in first.", StatusCodes.Status401Unauthorized);
+            var request = await ReadAsync(context.Request, HubJson.Context.PasswordRequest);
+            if (request is null)
+                return Error("Send the current and the new password.");
+            var key = "user:" + name.ToLowerInvariant();
+            if (throttle.IsBlocked(key))
+                return TooManyAttempts(context);
+            if (users.Verify(name, request.CurrentPassword ?? "") is null)
+            {
+                throttle.Fail(key);
+                return Error("The current password is wrong.", StatusCodes.Status401Unauthorized);
+            }
+            return users.ChangePassword(name, request.NewPassword ?? "") is { } problem ? Error(problem) : Results.NoContent();
+        });
+
+        admin.MapGet("/manage", (UserStore users, MachineRegistry machines, HttpResponse response) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            return Results.Json(new ManageState([.. machines.Machines], [.. machines.Pending], [.. users.List()], users.RequireViewerLogin),
+                HubJson.Context.ManageState);
+        });
+
+        admin.MapPost("/machines/{name}/approve", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.ApproveRequest) ?? new ApproveRequest(null);
+            if (!MachineRegistry.IsValidDisplayName(request.DisplayName))
+                return Error("Use a display name of up to 64 characters.");
+            if (machines.Approve(name, request.DisplayName) is not { } machine)
+                return Error("That computer is not waiting for approval.", StatusCodes.Status404NotFound);
+            store.AddNode(machine.Name, machine.Role, machine.DisplayName);
+            return Results.NoContent();
+        });
+
+        admin.MapPost("/machines/{name}/reject", (string name, MachineRegistry machines) =>
+            machines.Reject(name) ? Results.NoContent() : Error("That computer is not waiting for approval.", StatusCodes.Status404NotFound));
+
+        admin.MapPut("/machines/{name}", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.RenameRequest);
+            if (request is null || !MachineRegistry.IsValidDisplayName(request.DisplayName))
+                return Error("Use a display name of up to 64 characters.");
+            if (!machines.Rename(name, request.DisplayName))
+                return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+            store.SetDisplayName(ComputerNames.Normalize(name), MachineRegistry.Clean(request.DisplayName));
+            return Results.NoContent();
+        });
+
+        admin.MapDelete("/machines/{name}", (string name, MachineRegistry machines, NodeStore store) =>
+        {
+            if (!machines.Remove(name))
+                return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+            store.RemoveNode(ComputerNames.Normalize(name));
+            return Results.NoContent();
+        });
+
+        admin.MapPost("/users", async (HttpContext context, UserStore users) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.NewUserRequest);
+            if (request is null)
+                return Error("Send a name, a password and a role.");
+            return users.Add(request.Name ?? "", request.Password ?? "", request.Role ?? UserStore.Viewer) is { } problem
+                ? Error(problem) : Results.NoContent();
+        });
+
+        admin.MapPut("/users/{name}/password", async (string name, HttpContext context, UserStore users) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.PasswordRequest);
+            if (request is null)
+                return Error("Send the new password.");
+            return users.ChangePassword(name, request.NewPassword ?? "") is { } problem ? Error(problem) : Results.NoContent();
+        });
+
+        admin.MapDelete("/users/{name}", (string name, UserStore users) =>
+            users.Remove(name) is { } problem ? Error(problem) : Results.NoContent());
+
+        admin.MapPut("/settings/view-mode", async (HttpContext context, UserStore users) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.ViewModeRequest);
+            if (request is null)
+                return Error("Send requireViewerLogin as true or false.");
+            users.SetRequireViewerLogin(request.RequireViewerLogin);
+            return Results.NoContent();
+        });
+    }
+
+    private static async ValueTask<object?> RequireRequestHeader(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var request = context.HttpContext.Request;
+        // A page on another site cannot add a custom header without a CORS preflight, which the Hub never answers.
+        if (!HttpMethods.IsGet(request.Method) && request.Headers[RequestHeader].ToString() != "1")
+            return Error("Missing request header.", StatusCodes.Status400BadRequest);
+        return await next(context);
+    }
+
+    private static async Task<T?> ReadAsync<T>(HttpRequest request, JsonTypeInfo<T> typeInfo) where T : class
+    {
+        try
+        {
+            return await JsonSerializer.DeserializeAsync(request.Body, typeInfo, request.HttpContext.RequestAborted);
+        }
+        catch (Exception exception) when (exception is JsonException or BadHttpRequestException)
+        {
+            return null;
+        }
+    }
+
+    private static AuthState StateOf(HttpContext context, UserStore users, string? name = null, string? role = null, bool signedOut = false)
+    {
+        if (!signedOut)
+        {
+            name ??= context.User.Identity?.IsAuthenticated == true ? context.User.Identity.Name : null;
+            role ??= context.User.FindFirstValue(ClaimTypes.Role);
+        }
+        else
+        {
+            name = null;
+            role = null;
+        }
+        return new AuthState(!users.HasAdmin, name is not null, name, role, users.RequireViewerLogin);
+    }
+
+    private static Task SignInAsync(HttpContext context, string name, string role)
+    {
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, name), new Claim(ClaimTypes.Role, role)],
+            CookieAuthenticationDefaults.AuthenticationScheme);
+        return context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
+    }
+
+    private static string AddressOf(HttpContext context) => "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+
+    private static IResult Error(string message, int status = StatusCodes.Status400BadRequest) =>
+        Results.Json(new ErrorMessage(message), HubJson.Context.ErrorMessage, statusCode: status);
+
+    private static IResult TooManyAttempts(HttpContext context)
+    {
+        context.Response.Headers.RetryAfter = ((int)LoginThrottle.Window.TotalSeconds).ToString();
+        return Error("Too many attempts. Wait a few minutes and try again.", StatusCodes.Status429TooManyRequests);
+    }
+}

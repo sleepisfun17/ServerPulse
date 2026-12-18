@@ -10,9 +10,14 @@ public static class MetricValidation
         }
 
         if (sample.SchemaVersion == 1 && (sample.Thermal is not null || sample.Diagnostics is not null ||
-            sample.HyperV?.Vms?.Any(vm => vm?.VmId is not null) == true))
+            sample.FullName is not null || sample.HyperV?.Vms?.Any(vm => vm?.VmId is not null) == true))
         {
-            return "Thermal, diagnostics and VM identity require schemaVersion 2.";
+            return "Thermal, diagnostics, VM identity and full computer name require schemaVersion 2.";
+        }
+
+        if (sample.FullName is not null && !HasText(sample.FullName, 255))
+        {
+            return "Invalid full computer name.";
         }
 
         if (!HasText(sample.Hostname, 255) || !HasText(sample.NodeRole, 128) || !HasText(sample.OsVersion, 256) ||

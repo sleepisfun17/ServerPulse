@@ -18,6 +18,9 @@
         <span>ServerPulse</span>
       </div>
       <button id="theme-toggle" class="theme-toggle" type="button">Light theme</button>
+      <button id="pending-button" class="header-button attention" type="button" hidden></button>
+      <button id="manage-button" class="header-button" type="button" hidden>Manage</button>
+      <button id="account-button" class="header-button" type="button" hidden></button>
       <div id="connection" class="connection" data-state="connecting" role="status">
         <span class="status-dot" aria-hidden="true"></span>
         <span id="connection-label">Connecting…</span>
@@ -185,6 +188,36 @@
       </div>
     </section>
   </main>
+
+  <dialog id="auth-dialog" class="dialog" aria-labelledby="auth-title">
+    <form id="auth-form" class="form-stack" autocomplete="off">
+      <h2 id="auth-title">Sign in</h2>
+      <p id="auth-hint" class="muted"></p>
+      <label id="auth-code-field" for="auth-code" hidden>Setup code
+        <input id="auth-code" type="text" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
+      </label>
+      <label for="auth-name">Name
+        <input id="auth-name" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32">
+      </label>
+      <label for="auth-password">Password
+        <input id="auth-password" type="password" autocomplete="current-password" maxlength="128">
+      </label>
+      <p id="auth-error" class="form-error" role="alert" hidden></p>
+      <div class="form-actions">
+        <button id="auth-cancel" class="header-button" type="button">Cancel</button>
+        <button id="auth-submit" class="header-button primary" type="submit">Sign in</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="manage-dialog" class="dialog wide" aria-labelledby="manage-title">
+    <div class="dialog-heading">
+      <h2 id="manage-title">Manage</h2>
+      <button id="manage-close" class="header-button" type="button">Close</button>
+    </div>
+    <p id="manage-error" class="form-error" role="alert" hidden></p>
+    <div id="manage-body"></div>
+  </dialog>
 
   <template id="node-card-template">
     <button class="node-card" type="button" aria-pressed="false" aria-controls="node-detail">

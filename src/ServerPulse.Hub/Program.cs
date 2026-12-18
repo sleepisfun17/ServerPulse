@@ -1,4 +1,7 @@
+using System.Security.Claims;
 using System.Text.Json;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.Extensions.Logging.EventLog;
 using ServerPulse.Contracts;
 using ServerPulse.Hub;
@@ -39,12 +42,62 @@ if (!hasExplicitEndpoints && !useSelfSigned)
 
 var roster = ComputerNames.ToDictionary(builder.Configuration.GetSection("Hub:Nodes").GetChildren(),
     node => node.Value ?? node.Key, "Hub:Nodes");
-if (roster.Count == 0)
-    throw new InvalidOperationException("Configure at least one node under Hub:Nodes.");
-
 var nodeKeys = ComputerNames.ToDictionary<string?>(builder.Configuration.GetSection("Hub:NodeKeys").GetChildren(),
     node => node.Value, "Hub:NodeKeys");
 var apiKeys = ApiKeys.Create(builder.Configuration["Hub:ApiKey"], nodeKeys, roster.Keys);
+
+var dataPath = Path.GetFullPath(builder.Configuration["Hub:DataPath"] is { Length: > 0 } configuredData ? configuredData : "data",
+    AppContext.BaseDirectory);
+if (args is ["reset-admin"])
+{
+    var removed = UserStore.ResetAdmins(Path.Combine(dataPath, "users.json"));
+    Console.WriteLine(removed == 0 ? "There was no administrator account to remove."
+        : $"Removed {removed} administrator account(s). Restart the ServerPulse.Hub service, then open the Hub page and create a new one with the setup code in {Path.Combine(dataPath, "setup-code.txt")}.");
+    return 0;
+}
+
+var userStore = new UserStore(Path.Combine(dataPath, "users.json"));
+var machineRegistry = new MachineRegistry(Path.Combine(dataPath, "machines.json"), roster, TimeProvider.System);
+roster = machineRegistry.Machines.ToDictionary(machine => machine.Name, machine => machine.Role, StringComparer.OrdinalIgnoreCase);
+var displayNames = machineRegistry.Machines.ToDictionary(machine => machine.Name, machine => machine.DisplayName, StringComparer.OrdinalIgnoreCase);
+builder.Services.AddSingleton(userStore);
+builder.Services.AddSingleton(machineRegistry);
+builder.Services.AddSingleton<SetupCode>();
+builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+{
+    options.Cookie.Name = "serverpulse.session";
+    options.Cookie.HttpOnly = true;
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest;
+    options.ExpireTimeSpan = TimeSpan.FromHours(8);
+    options.SlidingExpiration = true;
+    options.Events.OnRedirectToLogin = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return Task.CompletedTask;
+    };
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
+    options.Events.OnValidatePrincipal = async context =>
+    {
+        // A removed account or a changed role stops working immediately instead of when the cookie expires.
+        var store = context.HttpContext.RequestServices.GetRequiredService<UserStore>();
+        var name = context.Principal?.Identity?.Name;
+        if (name is null || store.RoleOf(name) != context.Principal!.FindFirstValue(ClaimTypes.Role))
+        {
+            context.RejectPrincipal();
+            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        }
+    };
+});
+builder.Services.AddAuthorizationBuilder()
+    .AddPolicy("Admin", policy => policy.RequireAuthenticatedUser().RequireRole(UserStore.Admin))
+    .AddPolicy("Viewer", policy => policy.RequireAssertion(context =>
+        !userStore.RequireViewerLogin || context.User.Identity?.IsAuthenticated == true));
 
 var alertOptions = builder.Configuration.GetSection("Hub:Alerts").Get<AlertOptions>() ?? new AlertOptions();
 alertOptions.Validate();
@@ -65,7 +118,7 @@ else
     builder.Services.AddHostedService(provider => provider.GetRequiredService<DiscordNotifier>());
 }
 builder.Services.AddSingleton(provider => new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
-    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>()));
+    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames));
 var historyPath = builder.Configuration["Hub:HistoryPath"];
 builder.Services.AddSingleton(new HistoryLocation(string.IsNullOrWhiteSpace(historyPath)
     ? "data/hourly-peaks.json" : historyPath));
@@ -73,6 +126,20 @@ builder.Services.AddHostedService<HistoryPersistence>();
 builder.Services.AddHostedService<HistoryMaintenance>();
 
 var app = builder.Build();
+if (!userStore.HasAdmin)
+{
+    try
+    {
+        app.Services.GetRequiredService<SetupCode>().Issue(Path.Combine(dataPath, "setup-code.txt"));
+    }
+    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+    {
+        app.Logger.LogWarning(exception, "Could not write the dashboard setup code to {Path}.", Path.Combine(dataPath, "setup-code.txt"));
+    }
+}
+app.UseAuthentication();
+app.UseAuthorization();
+AdminApi.Map(app, dataPath);
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     if (certificateFingerprint is null)
@@ -97,26 +164,27 @@ app.MapGet("/api/nodes", (NodeStore store, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";
     return Results.Json(store.GetNodes(), HubJson.Context.NodeStatusArray);
-});
+}).RequireAuthorization("Viewer");
 app.MapGet("/api/nodes/{hostname}/hourly-peaks", (string hostname, NodeStore store, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";
     return store.GetHourlyPeaks(hostname) is { } peaks
         ? Results.Json(peaks, HubJson.Context.HourlyPeaksResponse)
         : Results.NotFound();
-});
+}).RequireAuthorization("Viewer");
 app.MapGet("/api/nodes/{hostname}/role-history", (string hostname, NodeStore store, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";
     return store.GetRoleHistory(hostname) is { } history
         ? Results.Json(history, HubJson.Context.RoleHistoryResponse)
         : Results.NotFound();
-});
-app.MapGet("/api/stream", Dashboard.StreamAsync);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/stream", Dashboard.StreamAsync).RequireAuthorization("Viewer");
 Dashboard.MapAssets(app);
 app.Run();
+return 0;
 
-async Task<IResult> IngestAsync(HttpRequest request, NodeStore store, CancellationToken cancellationToken)
+async Task<IResult> IngestAsync(HttpRequest request, NodeStore store, MachineRegistry machines, CancellationToken cancellationToken)
 {
     if (RejectAgentRequest(request) is { } rejection)
         return rejection;
@@ -143,10 +211,14 @@ async Task<IResult> IngestAsync(HttpRequest request, NodeStore store, Cancellati
     if (!apiKeys.Authorizes(sample.Hostname, SuppliedKey(request)))
         return Results.Unauthorized();
 
-    return store.Ingest(sample) ? Results.NoContent() : Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (store.Ingest(sample))
+        return Results.NoContent();
+    // An unknown computer with a valid key waits for an administrator. Agents see the same 403 as before.
+    machines.RecordPending(sample.Hostname, sample.FullName);
+    return Results.StatusCode(StatusCodes.Status403Forbidden);
 }
 
-async Task<IResult> CheckAgentAsync(HttpRequest request, NodeStore store, CancellationToken cancellationToken)
+async Task<IResult> CheckAgentAsync(HttpRequest request, NodeStore store, MachineRegistry machines, CancellationToken cancellationToken)
 {
     if (RejectAgentRequest(request) is { } rejection)
         return rejection;
@@ -171,7 +243,10 @@ async Task<IResult> CheckAgentAsync(HttpRequest request, NodeStore store, Cancel
     if (!apiKeys.Authorizes(hostname, SuppliedKey(request)))
         return Results.Unauthorized();
 
-    return store.IsKnownNode(hostname) ? Results.NoContent() : Results.StatusCode(StatusCodes.Status403Forbidden);
+    if (store.IsKnownNode(hostname))
+        return Results.NoContent();
+    var recorded = machines.RecordPending(hostname, check.FullName);
+    return recorded && check.AllowPending ? Results.StatusCode(StatusCodes.Status202Accepted) : Results.StatusCode(StatusCodes.Status403Forbidden);
 }
 
 // RejectAgentRequest has already proven the header holds exactly one known key.

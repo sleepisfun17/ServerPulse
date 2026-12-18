@@ -22,6 +22,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# One plain sentence in the log instead of PowerShell's line, character and category details.
+trap {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}
 $serviceName = "ServerPulse.$Component"
 if (!$PublishDirectory) {
     $PublishDirectory = [IO.Path]::Combine($PSScriptRoot, 'artifacts', 'publish', $Component)
@@ -128,11 +133,17 @@ function Test-AgentConfiguration([string] $Executable, [string] $Path, [hashtabl
         }
         $message = $stdout.GetAwaiter().GetResult().TrimEnd()
         $errorMessage = $stderr.GetAwaiter().GetResult().TrimEnd()
-        if ($message) { Write-Output $message }
-        if ($errorMessage) { Write-Output $errorMessage }
-        if ($process.ExitCode -ne 0) {
-            throw "Agent setup check failed with exit code $($process.ExitCode). See the Agent message above."
+        if ($process.ExitCode -eq 2) {
+            # The Hub accepted the key but an administrator still has to approve this computer.
+            $script:AgentPending = $true
+            if ($message) { Write-Output $message }
+            return
         }
+        if ($process.ExitCode -ne 0) {
+            $reason = if ($errorMessage) { $errorMessage } elseif ($message) { $message } else { "The Agent setup check failed with exit code $($process.ExitCode)." }
+            throw $reason
+        }
+        if ($message) { Write-Output $message }
     }
     finally { $process.Dispose() }
 }
@@ -175,9 +186,12 @@ public static class ServerPulseTrust
 }
 
 function Get-ServerPulseNodes([uri] $Address) {
-    $result = Invoke-RestMethod -Uri ($Address.AbsoluteUri.TrimEnd('/') + '/api/nodes') `
+    $response = Invoke-WebRequest -Uri ($Address.AbsoluteUri.TrimEnd('/') + '/api/nodes') `
         -UseBasicParsing -TimeoutSec 3
-    if (!$result -or ($result | Where-Object { !$_.hostname -or $_.status -notin @('ONLINE', 'OFFLINE') })) {
+    $text = ([string] $response.Content).Trim()
+    # A new Hub has no computers yet, so an empty list is a valid answer.
+    $result = @($text | ConvertFrom-Json)
+    if ($text -notmatch '^\[' -or ($result | Where-Object { !$_.hostname -or $_.status -notin @('ONLINE', 'OFFLINE') })) {
         throw 'The Hub returned an unexpected roster response.'
     }
     $result
@@ -328,6 +342,12 @@ function Wait-ForApplication([uri] $Address, $PreviousReport) {
                 return
             }
 
+            if ($script:AgentPending) {
+                # Nothing reports until an administrator approves this computer; the service staying up is the check.
+                Start-Sleep -Seconds 3
+                if ((Get-Service -Name $serviceName).Status -eq 'Running') { return }
+                throw 'The Agent service stopped. Check the Windows Application log.'
+            }
             $node = Get-LocalNode $Address
             if ($node.status -eq 'ONLINE' -and $node.lastSeenUtc -and $node.lastSeenUtc -ne $PreviousReport) {
                 return
@@ -335,12 +355,17 @@ function Wait-ForApplication([uri] $Address, $PreviousReport) {
         }
         catch {
             if ((Get-Service -Name $serviceName).Status -ne 'Running') { throw }
+            # The dashboard asks for a sign-in: the Hub is answering, it just will not show its list to this script.
+            if ($_.Exception.Response -and [int] $_.Exception.Response.StatusCode -eq 401) {
+                Start-Sleep -Seconds 3
+                if ((Get-Service -Name $serviceName).Status -eq 'Running') { return }
+            }
         }
         Start-Sleep -Milliseconds 500
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
 
     if ($Component -eq 'Agent') {
-        throw 'The Hub received no fresh report from the Agent service within 30 seconds. Check the Agent Application log and service identity.'
+        throw 'The Hub received no fresh report from this computer within 30 seconds. If you have not approved it on the Hub page yet, do that; otherwise check the Agent entries in the Windows Application log.'
     }
     throw "The Hub did not answer at '$Address'. Check the listener, certificate and Windows Application log."
 }
@@ -362,7 +387,8 @@ if ($InstallCode) {
 }
 if (($HubApiKey -or $Nodes -or $HubHost) -and !$CheckOnly) {
     if ($Component -ne 'Hub') { throw '-HubApiKey and -Nodes apply to the Hub only.' }
-    if ($settingsPath -eq $targetSettings) { throw 'The Hub is already installed; edit its appsettings.json instead of passing -HubApiKey or -Nodes.' }
+    if ($settingsPath -eq $targetSettings -and ($HubApiKey -or $Nodes)) { throw 'The Hub is already installed; edit its appsettings.json instead of passing -HubApiKey or -Nodes.' }
+    # On an installed Hub only the address Agents use can be changed; the key and the machine list stay.
     Set-HubSettings $HubApiKey $Nodes $settingsPath $HubHost
 }
 $settings = Read-Settings $settingsPath
@@ -383,9 +409,8 @@ else {
     if (!$CheckOnly) {
         $key = if ($serviceOverrides.ContainsKey('Hub__ApiKey')) { $serviceOverrides['Hub__ApiKey'] }
         else { $settings.Hub.ApiKey }
-        $hasRoster = $settings.Hub.Nodes -and @($settings.Hub.Nodes.PSObject.Properties).Count
-        if ($key -cnotmatch '^[!-~]+\z' -or (!$hasRoster -and !($serviceOverrides.Keys -match '^Hub__Nodes__'))) {
-            throw 'Set a printable Hub API key and configure the Windows computer names under Hub:Nodes.'
+        if ($key -cnotmatch '^[!-~]+\z') {
+            throw 'Set a printable Hub API key under Hub:ApiKey.'
         }
     }
     if (!$HubUrl) {
@@ -476,6 +501,12 @@ try {
         $replacedBinary = $true
     }
 
+    if ($registration -and !$stoppedService -and ($InstallCode -or $HubHost) -and (Get-Service -Name $serviceName).Status -eq 'Running') {
+        # New settings only take effect when the service starts again.
+        Restart-Service -Name $serviceName -Force
+        Wait-ForServiceStatus 'Running'
+    }
+
     if (!$registration) {
         if ($ServiceAccount -eq 'Prompt') {
             $null = New-Service -Name $serviceName -DisplayName "ServerPulse $Component" `
@@ -492,7 +523,7 @@ try {
         $createdService = $true
     }
 
-    $priorReport = if ($Component -eq 'Agent') { (Get-LocalNode $probeAddress).lastSeenUtc }
+    $priorReport = if ($Component -eq 'Agent' -and !$script:AgentPending) { try { (Get-LocalNode $probeAddress).lastSeenUtc } catch { $null } }
     if ((Get-Service -Name $serviceName).Status -ne 'Running') {
         $startedService = $true
         Start-Service -Name $serviceName

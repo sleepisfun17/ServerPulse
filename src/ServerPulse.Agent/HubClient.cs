@@ -6,6 +6,9 @@ namespace ServerPulse.Agent;
 
 internal static class HubClient
 {
+    /// <summary>Exit code of <c>--check</c> when the Hub accepted the key but still waits for an administrator to approve this computer.</summary>
+    public const int PendingExitCode = 2;
+
     public static HttpClient Create(string apiKey, byte[]? certificatePin = null)
     {
         var handler = new SocketsHttpHandler
@@ -32,18 +35,23 @@ internal static class HubClient
         var hostname = Environment.MachineName;
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, checkUrl) { Content = JsonContent.Create(new { hostname }) };
+            using var request = new HttpRequestMessage(HttpMethod.Post, checkUrl) { Content = JsonContent.Create(new { hostname, fullName = ComputerIdentity.FullName(), allowPending = true }) };
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
             if (response.StatusCode == HttpStatusCode.NoContent)
             {
                 Console.WriteLine($"The Hub accepted the API key and hostname '{hostname}'.");
                 return 0;
             }
+            if (response.StatusCode == HttpStatusCode.Accepted)
+            {
+                Console.WriteLine($"The Hub does not list '{hostname}' yet. It is now waiting for approval: sign in to the Hub page and approve it.");
+                return PendingExitCode;
+            }
 
             Console.Error.WriteLine(response.StatusCode switch
             {
                 HttpStatusCode.Unauthorized => "The Hub rejected the API key. Check that the Agent and Hub keys match.",
-                HttpStatusCode.Forbidden => $"Hostname '{hostname}' is missing from the Hub roster. List this computer under Hub:Nodes (Windows reports at most 15 characters of a computer name) and restart the Hub service.",
+                HttpStatusCode.Forbidden => $"Hostname '{hostname}' is missing from the Hub roster. Approve it on the Hub page, or list it under Hub:Nodes and restart the Hub service.",
                 HttpStatusCode.NotFound => "The Hub check endpoint was not found. Check the Hub URL and upgrade the Hub first.",
                 _ => $"The Hub check failed with HTTP {(int)response.StatusCode}."
             });
