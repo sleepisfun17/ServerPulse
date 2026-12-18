@@ -344,3 +344,12 @@ body[data-locked] main { display: none; }
 .inline-form .header-button { margin-inline-start: 0; }
 .check-row { display: flex; align-items: center; gap: .5rem; font-size: .9rem; }
 .quiet-detail { font-size: .8rem; }
+
+/* Chart time range. */
+.range-wrap { display: flex; align-items: center; }
+.range-picker { display: inline-flex; border: 1px solid var(--control-border); border-radius: 6px; overflow: hidden; }
+.range-picker[hidden], .window-label[hidden] { display: none; }
+.range-picker button { padding: 0 .8rem; color: var(--quiet); background: var(--control-bg); border: 0; border-inline-start: 1px solid var(--control-border); cursor: pointer; font-size: .82rem; min-height: var(--tap-size); }
+.range-picker button:first-child { border-inline-start: 0; }
+.range-picker button:hover { color: var(--text); }
+.range-picker button[aria-pressed="true"] { color: var(--brand-ink); background: var(--brand-bg); font-weight: 600; }

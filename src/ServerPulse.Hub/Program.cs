@@ -117,8 +117,17 @@ else
     builder.Services.AddSingleton<IAlertNotifier>(provider => provider.GetRequiredService<DiscordNotifier>());
     builder.Services.AddHostedService(provider => provider.GetRequiredService<DiscordNotifier>());
 }
+var historyOptions = builder.Configuration.GetSection("Hub:History").Get<HistoryOptions>() ?? new HistoryOptions();
+historyOptions.Validate();
+if (historyOptions.Enabled)
+{
+    builder.Services.AddSingleton(provider => new HistoryStore(Path.Combine(dataPath, "serverpulse.db"), historyOptions,
+        provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<HistoryStore>>()));
+    builder.Services.AddSingleton<IMetricHistory>(provider => provider.GetRequiredService<HistoryStore>());
+    builder.Services.AddHostedService<HistoryDatabaseWorker>();
+}
 builder.Services.AddSingleton(provider => new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
-    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames));
+    provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames, provider.GetService<IMetricHistory>()));
 var historyPath = builder.Configuration["Hub:HistoryPath"];
 builder.Services.AddSingleton(new HistoryLocation(string.IsNullOrWhiteSpace(historyPath)
     ? "data/hourly-peaks.json" : historyPath));
@@ -171,6 +180,19 @@ app.MapGet("/api/nodes/{hostname}/hourly-peaks", (string hostname, NodeStore sto
     return store.GetHourlyPeaks(hostname) is { } peaks
         ? Results.Json(peaks, HubJson.Context.HourlyPeaksResponse)
         : Results.NotFound();
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/nodes/{hostname}/history", (string hostname, string? range, string? keys, NodeStore store, HttpResponse response,
+    IServiceProvider services) =>
+{
+    response.Headers.CacheControl = "no-store";
+    if (!store.IsKnownNode(hostname))
+        return Results.NotFound();
+    if (services.GetService<HistoryStore>() is not { Available: true } history)
+        return Results.Json(new ErrorMessage("History is not available on this Hub."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status503ServiceUnavailable);
+    var list = (keys ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    return history.Query(store.CanonicalName(hostname), range ?? "", list) is { } result
+        ? Results.Json(result, HubJson.Context.HistoryResponse)
+        : Results.Json(new ErrorMessage("Use range 24h, 7d or 30d and one to 16 keys."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status400BadRequest);
 }).RequireAuthorization("Viewer");
 app.MapGet("/api/nodes/{hostname}/role-history", (string hostname, NodeStore store, HttpResponse response) =>
 {

@@ -4,7 +4,7 @@ using ServerPulse.Contracts;
 namespace ServerPulse.Hub;
 
 internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, TimeProvider clock, ILogger<NodeStore> logger,
-    AlertOptions? alertOptions = null, IAlertNotifier? notifier = null, IReadOnlyDictionary<string, string?>? displayNames = null)
+    AlertOptions? alertOptions = null, IAlertNotifier? notifier = null, IReadOnlyDictionary<string, string?>? displayNames = null, IMetricHistory? history = null)
 {
     private static readonly TimeSpan Retention = TimeSpan.FromHours(1);
     private const int MaxClients = 32;
@@ -26,6 +26,12 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     {
         lock (_gate)
             return _nodes.ContainsKey(hostname);
+    }
+
+    public string CanonicalName(string hostname)
+    {
+        lock (_gate)
+            return _nodes.TryGetValue(hostname, out var node) ? node.Hostname : hostname;
     }
 
     public void AddNode(string hostname, string role, string? displayName)
@@ -68,6 +74,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     public bool Ingest(MetricSample sample)
     {
         List<AlertTransition> transitions = [];
+        DateTimeOffset receivedAtForHistory;
+        string historyHost;
         lock (_gate)
         {
             if (!_nodes.TryGetValue(sample.Hostname, out var node))
@@ -75,6 +83,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
 
             var now = clock.GetTimestamp();
             var receivedAt = clock.GetUtcNow();
+            receivedAtForHistory = receivedAt;
+            historyHost = node.Hostname;
             var point = ChartPoint.From(sample, receivedAt);
             var continuous = !IsOffline(node, now);
             Prune(node, now);
@@ -94,6 +104,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             BroadcastAlerts(transitions);
         }
         WriteAlertsToLog(transitions);
+        history?.Record(historyHost, receivedAtForHistory, sample);
         return true;
     }
 

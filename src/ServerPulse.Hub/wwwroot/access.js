@@ -111,7 +111,7 @@ async function refreshManage() {
   if (!isAdmin()) return;
   try {
     const data = await api("GET", "/api/admin/manage");
-    const snapshot = JSON.stringify(data, (key, value) => (key === "lastSeenUtc" ? undefined : value));
+    const snapshot = JSON.stringify(data, (key, value) => (key === "lastSeenUtc" || key === "historyBytes" ? undefined : value));
     manage = data;
     const pending = byId("pending-button");
     pending.hidden = data.pending.length === 0;
@@ -251,13 +251,16 @@ function renderManage() {
   row.append(box, element("span", null, "Require a sign-in to view the dashboard (otherwise anyone on the network can look, only administrators can change things)"));
   parts.push(settings.heading, row);
 
+  const megabytes = (manage.historyBytes ?? 0) / (1024 * 1024);
+  parts.push(element("p", "muted quiet-detail", `Chart history database: ${megabytes.toFixed(1)} MB. One-minute detail is kept 7 days and ten-minute detail 30 days (Hub:History in the Hub settings).`));
+
   body.replaceChildren(...parts);
 }
 
 async function openManage() {
   showError("manage-error", "");
   await refreshManage();
-  manageSnapshot = JSON.stringify(manage, (key, value) => (key === "lastSeenUtc" ? undefined : value));
+  manageSnapshot = JSON.stringify(manage, (key, value) => (key === "lastSeenUtc" || key === "historyBytes" ? undefined : value));
   renderManage();
   const dialog = byId("manage-dialog");
   if (!dialog.open) dialog.showModal();

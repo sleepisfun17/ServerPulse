@@ -174,10 +174,12 @@ const roleCharts = [
   { id: "smb-trend", role: "fileServer", formatValue: (value) => integer.format(value), series: [{ label: "Sessions", color: "--network-upload", read: (point) => point.smbSessions }] }
 ];
 
+import { getPref, setPref } from "./prefs.js";
+
 export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, liveGap }) {
   const hourly = { endpoint: "hourly-peaks", intervalMs: 15000 };
   const roles = { endpoint: "role-history", intervalMs: 60000 };
-  const vmChoices = new Map();
+  const vmChoices = new Map(Object.entries(getPref("vm", {})));
   const active = new Map();
   const liveTab = byId("live-tab");
   const hourlyTab = byId("hourly-tab");
@@ -286,7 +288,9 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
     }
     byId("live-view").hidden = !isLive;
     byId("hourly-view").hidden = isLive;
-    byId("detail-window").textContent = isLive ? "Last 60 minutes" : "Last 7 days";
+    byId("range-picker").hidden = !isLive;
+    byId("detail-window").hidden = isLive;
+    setPref("tab", view);
     invalidate(true);
   }
 
@@ -300,9 +304,15 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
       (target === "live" ? liveTab : hourlyTab).focus();
     });
   }
-  sort.addEventListener("change", renderHourly);
+  const savedSort = getPref("hourlySort");
+  if ([...sort.options].some((option) => option.value === savedSort)) sort.value = savedSort;
+  sort.addEventListener("change", () => {
+    setPref("hourlySort", sort.value);
+    renderHourly();
+  });
   vmSelect.addEventListener("change", () => {
     vmChoices.set(currentNode.hostname, vmSelect.value);
+    setPref("vm", Object.fromEntries(vmChoices));
     invalidate(true);
   });
 
@@ -319,6 +329,8 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
       else if (!byId("recent-recoveries").hidden) byId("recent-recoveries").querySelector("summary").focus({ preventScroll: true });
     }
   }
+
+  if (getPref("tab") === "hourly") activate("hourly");
 
   return {
     updateNode(node, enabledRoles, renderCharts, livePoints) {

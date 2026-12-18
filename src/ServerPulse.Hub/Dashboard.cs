@@ -17,6 +17,7 @@ internal static class Dashboard
         MapAsset(app, "/operations.js", "operations.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/theme.js", "theme.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/access.js", "access.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/prefs.js", "prefs.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
         MapAsset(app, "/chartjs-color-LICENSE.md", "chartjs-color-LICENSE.md", "text/plain; charset=utf-8");
@@ -148,6 +149,7 @@ internal static class HubJson
 [JsonSerializable(typeof(HourlyCheckpoint))]
 [JsonSerializable(typeof(RoleHistoryResponse))]
 [JsonSerializable(typeof(AgentCheck))]
+[JsonSerializable(typeof(HistoryResponse))]
 [JsonSerializable(typeof(MachinesFile))]
 [JsonSerializable(typeof(UsersFile))]
 [JsonSerializable(typeof(AuthState))]

@@ -1,5 +1,6 @@
 import { createOperations } from "./operations.js";
 import { startAccess, sessionStillValid } from "./access.js";
+import { getPref, setPref } from "./prefs.js";
 
 const historyWindowMs = 60 * 60 * 1000;
 const gapMs = 15 * 1000;
@@ -11,8 +12,10 @@ const thresholdKeys = { cpu: "cpuPercent", memory: "memoryPercent", disk: "drive
 const nodes = new Map();
 const history = new Map();
 const cards = new Map();
-const deviceChoices = new Map();
-let selectedHostname;
+const deviceChoices = new Map(Object.entries(getPref("devices", {})));
+let selectedHostname = getPref("host");
+const rangeMs = { "1h": 60 * 60 * 1000, "24h": 24 * 60 * 60 * 1000, "7d": 7 * 24 * 60 * 60 * 1000, "30d": 30 * 24 * 60 * 60 * 1000 };
+let range = Object.hasOwn(rangeMs, getPref("range")) ? getPref("range") : "1h";
 let chartStartTime;
 let chartStartTick;
 let pendingRender = false;
@@ -22,6 +25,7 @@ let lastRoleInputs;
 const byId = (id) => document.getElementById(id);
 const timeShort = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const timeLong = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const dayOnly = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const dateAndTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const precise = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -106,6 +110,7 @@ function lastSeen(node) {
 function selectNode(hostname) {
   if (!nodes.has(hostname) || selectedHostname === hostname) return;
   selectedHostname = hostname;
+  setPref("host", hostname);
   queueRender(true);
 }
 
@@ -350,6 +355,7 @@ const diskSelect = byId("disk-select");
 const networkSelect = byId("network-select");
 function saveDeviceSelection() {
   deviceChoices.set(selectedHostname, { disk: diskSelect.value, network: networkSelect.value });
+  setPref("devices", Object.fromEntries(deviceChoices));
   queueRender(true);
 }
 diskSelect.addEventListener("change", saveDeviceSelection);
@@ -398,15 +404,15 @@ function queueRender(renderChartsToo) {
 }
 
 const chartSpecs = [
-  { id: "cpu", percent: true, series: [{ label: "CPU", color: "--cpu", read: (point) => point.cpuUsagePercent }] },
-  { id: "memory", percent: true, series: [{ label: "Memory", color: "--memory", read: (point) => point.memoryUsedPercent }] },
+  { id: "cpu", percent: true, series: [{ label: "CPU", color: "--cpu", key: () => "cpu", read: (point) => point.cpuUsagePercent }] },
+  { id: "memory", percent: true, series: [{ label: "Memory", color: "--memory", key: () => "mem", read: (point) => point.memoryUsedPercent }] },
   { id: "disk", series: [
-    { label: "Read", color: "--disk-read", read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.readMbPerSecond },
-    { label: "Write", color: "--disk-write", read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.writeMbPerSecond }
+    { label: "Read", color: "--disk-read", key: (disk) => `disk:${disk}:read`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.readMbPerSecond },
+    { label: "Write", color: "--disk-write", key: (disk) => `disk:${disk}:write`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.writeMbPerSecond }
   ] },
   { id: "network", series: [
-    { label: "Download", color: "--network-download", read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
-    { label: "Upload", color: "--network-upload", read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.uploadMbPerSecond }
+    { label: "Download", color: "--network-download", key: (nic) => `net:${nic}:down`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
+    { label: "Upload", color: "--network-upload", key: (nic) => `net:${nic}:up`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.uploadMbPerSecond }
   ] }
 ];
 
@@ -426,7 +432,10 @@ function applyChartTheme(chart, spec) {
     axis.grid.color = grid;
     axis.ticks.color = text;
   }
-  spec.series.forEach(({ color }, index) => { chart.data.datasets[index].borderColor = read(color); });
+  spec.series.forEach(({ color }, index) => {
+    chart.data.datasets[index].borderColor = read(color);
+    chart.data.datasets[index + spec.series.length].borderColor = read(color);
+  });
   chart.update("none");
 }
 
@@ -440,19 +449,32 @@ function newChart(spec) {
   const chart = new Chart(byId(`${spec.id}-chart`), {
     type: "line",
     data: {
-      datasets: spec.series.map(({ label, color }) => ({
-        label,
-        data: [],
-        borderColor: read(color),
-        borderWidth: 2,
-        pointRadius: ({ dataset, dataIndex }) => {
-          const previous = dataset.data[dataIndex - 1];
-          const next = dataset.data[dataIndex + 1];
-          return previous?.y == null && next?.y == null ? 2.5 : 0;
-        },
-        pointHoverRadius: 3,
-        spanGaps: false
-      }))
+      // The averages come first; the dashed peaks beside them stay empty on the live one-hour view.
+      datasets: [
+        ...spec.series.map(({ label, color }) => ({
+          label,
+          data: [],
+          borderColor: read(color),
+          borderWidth: 2,
+          pointRadius: ({ dataset, dataIndex }) => {
+            const previous = dataset.data[dataIndex - 1];
+            const next = dataset.data[dataIndex + 1];
+            return previous?.y == null && next?.y == null ? 2.5 : 0;
+          },
+          pointHoverRadius: 3,
+          spanGaps: false
+        })),
+        ...spec.series.map(({ label, color }) => ({
+          label: `${label} peak`,
+          data: [],
+          borderColor: read(color),
+          borderWidth: 1,
+          borderDash: [4, 3],
+          pointRadius: 0,
+          pointHoverRadius: 0,
+          spanGaps: false
+        }))
+      ]
     },
     options: {
       responsive: true,
@@ -465,7 +487,7 @@ function newChart(spec) {
       plugins: {
         legend: { display: false },
         tooltip: { callbacks: {
-          title: (items) => timeLong.format(items[0].parsed.x),
+          title: (items) => (spec.range ?? "1h") === "1h" ? timeLong.format(items[0].parsed.x) : dateAndTime.format(items[0].parsed.x),
           label: (item) => `${item.dataset.label} ${formatValue(item.parsed.y)}`
         } }
       },
@@ -477,7 +499,7 @@ function newChart(spec) {
             const step = (axis.max - axis.min) / 4;
             axis.ticks = Array.from({ length: 5 }, (_, index) => ({ value: axis.min + index * step }));
           },
-          ticks: { color: text, maxTicksLimit: 5, maxRotation: 0, callback: (value) => timeShort.format(value), font: { size: 11 } }
+          ticks: { color: text, maxTicksLimit: 5, maxRotation: 0, callback: (value) => ["7d", "30d"].includes(spec.range) ? dayOnly.format(value) : timeShort.format(value), font: { size: 11 } }
         },
         y: {
           min: 0,
@@ -510,10 +532,72 @@ function drawChart(spec, points, device, maximumGap = gapMs) {
   const end = hubNow();
   const start = end - historyWindowMs;
   spec.chart ??= newChart(spec);
+  spec.range = "1h";
+  spec.signature = null;
   for (const [i, series] of spec.series.entries()) {
     spec.chart.data.datasets[i].data = seriesData(points, series.read, device, start, maximumGap);
+    spec.chart.data.datasets[spec.series.length + i].data = [];
   }
   spec.chart.options.scales.x.min = start;
+  spec.chart.options.scales.x.max = end;
+  spec.chart.update("none");
+}
+
+// Longer ranges come from the Hub database: one-minute (24 h) or ten-minute (7 d, 30 d) averages with their peaks.
+const historyView = { host: null, range: null, keys: "", data: null, fetchedAt: 0, loading: false, failed: null, controller: null };
+const historyRefreshMs = 60 * 1000;
+
+function loadHistory(host, keys) {
+  const joined = keys.join(",");
+  const same = historyView.host === host && historyView.range === range && historyView.keys === joined;
+  if (same && (historyView.loading || Date.now() - historyView.fetchedAt < historyRefreshMs)) return;
+  historyView.controller?.abort();
+  const controller = new AbortController();
+  Object.assign(historyView, { host, range, keys: joined, loading: true, controller, data: same ? historyView.data : null, failed: same ? historyView.failed : null });
+  const url = `/api/nodes/${encodeURIComponent(host)}/history?range=${range}&keys=${encodeURIComponent(joined)}`;
+  fetch(url, { signal: controller.signal, cache: "no-store" })
+    .then(async (response) => {
+      if (response.ok) return response.json();
+      const body = await response.json().catch(() => null);
+      throw new Error(response.status === 503 ? "History is not available on this Hub." : body?.error ?? `The Hub answered HTTP ${response.status}.`);
+    })
+    .then((data) => {
+      Object.assign(historyView, { data, loading: false, failed: null, fetchedAt: Date.now() });
+      queueRender(true);
+    })
+    .catch((error) => {
+      if (error.name === "AbortError") return;
+      Object.assign(historyView, { loading: false, failed: error.message, fetchedAt: Date.now() });
+      queueRender(true);
+    });
+}
+
+function drawHistoryChart(spec, data, device) {
+  spec.chart ??= newChart(spec);
+  const signature = `${selectedHostname}|${range}|${device}|${historyView.fetchedAt}|${data ? "data" : "none"}`;
+  if (spec.signature === signature) return;
+  spec.signature = signature;
+  spec.range = range;
+  const maximumGap = (data?.stepSeconds ?? 60) * 1000 * 2.5;
+  for (const [i, series] of spec.series.entries()) {
+    const average = [];
+    const peak = [];
+    let last;
+    for (const [seconds, mean, high] of data?.series[series.key(device)] ?? []) {
+      const x = seconds * 1000;
+      if (last !== undefined && x - last > maximumGap) {
+        average.push({ x: last + 1, y: null });
+        peak.push({ x: last + 1, y: null });
+      }
+      average.push({ x, y: mean });
+      peak.push({ x, y: high });
+      last = x;
+    }
+    spec.chart.data.datasets[i].data = average;
+    spec.chart.data.datasets[spec.series.length + i].data = peak;
+  }
+  const end = hubNow();
+  spec.chart.options.scales.x.min = end - rangeMs[range];
   spec.chart.options.scales.x.max = end;
   spec.chart.update("none");
 }
@@ -524,8 +608,39 @@ function renderCharts(points, disk, network) {
     return;
   }
   const devices = { disk, network };
-  for (const spec of chartSpecs) drawChart(spec, points, devices[spec.id]);
+  const status = byId("history-status");
+  if (range === "1h") {
+    status.hidden = true;
+    for (const spec of chartSpecs) drawChart(spec, points, devices[spec.id]);
+    return;
+  }
+
+  const keys = ["cpu", "mem"];
+  if (disk) keys.push(`disk:${disk}:read`, `disk:${disk}:write`);
+  if (network) keys.push(`net:${network}:down`, `net:${network}:up`);
+  loadHistory(selectedHostname, keys);
+  const current = historyView.host === selectedHostname && historyView.range === range ? historyView.data : null;
+  for (const spec of chartSpecs) drawHistoryChart(spec, current, devices[spec.id]);
+  let message = "";
+  if (historyView.failed) message = current ? `Could not refresh history (${historyView.failed}). Showing the last update.` : historyView.failed;
+  else if (!current) message = "Loading history…";
+  else if (Object.values(current.series).every((rows) => rows.length === 0)) message = "No history is recorded for this range yet. It builds up while the Hub keeps running.";
+  status.textContent = message;
+  status.hidden = !message;
 }
+
+function setRange(next) {
+  if (!Object.hasOwn(rangeMs, next)) return;
+  range = next;
+  setPref("range", next);
+  for (const button of document.querySelectorAll("#range-picker button")) button.setAttribute("aria-pressed", String(button.dataset.range === next));
+  queueRender(true);
+}
+
+for (const button of document.querySelectorAll("#range-picker button")) {
+  button.addEventListener("click", () => setRange(button.dataset.range));
+}
+setRange(range);
 
 function trimHistory() {
   const oldest = hubNow() - historyWindowMs;

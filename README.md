@@ -114,6 +114,7 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 | `GET /api/nodes` | Returns the approved roster (needs a sign-in when viewing is restricted), each node's last Hub receipt time, its online status, and its latest retained sample. |
 | `GET /api/nodes/{hostname}/hourly-peaks` | Returns seven days of completed hourly usage summaries and the current partial hour when available. |
 | `GET /api/nodes/{hostname}/role-history` | Returns the last hour of distinct Hyper-V, SQL, and SMB observations available for the node. |
+| `GET /api/nodes/{hostname}/history` | `range=24h`, `7d` or `30d` and `keys=cpu,mem,disk:C::read,net:<id>:down` (at most 16). Returns `[time, average, peak]` points for each key from the history database, downsampled to about 600 points. `503` when the database is unavailable. |
 | `GET /api/stream` | Streams the initial chart history and active alerts, followed by sample, status, and alert events. |
 | `/api/auth/*`, `/api/admin/*` | Sign-in, first-time setup, accounts and machine approval; see below. |
 | `GET /` | Serves the dashboard with live charts, an Hourly Peaks tab, role charts, alerts, and collector diagnostics. |
@@ -121,6 +122,10 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 ### Sign-in and accounts
 
 The first visit to the dashboard shows **Set up sign-in**. Creating the first administrator needs the one-time setup code the Hub writes to `data\setup-code.txt` (readable only by Administrators of the Hub computer; the Hub wizard can show it), so nobody else on the network can claim the Hub first. Administrators can approve, rename and remove computers, add accounts and choose who can view. Viewing is open to the LAN by default; tick **Require a sign-in to view the dashboard** under Manage to make every visitor sign in. Viewer accounts only see dashboards. Passwords are stored as salted PBKDF2 hashes in `data\users.json`, sign-in is rate-limited (5 failures in 5 minutes lock the address and the account for a while), sessions last 8 hours and every change request needs the `X-ServerPulse-Request` header. Agents keep using the API key. If the administrator password is lost, run `ServerPulse.Hub.exe reset-admin` in an elevated console on the Hub computer, restart the service and use the new setup code.
+
+### Chart history
+
+The Hub writes one-minute averages and peaks (7 days) and ten-minute averages and peaks (30 days) to `data\serverpulse.db`, next to the other files in `Hub:DataPath`. The range picker on a computer's detail view (1 h, 24 h, 7 d, 30 d) uses it; 1 h is live. The database is created on first start, rolls itself up and prunes itself, and stays small: roughly 20 MB per computer for a month with a few drives and adapters. Change the retention with `Hub:History:MinuteDays` (default 7) and `Hub:History:TenMinuteDays` (default 30), or turn it off with `Hub:History:Enabled=false`. History starts when you update to 2.3, so the long ranges are short at first. Back up or delete the file freely; deleting it only loses history.
 
 By default the Hub marks a node offline once its last accepted push is older than 15 seconds. For alerts, nodes awaiting a first sample get a 60-second startup grace. High CPU alerts require 60 seconds above 85% and clear after 30 seconds at or below 80%. High memory alerts require 60 seconds above 90% and clear after 30 seconds at or below 85%. Drive alerts open above 85% and clear at or below 80%. Service alerts open after two consecutive stopped readings and clear when the service reports running. Drive and service alerts also clear when a later sample no longer lists that drive or service. The Hub writes alert and recovery transitions to its Windows Application log.
 

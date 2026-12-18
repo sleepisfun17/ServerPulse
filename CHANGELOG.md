@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0]
+
+- Chart history. The Hub keeps one-minute averages and peaks for 7 days and ten-minute averages and peaks for 30 days in data\serverpulse.db (SQLite), so it survives restarts. A range picker (1 h, 24 h, 7 d, 30 d) on the computer's detail view redraws the CPU, memory, disk and network charts from it, with the peak of each period as a dashed line. The one-hour view stays live. New GET /api/nodes/{hostname}/history?range=24h|7d|30d&keys=... and settings Hub:History:MinuteDays, TenMinuteDays and Enabled. If the database cannot be opened the Hub keeps running and shows 'History is not available'.
+- The dashboard remembers your choices in the browser after a refresh: the selected computer, time range, drive, network adapter and VM pickers, the open tab and the Hourly Peaks sort.
+- Manage shows the size of the history database.
+- New Hub dependency: Microsoft.Data.Sqlite.
+
 ## [2.2.0]
 
 - Dashboard sign-in. The first visit creates the administrator with a one-time setup code (data\setup-code.txt); administrators can add read-only viewer accounts and choose whether viewing needs a sign-in (open to the LAN by default). Passwords are salted PBKDF2 hashes, sign-in is rate-limited, and a removed account stops working at once. ServerPulse.Hub.exe reset-admin recovers a lost administrator password.

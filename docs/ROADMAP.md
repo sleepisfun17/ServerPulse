@@ -23,13 +23,13 @@ Decided 2026-12-18: Windows only (use Beszel for any Linux box), LAN only (no in
 
 History comes first because every new chart is only worth an hour without it, and it brings the database the later releases build on.
 
-#### 2.3 History (about 30 days)
+#### 2.3 History (about 30 days): built, waiting for a browser check
 
 - One SQLite database, `data/serverpulse.db` (Microsoft.Data.Sqlite; commit the lock files). WAL mode, writes batched every few seconds off the ingest path.
-- Storage tiers per machine: every sample for 24 hours, 1-minute average and peak for 7 days, 10-minute average and peak for 30 days. Retention days are a setting. Rollup and pruning run in the background.
+- Storage tiers per machine: 1-minute average and peak for 7 days (this serves the 24 h range), 10-minute average and peak for 30 days (7 d and 30 d ranges). Per-second samples are not stored: the live one-hour ring in memory still gives full detail for the last hour. Retention days are a setting (`Hub:History`). Rollup and pruning run in the background.
 - Chart ranges 1 h / 24 h / 7 d / 30 d on every chart; peaks shown as a faint band so a short spike is not averaged away. History survives Hub restarts.
 - The live stream sends only the last hour; longer ranges load on demand from a new `GET /api/nodes/{hostname}/history?range=` endpoint. This also fixes the large SSE snapshot (see Open work).
-- One-time import of `data/machines.json` and `data/hourly-peaks.json` into the database; the files are kept as a backup. Hourly Peaks becomes a view over the database. `users.json` stays a separate, ACL-restricted file.
+- Not done: importing `data/machines.json` and `data/hourly-peaks.json` into the database. Both keep working as they are (Hourly Peaks still covers 7 days from its JSON file), so the move was left for when something needs it, for example per-machine layouts in 2.5. `users.json` stays a separate, ACL-restricted file.
 - Database size estimate and a "storage used" line in Manage.
 - **Remember view choices.** The disk, network and VM dropdowns, the selected machine, the open tab, the Hourly Peaks sort and the chart range are saved in the browser (localStorage, per machine) and restored after a refresh. Today they reset on every reload. A choice that no longer exists (a removed drive) falls back to the first item.
 
@@ -93,4 +93,4 @@ Settled 2026-12-18: the repository goes public before 2.7; CPU temperature comes
 ## Known limits
 
 - Windows-only; Agents and the Hub are unsigned self-contained win-x64 executables.
-- Detailed samples are kept in memory for one hour and are lost on Hub restart; only hourly summaries persist (seven days). Fixed by 2.3.
+- The one-hour live detail is kept in memory and is lost on Hub restart; the 24 h, 7 d and 30 d ranges come from the database and survive it, but only for metrics recorded since 2.3 (CPU, memory, per-drive I/O, per-adapter network). Hourly summaries (seven days) still come from `hourly-peaks.json`.
