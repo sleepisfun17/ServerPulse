@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- New `Get-ServerPulse.ps1` release asset: one-command install, update check and manual update from GitHub releases, with SHA-256 verification.
+
 ## [2.0.1]
 
 - Dashboard highlights and the Hourly Peaks "Above CPU threshold" column follow `Hub:Alerts`. The hourly API fields are now `cpuThresholdPercent` and `cpuAboveThresholdSeconds` (were `cpuAbove85Seconds`); saved history from earlier builds still loads.

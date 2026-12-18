@@ -82,4 +82,4 @@ jobs:
           $version = '${{ steps.version.outputs.version }}'
           $zips = (Get-ChildItem dist -Filter *.zip).FullName
           ./scripts/release-notes.ps1 -Version $version -Files $zips | Set-Content -Encoding utf8 release-notes.md
-          gh release create '${{ github.ref_name }}' @zips --draft --verify-tag --title "ServerPulse $version" --notes-file release-notes.md
+          gh release create '${{ github.ref_name }}' @zips scripts/Get-ServerPulse.ps1 --draft --verify-tag --title "ServerPulse $version" --notes-file release-notes.md

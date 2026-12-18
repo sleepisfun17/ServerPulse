@@ -8,6 +8,22 @@ Download `ServerPulse-Hub-<version>-win-x64.zip` and `ServerPulse-Agent-<version
 
 Choose one Windows machine for the Hub and run an Agent on each machine you want to monitor. If a monitored machine also hosts the Hub, run both components there.
 
+### One-command install and update
+
+Each release also carries `Get-ServerPulse.ps1`, which downloads the release zip, checks its SHA-256 against the release notes and runs `Install-ServerPulse.ps1` for you. From an elevated Windows PowerShell prompt:
+
+```powershell
+# Hub (generates Hub:ApiKey if you omit -ApiKey and prints it once)
+.\Get-ServerPulse.ps1 -Component Hub -HubUrl 'http://127.0.0.1:5080'
+# Agent (use the Hub's key)
+.\Get-ServerPulse.ps1 -Component Agent -HubUrl 'https://hub.example.lan:7043' -ApiKey '<key>'
+# Later: see whether a newer release exists, then apply it
+.\Get-ServerPulse.ps1 -Component Agent -Action Check
+.\Get-ServerPulse.ps1 -Component Agent -Action Update
+```
+
+Updates keep the installed `appsettings.json`, and the installer rolls back if the new version does not start. Updating is always manual. The hash comes from the same GitHub release, so it detects a bad download, not a compromised repository, and the executables are unsigned. Set `Hub:Nodes` to your real machine names after the first Hub install.
+
 ## Build from source
 
 Use the .NET 10 SDK on the build machine. From the solution directory, run:
