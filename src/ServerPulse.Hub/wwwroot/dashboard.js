@@ -133,7 +133,8 @@ function renderCard(node) {
   card.querySelector(".hostname").textContent = labelOf(node);
   card.querySelector(".role").textContent = roleNames.get(node.nodeRole.toLowerCase()) ?? node.nodeRole;
   setBadge(card.querySelector(".badge"), node.status);
-  card.querySelector(".card-footer").textContent = lastSeen(node);
+  const hottest = hottestTemperature(node.latest);
+  card.querySelector(".card-footer").textContent = hottest ? `${lastSeen(node)} · Hottest ${decimal.format(hottest.celsius)} °C` : lastSeen(node);
 
   const diskValues = (node.latest?.disks ?? []).map((disk) => disk.usedPercent).filter(Number.isFinite);
   const readings = {
@@ -284,7 +285,9 @@ const diagnosticReasons = {
 
 function diagnosticsPanel(diagnostics) {
   const panel = element("section", "panel side-panel");
-  panel.append(element("h3", null, "Collector diagnostics"));
+  // Readings that could not be taken; folded away because they explain gaps rather than show data.
+  const details = element("details", "diagnostics-details");
+  details.append(element("summary", null, `Collector diagnostics · ${count(diagnostics.length)} ${diagnostics.length === 1 ? "reading" : "readings"} unavailable`));
   const list = element("ul", "diagnostics-list");
   for (const diagnostic of diagnostics) {
     const row = element("li");
@@ -295,7 +298,8 @@ function diagnosticsPanel(diagnostics) {
     row.append(element("strong", null, name), element("span", "muted quiet-detail", [reason, time].filter(Boolean).join(" · ")));
     list.append(row);
   }
-  panel.append(list);
+  details.append(list);
+  panel.append(details);
   return panel;
 }
 
@@ -312,9 +316,11 @@ function renderRoles(node, roles) {
 
   const services = byId("services");
   if (!node.latest?.services.length) {
-    services.replaceChildren(element("p", "empty-message", node.latest ? "No services configured." : "Awaiting a report."));
+    services.replaceChildren(element("p", "empty-message", "Awaiting a report."));
+    byId("services-panel").hidden = Boolean(node.latest);
     return;
   }
+  byId("services-panel").hidden = false;
   const list = element("ul", "service-list");
   for (const service of node.latest.services) {
     const row = element("li", "service-row");
@@ -357,24 +363,37 @@ function healthBadge(health) {
 function drivesPanel(latest) {
   const panel = element("section", "panel side-panel");
   panel.append(element("h3", null, "Drives"));
+  const list = element("ul", "drive-list");
   for (const disk of latest.disks) {
-    panel.append(hardwareRow(disk.drive, percent(disk.usedPercent), usageBar(disk.usedPercent, thresholds.drivePercent), [
-      `${gigabytes(disk.freeGb)} free of ${gigabytes(disk.totalGb)}`,
-      `Read ${throughput(disk.readMbPerSecond)} · Write ${throughput(disk.writeMbPerSecond)}`
-    ]));
+    const row = element("li", "drive-row");
+    const head = element("div", "hardware-head");
+    const value = element("span", "drive-percent", percent(disk.usedPercent));
+    value.dataset.warning = String(disk.usedPercent > thresholds.drivePercent);
+    head.append(element("strong", null, disk.drive), element("span", "hardware-sub", `${gigabytes(disk.freeGb)} free of ${gigabytes(disk.totalGb)}`), value);
+    row.append(head, usageBar(disk.usedPercent, thresholds.drivePercent));
+    list.append(row);
   }
-  if (latest.physicalDisks?.length) {
-    panel.append(element("h4", "disk-title", "Physical drives"));
-    for (const disk of latest.physicalDisks) {
+  panel.append(list);
+  const physical = latest.physicalDisks ?? [];
+  if (physical.length) {
+    const unhealthy = physical.filter((disk) => disk.health && disk.health !== "Healthy");
+    const details = element("details", "physical-drives");
+    details.open = unhealthy.length > 0;
+    const summary = element("summary", null, unhealthy.length
+      ? `${count(physical.length)} physical drives · ${count(unhealthy.length)} need attention`
+      : `${count(physical.length)} physical drives${physical.every((disk) => disk.health === "Healthy") ? " · all healthy" : ""}`);
+    details.append(summary);
+    for (const disk of physical) {
       const row = hardwareRow(disk.name, "", null, [
-        [disk.mediaType, Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : null].filter(Boolean).join(" · "),
+        [disk.mediaType, Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : null, Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : null].filter(Boolean).join(" · "),
         [Number.isFinite(disk.wearPercent) ? `Wear ${percent(disk.wearPercent)}` : null,
           Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h powered on` : null,
           disk.readErrors || disk.writeErrors ? `Errors ${count(disk.readErrors ?? 0)} read / ${count(disk.writeErrors ?? 0)} write` : null].filter(Boolean).join(" · ")
       ]);
       row.querySelector(".hardware-head").append(healthBadge(disk.health));
-      panel.append(row);
+      details.append(row);
     }
+    panel.append(details);
   }
   return panel;
 }
@@ -393,25 +412,36 @@ function gpuPanel(gpus) {
   return panel;
 }
 
-function temperatureRows(latest) {
-  const rows = [];
-  for (const zone of latest?.thermal?.zones ?? []) if (Number.isFinite(zone.temperatureCelsius)) rows.push(["Zone", zone.name, zone.temperatureCelsius, 85]);
-  for (const gpu of latest?.gpus ?? []) if (Number.isFinite(gpu.temperatureCelsius)) rows.push(["GPU", gpu.name, gpu.temperatureCelsius, 85]);
-  for (const disk of latest?.physicalDisks ?? []) if (Number.isFinite(disk.temperatureCelsius)) rows.push([disk.mediaType ?? "Drive", disk.name, disk.temperatureCelsius, 60]);
-  return rows;
+// The same list the Hub builds for its charts and history: thermal zones, GPUs and drives that report a temperature.
+function temperaturesOf(latest) {
+  const result = [];
+  for (const zone of latest?.thermal?.zones ?? []) if (Number.isFinite(zone.temperatureCelsius)) result.push({ id: `zone:${zone.name}`, name: zone.name, kind: "Thermal zone", celsius: zone.temperatureCelsius, hot: 85 });
+  for (const gpu of latest?.gpus ?? []) if (Number.isFinite(gpu.temperatureCelsius)) result.push({ id: `gpu:${gpu.id}`, name: gpu.name, kind: "GPU", celsius: gpu.temperatureCelsius, hot: 85 });
+  for (const disk of latest?.physicalDisks ?? []) if (Number.isFinite(disk.temperatureCelsius)) result.push({ id: `disk:${disk.id}`, name: disk.name, kind: disk.mediaType ?? "Drive", celsius: disk.temperatureCelsius, hot: 60 });
+  return result;
 }
 
-function temperaturesPanel(rows) {
+function hottestTemperature(latest) {
+  return temperaturesOf(latest).reduce((best, entry) => (!best || entry.celsius > best.celsius ? entry : best), null);
+}
+
+function temperaturesPanel(latest) {
+  const rows = temperaturesOf(latest);
   const panel = element("section", "panel side-panel");
   panel.append(element("h3", null, "Temperatures"));
-  for (const [source, name, value, hot] of rows) {
+  for (const entry of rows) {
     const row = element("div", "hardware-row");
     const head = element("div", "hardware-head");
-    const reading = element("span", "temp-value", `${decimal.format(value)} °C`);
-    reading.dataset.hot = String(value >= hot);
-    head.append(element("strong", null, name), reading);
-    row.append(head, element("span", "hardware-sub", source));
+    const reading = element("span", "temp-value", `${decimal.format(entry.celsius)} °C`);
+    reading.dataset.hot = String(entry.celsius >= entry.hot);
+    head.append(element("strong", null, entry.name), reading);
+    row.append(head, element("span", "hardware-sub", entry.kind));
     panel.append(row);
+  }
+  if (!rows.length) {
+    panel.append(element("p", "empty-message", latest?.physicalDisks?.length
+      ? "No sensor reports a temperature. Drive temperatures need the Agent service to run as LocalSystem; CPU and most GPU temperatures need a hardware sensor source that is not installed yet."
+      : "No sensor reports a temperature on this computer."));
   }
   return panel;
 }
@@ -424,8 +454,7 @@ function renderHardware(node) {
   const panels = [];
   if (latest?.disks?.length) panels.push(drivesPanel(latest));
   if (latest?.gpus?.length) panels.push(gpuPanel(latest.gpus));
-  const temperatures = temperatureRows(latest);
-  if (temperatures.length) panels.push(temperaturesPanel(temperatures));
+  if (latest) panels.push(temperaturesPanel(latest));
   if (latest?.extras) {
     const panel = element("section", "panel side-panel");
     panel.append(element("h3", null, "System"));
@@ -469,14 +498,46 @@ function setDeviceOptions(select, devices, saved, emptyLabel) {
 const diskSelect = byId("disk-select");
 const networkSelect = byId("network-select");
 const gpuSelect = byId("gpu-select");
+const tempSelect = byId("temp-select");
 function saveDeviceSelection() {
-  deviceChoices.set(selectedHostname, { disk: diskSelect.value, network: networkSelect.value, gpu: gpuSelect.value });
+  deviceChoices.set(selectedHostname, { disk: diskSelect.value, network: networkSelect.value, gpu: gpuSelect.value, temp: tempSelect.value });
   setPref("devices", Object.fromEntries(deviceChoices));
   queueRender(true);
 }
 diskSelect.addEventListener("change", saveDeviceSelection);
 networkSelect.addEventListener("change", saveDeviceSelection);
 gpuSelect.addEventListener("change", saveDeviceSelection);
+tempSelect.addEventListener("change", saveDeviceSelection);
+
+// One line of the numbers that matter most, so they are visible without scrolling to each chart.
+function renderSummary(latest) {
+  const strip = byId("detail-summary");
+  if (!latest) {
+    strip.replaceChildren();
+    return;
+  }
+  const items = [
+    ["CPU", percent(latest.cpu.usagePercent), latest.cpu.usagePercent > thresholds.cpuPercent],
+    ["Memory", percent(latest.memory.usedPercent), latest.memory.usedPercent > thresholds.memoryPercent]
+  ];
+  const gpu = (latest.gpus ?? []).reduce((best, entry) => (!best || (entry.usagePercent ?? 0) > (best.usagePercent ?? 0) ? entry : best), null);
+  if (gpu) items.push(["GPU", percent(gpu.usagePercent), false]);
+  const hottest = hottestTemperature(latest);
+  if (hottest) items.push([`Hottest · ${hottest.kind}`, `${decimal.format(hottest.celsius)} °C`, hottest.celsius >= hottest.hot]);
+  const fullest = (latest.disks ?? []).reduce((best, entry) => (!best || entry.usedPercent > best.usedPercent ? entry : best), null);
+  if (fullest) items.push([`Fullest drive · ${fullest.drive}`, percent(fullest.usedPercent), fullest.usedPercent > thresholds.drivePercent]);
+  const busiest = (latest.disks ?? []).reduce((best, entry) => {
+    const total = (entry.readMbPerSecond ?? 0) + (entry.writeMbPerSecond ?? 0);
+    return !best || total > best.total ? { drive: entry.drive, total } : best;
+  }, null);
+  if (busiest) items.push([`Busiest drive · ${busiest.drive}`, throughput(busiest.total), false]);
+  strip.replaceChildren(...items.map(([label, value, warning]) => {
+    const item = element("div", "summary-item");
+    item.dataset.warning = String(Boolean(warning));
+    item.append(element("span", "metric-label", label), element("strong", null, value));
+    return item;
+  }));
+}
 
 function renderDetail(node) {
   const latest = node.latest;
@@ -497,6 +558,15 @@ function renderDetail(node) {
   const hasGpu = Boolean(latest?.gpus?.length) || points.some((point) => point.gpus?.length);
   byId("gpu-panel").hidden = !hasGpu;
   const gpu = hasGpu ? setDeviceOptions(gpuSelect, availableDevices(latest?.gpus, points, "gpus", "id", "name"), saved?.gpu, "No GPU") : "";
+  const sensors = new Map(temperaturesOf(latest).map((entry) => [entry.id, `${entry.name} (${entry.kind})`]));
+  for (let index = points.length - 1; index >= 0; index--) {
+    for (const entry of points[index].temperatures ?? []) if (!sensors.has(entry.id)) sensors.set(entry.id, `${entry.name} (${entry.kind})`);
+  }
+  byId("temp-panel").hidden = sensors.size === 0;
+  const temp = sensors.size ? setDeviceOptions(tempSelect, sensors, saved?.temp, "No sensors") : "";
+  const currentTemp = temperaturesOf(latest).find((entry) => entry.id === temp);
+  byId("temp-now").textContent = currentTemp ? `${decimal.format(currentTemp.celsius)} °C` : "—";
+  renderSummary(latest);
   const currentGpu = latest?.gpus?.find((entry) => entry.id === gpu);
   byId("gpu-use").textContent = percent(currentGpu?.usagePercent);
   byId("gpu-memory").textContent = Number.isFinite(currentGpu?.memoryUsedGb)
@@ -510,7 +580,7 @@ function renderDetail(node) {
   byId("disk-write").textContent = throughput(currentDisk?.writeMbPerSecond);
   byId("network-download").textContent = throughput(currentNetwork?.downloadMbPerSecond);
   byId("network-upload").textContent = throughput(currentNetwork?.uploadMbPerSecond);
-  if (chartsNeedRender) renderCharts(points, disk, network, gpu);
+  if (chartsNeedRender) renderCharts(points, disk, network, gpu, temp);
 }
 
 function queueRender(renderChartsToo) {
@@ -539,6 +609,9 @@ const chartSpecs = [
   { id: "gpu", percent: true, series: [
     { label: "Usage", color: "--gpu", key: (gpu) => `gpu:${gpu}:use`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.usagePercent },
     { label: "Memory", color: "--gpu-memory", key: (gpu) => `gpu:${gpu}:mem`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.memoryUsedPercent }
+  ] },
+  { id: "temp", suggestedMax: 60, formatValue: (value) => numberWith(value, " °C"), series: [
+    { label: "Temperature", color: "--temp", key: (sensor) => `temp:${sensor}`, read: (point, sensor) => point.temperatures?.find((entry) => entry.id === sensor)?.celsius }
   ] },
   { id: "network", series: [
     { label: "Download", color: "--network-download", key: (nic) => `net:${nic}:down`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
@@ -634,7 +707,7 @@ function newChart(spec) {
         y: {
           min: 0,
           max: spec.percent ? 100 : undefined,
-          suggestedMax: spec.percent ? undefined : 1,
+          suggestedMax: spec.percent ? undefined : spec.suggestedMax ?? 1,
           grid: { color: grid },
           ticks: { color: text, maxTicksLimit: 5, callback: spec.percent ? (value) => `${value}%` : (value) => precise.format(value), font: { size: 11 } }
         }
@@ -732,14 +805,14 @@ function drawHistoryChart(spec, data, device) {
   spec.chart.update("none");
 }
 
-function renderCharts(points, disk, network, gpu) {
+function renderCharts(points, disk, network, gpu, temp) {
   if (typeof Chart === "undefined") {
     byId("chart-error").hidden = false;
     return;
   }
-  const devices = { disk, network, gpu };
+  const devices = { disk, network, gpu, temp };
   const status = byId("history-status");
-  const specs = chartSpecs.filter((spec) => spec.id !== "gpu" || gpu);
+  const specs = chartSpecs.filter((spec) => (spec.id !== "gpu" || gpu) && (spec.id !== "temp" || temp));
   if (range === "1h") {
     status.hidden = true;
     for (const spec of specs) drawChart(spec, points, devices[spec.id]);
@@ -750,6 +823,7 @@ function renderCharts(points, disk, network, gpu) {
   if (disk) keys.push(`disk:${disk}:read`, `disk:${disk}:write`);
   if (network) keys.push(`net:${network}:down`, `net:${network}:up`);
   if (gpu) keys.push(`gpu:${gpu}:use`, `gpu:${gpu}:mem`);
+  if (temp) keys.push(`temp:${temp}`);
   loadHistory(selectedHostname, keys);
   const current = historyView.host === selectedHostname && historyView.range === range ? historyView.data : null;
   for (const spec of specs) drawHistoryChart(spec, current, devices[spec.id]);

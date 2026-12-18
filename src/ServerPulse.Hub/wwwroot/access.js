@@ -154,76 +154,75 @@ function section(title) {
   return { heading, list };
 }
 
-function machineRow(machine) {
-  const row = element("li", "manage-row");
+const manageTabs = [["computers", "Computers"], ["accounts", "Accounts"], ["updates", "Updates"], ["settings", "Settings"]];
+let manageTab = "computers";
+const openAlertEditors = new Set();
+
+function rowHead(title, detail) {
   const label = element("span", "grow");
-  label.append(element("strong", null, machine.name), element("span", "muted quiet-detail", ` · ${machine.role}`));
-  const input = element("input");
-  input.type = "text";
-  input.value = machine.displayName ?? "";
-  input.placeholder = "Display name";
-  input.maxLength = 64;
-  input.setAttribute("aria-label", `Display name for ${machine.name}`);
-  row.append(label, input,
-    button("Save name", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value })),
-    button("Remove", "danger", async () => {
-      if (await askConfirm(`Remove ${machine.name}? Its charts disappear until it is approved again.`, "Remove")) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
-    }));
-  const levels = element("span", "alert-levels");
-  const fields = [["cpuRaisePercent", "CPU %"], ["memoryRaisePercent", "Memory %"], ["driveRaisePercent", "Drive %"]].map(([key, label]) => {
-    const field = element("input");
-    field.type = "number";
-    field.min = "10";
-    field.max = "99";
-    field.placeholder = label;
-    field.value = machine.alerts?.[key] ?? "";
-    field.setAttribute("aria-label", `${label} alert level for ${machine.name} (empty uses the Hub default)`);
-    return [key, field];
-  });
-  if (manage.update?.available) {
-    const queued = manage.update.queued?.some((name) => name.toLowerCase() === machine.name.toLowerCase());
-    row.append(queued ? element("span", "muted quiet-detail", "Update queued") : button("Update", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`)));
-  }
-  levels.append(element("span", "muted quiet-detail", "Alert at "), ...fields.map(([, field]) => field),
-    button("Save alert levels", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
-      Object.fromEntries(fields.map(([key, field]) => [key, field.value === "" ? null : Number(field.value)])))));
-  row.append(levels);
-  return row;
+  label.append(element("strong", null, title));
+  if (detail) label.append(element("span", "muted quiet-detail", ` · ${detail}`));
+  return label;
 }
 
-function updateBanner() {
-  const update = manage.update;
-  const box = element("div", "update-banner");
-  if (!update?.enabled) {
-    box.append(element("span", "muted quiet-detail", "Update checks are turned off (Hub:Updates:Enabled)."));
-    return box;
-  }
-  const status = update.available
-    ? `Version ${update.latestVersion} is available (this Hub runs ${update.currentVersion}). Update the Hub first with its setup wizard, then update the computers here.`
-    : update.latestVersion ? `Up to date (${update.currentVersion}).` : "No published release has been found yet.";
-  box.append(element("span", update.available ? "" : "muted quiet-detail", status));
-  if (update.error) box.append(element("span", "muted quiet-detail", ` ${update.error}`));
-  box.append(button("Check now", "", () => act("POST", "/api/admin/updates/check")));
-  if (update.available && manage.machines.length) {
-    box.append(button("Update all computers", "primary", async () => {
-      if (await askConfirm("Restart every Agent service to install the new version?", "Update all")) act("POST", "/api/admin/machines/all/update");
-    }));
-  }
-  return box;
+function textField(type, value, placeholder, ariaLabel, maxLength) {
+  const input = element("input");
+  input.type = type;
+  input.value = value ?? "";
+  input.placeholder = placeholder;
+  input.maxLength = maxLength;
+  input.setAttribute("aria-label", ariaLabel);
+  return input;
+}
+
+function alertEditor(machine) {
+  const defaults = manage.alertDefaults ?? {};
+  const custom = Object.values(machine.alerts ?? {}).some((value) => value !== null && value !== undefined);
+  const details = element("details", "alert-editor");
+  details.open = openAlertEditors.has(machine.name);
+  details.addEventListener("toggle", () => (details.open ? openAlertEditors.add(machine.name) : openAlertEditors.delete(machine.name)));
+  details.append(element("summary", null, custom ? "Alert levels: custom" : "Alert levels: Hub defaults"));
+  const grid = element("div", "alert-fields");
+  const fields = [["cpuRaisePercent", "CPU", defaults.cpuPercent], ["memoryRaisePercent", "Memory", defaults.memoryPercent], ["driveRaisePercent", "Drive", defaults.drivePercent]]
+    .map(([key, name, fallback]) => {
+      const label = element("label", null, `${name} alert at (%)`);
+      const input = textField("number", machine.alerts?.[key], fallback ? `${fallback} (default)` : "Default", `${name} alert level for ${machine.name}`, 2);
+      input.min = "10";
+      input.max = "99";
+      label.append(input);
+      grid.append(label);
+      return [key, input];
+    });
+  grid.append(button("Save alert levels", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
+    Object.fromEntries(fields.map(([key, input]) => [key, input.value === "" ? null : Number(input.value)])))));
+  details.append(grid, element("p", "muted quiet-detail", "Leave a box empty to use the Hub default. An alert clears 5 points below its level."));
+  return details;
+}
+
+function updateControl(machine) {
+  if (!manage.update?.available) return null;
+  const queued = manage.update.queued?.some((name) => name.toLowerCase() === machine.name.toLowerCase());
+  return queued ? element("span", "muted quiet-detail", "Update queued")
+    : button("Update", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`));
+}
+
+function machineRow(machine) {
+  const row = element("li", "manage-row");
+  const input = textField("text", machine.displayName, "Display name", `Display name for ${machine.name}`, 64);
+  row.append(rowHead(machine.name, machine.role), input,
+    button("Save name", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value })));
+  const update = updateControl(machine);
+  if (update) row.append(update);
+  row.append(button("Remove", "danger", async () => {
+    if (await askConfirm(`Remove ${machine.name}? Its charts disappear until it is approved again.`, "Remove")) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
+  }), alertEditor(machine));
+  return row;
 }
 
 function pendingRow(pending) {
   const row = element("li", "manage-row");
-  const label = element("span", "grow");
-  label.append(element("strong", null, pending.fullName ?? pending.name));
-  if (pending.fullName) label.append(element("span", "muted quiet-detail", ` · reports as ${pending.name}`));
-  const input = element("input");
-  input.type = "text";
-  input.value = pending.fullName ?? "";
-  input.placeholder = "Display name (optional)";
-  input.maxLength = 64;
-  input.setAttribute("aria-label", `Display name for ${pending.name}`);
-  row.append(label, input,
+  const input = textField("text", pending.fullName, "Display name (optional)", `Display name for ${pending.name}`, 64);
+  row.append(rowHead(pending.fullName ?? pending.name, pending.fullName ? `reports as ${pending.name}` : null), input,
     button("Approve", "primary", () => act("POST", `/api/admin/machines/${encodeURIComponent(pending.name)}/approve`, { displayName: input.value })),
     button("Reject", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(pending.name)}/reject`)));
   return row;
@@ -231,15 +230,9 @@ function pendingRow(pending) {
 
 function userRow(user) {
   const row = element("li", "manage-row");
-  const label = element("span", "grow");
-  label.append(element("strong", null, user.name), element("span", "muted quiet-detail", ` · ${user.role === "admin" ? "administrator" : "read-only viewer"}`));
-  const password = element("input");
-  password.type = "password";
-  password.placeholder = "New password";
+  const password = textField("password", "", "New password", `New password for ${user.name}`, 128);
   password.autocomplete = "new-password";
-  password.maxLength = 128;
-  password.setAttribute("aria-label", `New password for ${user.name}`);
-  row.append(label, password,
+  row.append(rowHead(user.name, user.role === "admin" ? "administrator" : "read-only viewer"), password,
     button("Set password", "", () => {
       if (password.value) act("PUT", `/api/admin/users/${encodeURIComponent(user.name)}/password`, { newPassword: password.value });
     }),
@@ -276,39 +269,94 @@ function addUserForm() {
   return form;
 }
 
-function renderManage() {
-  if (!manage) return;
-  const body = byId("manage-body");
+function updateStatus(update) {
+  if (!update?.enabled) return "Update checks are turned off (Hub:Updates:Enabled in the Hub settings).";
+  if (update.error) return update.error;
+  if (update.available) return `Version ${update.latestVersion} is available. This Hub runs ${update.currentVersion}. Update the Hub first with its setup wizard, then the computers here.`;
+  if (update.latestVersion) return `Up to date: this Hub runs ${update.currentVersion}, the latest release.`;
+  return "Not checked yet. The Hub checks GitHub once a day.";
+}
+
+function computersTab() {
   const parts = [];
-
-  const waiting = section("Waiting for approval");
-  if (manage.pending.length) waiting.list.append(...manage.pending.map(pendingRow));
-  else waiting.list.append(element("li", "muted", "No computers are waiting. Install the Agent on a computer with the install code and it shows up here."));
-  parts.push(waiting.heading, waiting.list);
-
-  parts.push(updateBanner());
+  if (manage.pending.length) {
+    const waiting = section("Waiting for approval");
+    waiting.list.append(...manage.pending.map(pendingRow));
+    parts.push(waiting.heading, waiting.list);
+  }
   const machines = section("Computers");
   if (manage.machines.length) machines.list.append(...manage.machines.map(machineRow));
-  else machines.list.append(element("li", "muted", "No computers are approved yet."));
+  else machines.list.append(element("li", "muted", "No computers yet. Install the Agent on a computer with the install code, then approve it here."));
   parts.push(machines.heading, machines.list);
+  if (!manage.pending.length) parts.push(element("p", "muted quiet-detail", "New computers appear here for approval after their Agent is installed with the install code."));
+  return parts;
+}
 
+function accountsTab() {
   const accounts = section("Accounts");
   accounts.list.append(...manage.users.map(userRow));
-  parts.push(accounts.heading, accounts.list, addUserForm());
+  return [accounts.heading, accounts.list, element("h3", null, "Add an account"), addUserForm()];
+}
 
-  const settings = section("Who can view the dashboard");
+function updatesTab() {
+  const update = manage.update;
+  const parts = [element("h3", null, "Version"), element("p", "update-status", updateStatus(update))];
+  if (update?.checkedUtc) parts.push(element("p", "muted quiet-detail", `Last checked ${new Date(update.checkedUtc).toLocaleString()}.`));
+  const actions = element("div", "inline-form");
+  if (update?.enabled) actions.append(button("Check now", "", () => act("POST", "/api/admin/updates/check")));
+  if (update?.available && manage.machines.length) {
+    actions.append(button("Update all computers", "primary", async () => {
+      if (await askConfirm("Restart every Agent service to install the new version?", "Update all")) act("POST", "/api/admin/machines/all/update");
+    }));
+  }
+  if (actions.childElementCount) parts.push(actions);
+  if (update?.available) {
+    const list = section("Computers");
+    for (const machine of manage.machines) {
+      const row = element("li", "manage-row");
+      row.append(rowHead(machine.displayName ?? machine.name, machine.displayName ? machine.name : null), updateControl(machine));
+      list.list.append(row);
+    }
+    parts.push(list.heading, list.list);
+  }
+  parts.push(element("p", "muted quiet-detail", "An Agent downloads the package from this Hub, checks its SHA-256 and restarts itself. If the new version does not stay running, it puts the old one back."));
+  return parts;
+}
+
+function settingsTab() {
   const row = element("label", "check-row");
   const box = element("input");
   box.type = "checkbox";
   box.checked = manage.requireViewerLogin;
   box.addEventListener("change", () => act("PUT", "/api/admin/settings/view-mode", { requireViewerLogin: box.checked }));
-  row.append(box, element("span", null, "Require a sign-in to view the dashboard (otherwise anyone on the network can look, only administrators can change things)"));
-  parts.push(settings.heading, row);
-
+  row.append(box, element("span", null, "Require a sign-in to view the dashboard (otherwise anyone on the network can look; only administrators can change things)"));
   const megabytes = (manage.historyBytes ?? 0) / (1024 * 1024);
-  parts.push(element("p", "muted quiet-detail", `Chart history database: ${megabytes.toFixed(1)} MB. One-minute detail is kept 7 days and ten-minute detail 30 days (Hub:History in the Hub settings).`));
+  return [element("h3", null, "Who can view the dashboard"), row, element("h3", null, "Chart history"),
+    element("p", "muted quiet-detail", `Database size ${megabytes.toFixed(1)} MB. One-minute detail is kept 7 days and ten-minute detail 30 days (Hub:History in the Hub settings).`)];
+}
 
-  body.replaceChildren(...parts);
+function renderManage() {
+  if (!manage) return;
+  const tabs = element("div", "manage-tabs");
+  tabs.setAttribute("role", "tablist");
+  tabs.setAttribute("aria-label", "Manage sections");
+  for (const [id, label] of manageTabs) {
+    const text = id === "computers" && manage.pending.length ? `${label} (${manage.pending.length} waiting)` : label;
+    const tab = element("button", null, text);
+    tab.type = "button";
+    tab.setAttribute("role", "tab");
+    tab.setAttribute("aria-selected", String(id === manageTab));
+    tab.addEventListener("click", () => {
+      manageTab = id;
+      renderManage();
+      byId("manage-body").querySelector('[aria-selected="true"]')?.focus();
+    });
+    tabs.append(tab);
+  }
+  const panel = element("div", "manage-panel");
+  panel.setAttribute("role", "tabpanel");
+  panel.append(...{ computers: computersTab, accounts: accountsTab, updates: updatesTab, settings: settingsTab }[manageTab]());
+  byId("manage-body").replaceChildren(tabs, panel);
 }
 
 async function openManage() {
@@ -332,7 +380,7 @@ export async function startAccess() {
   renderHeader();
   byId("account-button").addEventListener("click", onAccountClick);
   byId("manage-button").addEventListener("click", openManage);
-  byId("pending-button").addEventListener("click", openManage);
+  byId("pending-button").addEventListener("click", () => { manageTab = "computers"; openManage(); });
   byId("manage-close").addEventListener("click", () => byId("manage-dialog").close());
   byId("auth-form").addEventListener("submit", submitAuth);
   byId("auth-cancel").addEventListener("click", () => byId("auth-dialog").close());

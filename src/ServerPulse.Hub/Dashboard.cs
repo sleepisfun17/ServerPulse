@@ -119,15 +119,34 @@ internal sealed record DashboardEvent(string Name, NodeStatus? Node = null, Char
 }
 
 internal sealed record ChartPoint(DateTimeOffset ReceivedAtUtc, double? CpuUsagePercent, double? MemoryUsedPercent,
-    ChartDisk[]? Disks, NetworkMetrics[]? Network, ChartGpu[]? Gpus = null)
+    ChartDisk[]? Disks, NetworkMetrics[]? Network, ChartGpu[]? Gpus = null, ChartTemperature[]? Temperatures = null)
 {
     public static ChartPoint From(MetricSample sample, DateTimeOffset receivedAt) => new(receivedAt,
         sample.Cpu.UsagePercent, sample.Memory.UsedPercent,
         sample.Disks?.Select(disk => new ChartDisk(disk.Drive, disk.ReadMbPerSecond, disk.WriteMbPerSecond)).ToArray(),
         sample.Network,
         sample.Gpus?.Select(gpu => new ChartGpu(gpu.Id, gpu.Name, gpu.UsagePercent,
-            gpu.MemoryUsedGb is { } used && gpu.MemoryTotalGb is > 0 and var total ? Math.Min(100, used / total * 100) : null)).ToArray());
+            gpu.MemoryUsedGb is { } used && gpu.MemoryTotalGb is > 0 and var total ? Math.Min(100, used / total * 100) : null)).ToArray(),
+        ReadTemperatures(sample) is { Length: > 0 } temperatures ? temperatures : null);
+
+    /// <summary>Every temperature in a sample, keyed the same way as the history database ("temp:" + Id).</summary>
+    public static ChartTemperature[] ReadTemperatures(MetricSample sample)
+    {
+        List<ChartTemperature> result = [];
+        foreach (var zone in sample.Thermal?.Zones ?? [])
+            if (zone.TemperatureCelsius is { } celsius)
+                result.Add(new ChartTemperature($"zone:{zone.Name}", zone.Name, "Thermal zone", celsius));
+        foreach (var gpu in sample.Gpus ?? [])
+            if (gpu.TemperatureCelsius is { } celsius)
+                result.Add(new ChartTemperature($"gpu:{gpu.Id}", gpu.Name, "GPU", celsius));
+        foreach (var disk in sample.PhysicalDisks ?? [])
+            if (disk.TemperatureCelsius is { } celsius)
+                result.Add(new ChartTemperature($"disk:{disk.Id}", disk.Name, disk.MediaType ?? "Drive", celsius));
+        return [.. result];
+    }
 }
+
+internal sealed record ChartTemperature(string Id, string Name, string Kind, double Celsius);
 
 internal sealed record ChartGpu(string Id, string Name, double? UsagePercent, double? MemoryUsedPercent);
 

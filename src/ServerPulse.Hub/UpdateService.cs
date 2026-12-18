@@ -103,7 +103,10 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             lock (_gate)
             {
                 _latest = release;
-                _error = release is null ? "The latest release has no Agent package." : null;
+                var tag = JsonSerializer.Deserialize(body, UpdateJson.Default.GitHubRelease)?.TagName;
+                _error = release is not null ? null
+                    : tag is null ? "No published release was found."
+                    : $"The latest release ({tag}) cannot be installed from the Hub because it has no checksum file. Use its setup wizard.";
                 _checkedUtc = clock.GetUtcNow();
             }
         }

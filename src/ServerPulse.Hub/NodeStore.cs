@@ -22,6 +22,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     private long _historyRevision;
     private bool _storageAvailable = true;
 
+    public DashboardThresholds DefaultThresholds => new(_options.Cpu.RaisePercent, _options.Memory.RaisePercent, _options.Drive.RaisePercent);
+
     public bool IsKnownNode(string hostname)
     {
         lock (_gate)

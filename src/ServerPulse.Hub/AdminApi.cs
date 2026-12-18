@@ -15,7 +15,7 @@ internal sealed record ViewModeRequest(bool RequireViewerLogin);
 internal sealed record ApproveRequest(string? DisplayName);
 internal sealed record RenameRequest(string? DisplayName);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
-    long HistoryBytes = 0, UpdateInfo? Update = null);
+    long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null);
 internal sealed record ErrorMessage(string Error);
 
 /// <summary>Sign-in, account and machine management endpoints. Everything that changes state needs the custom request header.</summary>
@@ -99,11 +99,11 @@ internal static class AdminApi
             return users.ChangePassword(name, request.NewPassword ?? "") is { } problem ? Error(problem) : Results.NoContent();
         });
 
-        admin.MapGet("/manage", (UserStore users, MachineRegistry machines, HttpResponse response, IServiceProvider services) =>
+        admin.MapGet("/manage", (UserStore users, MachineRegistry machines, NodeStore store, HttpResponse response, IServiceProvider services) =>
         {
             response.Headers.CacheControl = "no-store";
             return Results.Json(new ManageState([.. machines.Machines], [.. machines.Pending], [.. users.List()], users.RequireViewerLogin,
-                    services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info),
+                    services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds),
                 HubJson.Context.ManageState);
         });
 

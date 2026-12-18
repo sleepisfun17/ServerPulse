@@ -23,7 +23,9 @@ Decided 2026-12-18: Windows only (use Beszel for any Linux box), LAN only (no in
 
 History comes first because every new chart is only worth an hour without it, and it brings the database the later releases build on.
 
-#### 3.0 layout and design fixes (next, before notification channels)
+#### 3.0 layout and design fixes: built 2026-12-19, waiting for a real-browser check
+
+All five steps below are built. Checked with Edge over its DevTools protocol (true 390 px phone emulation, 1440 px desktop, dark and light, Manage signed in): no sideways overflow, no console errors. The earlier phone overflow and blank wide layout were headless-Edge artifacts (a desktop window cannot be narrower than about 500 px), not page bugs. Temperatures still show only drive readings when the Agent runs as LocalSystem; CPU and GPU temperatures wait for the LibreHardwareMonitor and PawnIO work.
 
 Found on 2026-12-19 from headless Edge screenshots at 390, 800, 1100 and 1440 px of a console Hub fed by a real Agent, plus the user's Manage screenshot. Steps 1 and 2 are bugs and go straight in; steps 3-5 change the look, so 2 rendered previews (dark and light, real data) come first, as the playbook's anti-AI-slop process asks.
 

@@ -70,6 +70,7 @@
           <p id="detail-window" class="window-label" hidden>Last 7 days</p>
         </div>
       </div>
+      <div id="detail-summary" class="summary-strip" aria-label="Current readings"></div>
       <div class="detail-tabs" role="tablist" aria-label="Server metrics views">
         <button id="live-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view">Live metrics</button>
         <button id="hourly-tab" type="button" role="tab" aria-selected="false" aria-controls="hourly-view" tabindex="-1">Hourly Peaks</button>
@@ -136,11 +137,23 @@
               <canvas id="gpu-chart" role="img" aria-label="GPU usage and memory over the selected range"></canvas>
             </div>
           </section>
+          <section id="temp-panel" class="panel chart-panel" aria-labelledby="temp-title" hidden>
+            <div class="panel-heading">
+              <h3 id="temp-title">Temperature</h3>
+              <div class="device-picker"><label for="temp-select" class="visually-hidden">Sensor</label><select id="temp-select" disabled><option value="">No sensors</option></select></div>
+            </div>
+            <ul class="chart-legend" aria-label="Latest temperature reading">
+              <li><span class="swatch temp-line" aria-hidden="true"></span>Now <strong id="temp-now">—</strong></li>
+            </ul>
+            <div class="plot">
+              <canvas id="temp-chart" role="img" aria-label="Temperature of the selected sensor over the selected range"></canvas>
+            </div>
+          </section>
         </div>
         <aside class="detail-sidebar" aria-label="Role metrics and service status">
           <div id="role-panels"></div>
           <div id="hardware-panels"></div>
-          <section class="panel side-panel" aria-labelledby="services-title">
+          <section id="services-panel" class="panel side-panel" aria-labelledby="services-title">
             <h3 id="services-title">Windows services</h3>
             <div id="services"></div>
           </section>
