@@ -10,7 +10,7 @@ Start here when picking up work.
 - (Optional) Send a real alert to a Discord webhook and a recovery message.
 - Run the Agent with each role enabled (Hyper-V, SQL, file server, thermal) on the matching machine.
 - Publish the 2.0.1 draft so the README download link at the GitHub Releases page works.
-- Release a version that includes the wizards (the next tag), then on a test machine run the Hub wizard, copy its install code, run the Agent wizard and confirm the Agent shows Online. Also check the firewall rule, the SmartScreen warning text and uninstall. None of this has been run: the wizards only compiled, and the installer paths for a built-in service account, the Agent fingerprint check and the firewall rule were not exercised.
+- Release 2.1.2 includes the wizards. On a test machine run the Hub wizard, copy its install code, run the Agent wizard and confirm the Agent shows Online. Also check the firewall rule, the SmartScreen warning text and uninstall. None of this has been run: the wizards only compiled, and the installer paths for a built-in service account, the Agent fingerprint check and the firewall rule were not exercised.
 
 ## Plan: a Windows replacement for Beszel
 

@@ -97,6 +97,8 @@ begin
     'You can change this list later in the Hub''s appsettings.json (Hub:Nodes). A secret API key is created for you.');
   InputPage.Add('Computer names (run "hostname" on each machine):', False);
   InputPage.Values[0] := GetComputerNameString;
+  InputPage.Add('Address Agents use to reach this Hub (computer name, or an IP address like 192.168.1.20 if names do not resolve):', False);
+  InputPage.Values[1] := GetComputerNameString;
 #else
   InputPage := CreateInputQueryPage(wpWelcome, 'Connect to the Hub',
     'Paste the install code from your Hub.',
@@ -122,6 +124,11 @@ begin
   begin
     MsgBox('Enter one or more Windows computer names, separated by commas.', mbError, MB_OK);
     Result := False;
+  end
+  else if not SafeToken(Trim(InputPage.Values[1]), 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-.') then
+  begin
+    MsgBox('Enter the Hub computer name or IP address (letters, digits, dots and hyphens only).', mbError, MB_OK);
+    Result := False;
   end;
 #else
   if (Copy(Trim(InputPage.Values[0]), 1, 4) <> 'SP1.') or
@@ -144,7 +151,7 @@ begin
     ' -Component {#Component} -PublishDirectory "' + Stage + '" -ServiceAccount {#ServiceAccount}';
   if not IsUpdate then
 #if Component == "Hub"
-    Arguments := Arguments + ' -Nodes "' + Trim(InputPage.Values[0]) + '"';
+    Arguments := Arguments + ' -Nodes "' + Trim(InputPage.Values[0]) + '" -HubHost ' + Trim(InputPage.Values[1]);
 #else
     Arguments := Arguments + ' -InstallCode ' + Trim(InputPage.Values[0]);
 #endif

@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.1.2]
+
+- The Hub wizard asks for the address Agents use to reach the Hub (`-HubHost` / `Hub:Tls:Host`), so the install code works when the computer name does not resolve on the network (for example a name ending in a hyphen).
+
 ## [2.1.1]
 
 - Fix: the Hub wizard's "Show the Agent install code" option failed with "no permission" because it opened the protected file as a non-elevated user.

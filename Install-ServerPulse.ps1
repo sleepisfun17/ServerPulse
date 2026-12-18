@@ -12,10 +12,14 @@ param(
     [string] $InstallCode,
     # Hub only: write these into the settings before installing. -Nodes are Windows computer names, each given the General role.
     [string] $HubApiKey,
-    [string[]] $Nodes,    # Prompt asks for a Windows account; the others use a built-in account and need no password.
+    [string[]] $Nodes,
+    # Hub only: the name or IP address Agents use to reach this Hub; it goes into the install code (Hub:Tls:Host).
+    [string] $HubHost,
+    # Prompt asks for a Windows account; the others use a built-in account and need no password.
     [ValidateSet('Prompt', 'LocalSystem', 'NetworkService', 'LocalService')]
     [string] $ServiceAccount = 'Prompt',
-    [switch] $CheckOnly)
+    [switch] $CheckOnly
+)
 
 $ErrorActionPreference = 'Stop'
 $serviceName = "ServerPulse.$Component"
@@ -53,7 +57,7 @@ function Set-InstallCode([string] $Code, [string] $Path) {
     $settings | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $Path
 }
 
-function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path) {
+function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path, [string] $Address) {
     $settings = Read-Settings $Path
     if (!$Key -and !$settings.Hub.ApiKey) {
         $bytes = [byte[]]::new(24)
@@ -62,7 +66,11 @@ function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path) {
         $Key = [Convert]::ToBase64String($bytes).Replace('+', 'A').Replace('/', 'B').Replace('=', '')
     }
     if ($Key) { $settings.Hub.ApiKey = $Key }
-    # powershell -File passes "a,b" as one string; accept comma, semicolon or space separated names.
+    if ($Address) {
+        if ($Address -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]{0,251}$') { throw "'$Address' is not a valid Hub name or IP address." }
+        if (!$settings.Hub.Tls) { $settings.Hub | Add-Member -NotePropertyName Tls -NotePropertyValue ([pscustomobject] @{ SelfSigned = $true; Port = 7043 }) }
+        $settings.Hub.Tls | Add-Member -NotePropertyName Host -NotePropertyValue $Address -Force
+    }    # powershell -File passes "a,b" as one string; accept comma, semicolon or space separated names.
     $Computers = @($Computers -split '[,;\s]+' | Where-Object { $_ })
     if ($Computers) {
         $roster = [ordered] @{}
@@ -352,10 +360,10 @@ if ($InstallCode) {
     if ($Component -ne 'Agent') { throw '-InstallCode applies to the Agent only.' }
     if (!$CheckOnly -or $settingsPath -ne $targetSettings) { Set-InstallCode $InstallCode $settingsPath }
 }
-if (($HubApiKey -or $Nodes) -and !$CheckOnly) {
+if (($HubApiKey -or $Nodes -or $HubHost) -and !$CheckOnly) {
     if ($Component -ne 'Hub') { throw '-HubApiKey and -Nodes apply to the Hub only.' }
     if ($settingsPath -eq $targetSettings) { throw 'The Hub is already installed; edit its appsettings.json instead of passing -HubApiKey or -Nodes.' }
-    Set-HubSettings $HubApiKey $Nodes $settingsPath
+    Set-HubSettings $HubApiKey $Nodes $settingsPath $HubHost
 }
 $settings = Read-Settings $settingsPath
 
