@@ -4,34 +4,89 @@ Start here when picking up work.
 
 ## Waiting for a person
 
-- Review the `v2.0.1` draft release (both zips present, notes correct), install the Hub zip on a test machine, then publish it. The `v2.0.0` tag and draft were removed; its changelog section stays as the history of the first 2.x features.
-- Open the dashboard in light and dark at phone and desktop width. Check node card selection, badges, chart colors, the header toggle and the taller selects.
+- Release 2.2.0 (sign-in, approval, wizard pre-checks) was tested with the automated tests and a console Hub plus the real Agent `--check`, but the dashboard sign-in and Manage panels were never opened in a browser, and the new wizard pages (Change page, pre-check, retry on failure) were only compiled. Run both wizards over 2.1.3: create the administrator, approve a computer, add a viewer, switch on "Require a sign-in", sign out and in, enter a wrong install code and fix it on the same page, and check the setup-code and dashboard options on the last Hub page. Also check uninstall and the SmartScreen text.
+- Open the dashboard in light and dark at phone and desktop width. Check node card selection, badges, chart colors, the header buttons and the Manage panel.
 - Give one Agent its own `Hub:NodeKeys` key and confirm it reports while the shared key is rejected for that node.
-- (Optional) Send a real alert to a Discord webhook and a recovery message.
 - Run the Agent with each role enabled (Hyper-V, SQL, file server, thermal) on the matching machine.
-- Publish the 2.0.1 draft so the README download link at the GitHub Releases page works.
-- Release 2.1.2 includes the wizards. On a test machine run the Hub wizard, copy its install code, run the Agent wizard and confirm the Agent shows Online. Also check the firewall rule, the SmartScreen warning text and uninstall. None of this has been run: the wizards only compiled, and the installer paths for a built-in service account, the Agent fingerprint check and the firewall rule were not exercised.
+- (Optional) Send a real alert to a Discord webhook and a recovery message.
 
-- Release 2.2.0 (sign-in, approval, wizard pre-checks) was tested with the automated tests and a console Hub plus the real Agent `--check`, but the dashboard sign-in and Manage panels were never opened in a browser, and the new wizard pages (Change page, pre-check, retry on failure) were only compiled. Run both wizards on a clean machine and an update over 2.1.3: create the administrator, approve a computer, add a viewer, switch on "Require a sign-in", sign out and in, enter a wrong install code and fix it on the same page, and check the setup-code and dashboard options on the last Hub page.
+## Goal: a Windows replacement for Beszel
 
-## Plan: a Windows replacement for Beszel
+Decided 2026-12-18: Windows only (use Beszel for any Linux box), LAN only (no internet exposure), administrators plus read-only viewers, updates applied manually (one click, never automatic). Discord stays but is hidden (docs in [notifications.md](notifications.md)) until the notifications release. Each release below ships on its own; old Agents keep working against a newer Hub, and new metrics are optional fields behind a schema version.
 
-Decided 2026-12-18: Windows only (use Beszel for any Linux box), LAN only (no internet exposure), one admin plus read-only viewing, updates applied manually. Discord stays but is hidden (docs moved to [notifications.md](notifications.md); later under Settings → Notifications, collapsed). Each phase ships as its own release.
+### Done
 
-1. **Setup without certificate work (done in the Unreleased changelog: self-signed Hub certificate, fingerprint pinning, installer firewall rule; setup wizards and a single install code are built too; they were compiled but never run end to end, see the list above).** The Hub creates a self-signed HTTPS certificate on first run; Agents pin its SHA-256 fingerprint (like Beszel's SSH key), so no CA, trust store or `Kestrel` editing. Inno Setup wizards for Hub and Agent (Agent asks for the Hub address and key, or one pasted install code). Unsigned, so SmartScreen warns.
-2. **Login and roles (done in 2.2.0; never looked at in a browser, see the list above).** First visit creates the admin with a one-time setup code; viewing is open to the LAN by default or needs a viewer login (admin switch); viewer accounts are created by the admin. PBKDF2 hashes, rate-limited sign-in, cookie sessions, `reset-admin` recovery. Agents keep key auth.
-3. **Manage machines in the UI.** Done in 2.2.0: Agents wait for approval, then approve, rename (display name) and remove from the dashboard; machines live in `data/machines.json` (JSON, not SQLite, until phase 5 brings it in). Still to do: a per-node key from the UI ("Add machine" with an install code per node), pause, Agents detecting their roles instead of `EnableHyperV` and similar settings, and moving alert settings out of `appsettings.json`.
-4. **Updates.** The Hub checks GitHub releases and shows "Update available". Agents fetch new builds from the Hub (only the Hub talks to GitHub); one click per machine in the admin UI, hash checked, installer rollback kept. `scripts/Get-ServerPulse.ps1` remains for manual installs.
-5. **History and metrics.** Samples persist in SQLite with downsampling: about 30 days, chart ranges 1 h / 24 h / 7 d / 30 d, survives Hub restarts. Add network and disk I/O, GPU, and top processes. The SSE snapshot sends only the visible range (fixes the 11.7 MiB snapshot noted below).
-6. **Alerts in the UI.** Per-machine thresholds editable by the admin; notification channels (Discord, then ntfy or email) under a collapsed Settings section.
+- **2.1: setup without certificate work.** Self-signed Hub certificate with Agent fingerprint pinning, one install code, Inno Setup wizards, firewall rule. Unsigned, so SmartScreen warns.
+- **2.2: sign-in and machines in the UI.** First visit creates the administrator with a one-time setup code; viewer accounts; open or sign-in-required viewing; approve, rename and remove computers from the dashboard; full computer names; wizards check settings before installing and stay open on failure.
+
+### Planned, in this order
+
+History comes first because every new chart is only worth an hour without it, and it brings the database the later releases build on.
+
+#### 2.3 History (about 30 days)
+
+- One SQLite database, `data/serverpulse.db` (Microsoft.Data.Sqlite; commit the lock files). WAL mode, writes batched every few seconds off the ingest path.
+- Storage tiers per machine: every sample for 24 hours, 1-minute average and peak for 7 days, 10-minute average and peak for 30 days. Retention days are a setting. Rollup and pruning run in the background.
+- Chart ranges 1 h / 24 h / 7 d / 30 d on every chart; peaks shown as a faint band so a short spike is not averaged away. History survives Hub restarts.
+- The live stream sends only the last hour; longer ranges load on demand from a new `GET /api/nodes/{hostname}/history?range=` endpoint. This also fixes the large SSE snapshot (see Open work).
+- One-time import of `data/machines.json` and `data/hourly-peaks.json` into the database; the files are kept as a backup. Hourly Peaks becomes a view over the database. `users.json` stays a separate, ACL-restricted file.
+- Database size estimate and a "storage used" line in Manage.
+
+#### 2.4 More metrics (Agent schema version 3)
+
+Everything here is read without extra installs unless marked optional. Each collector reports "unavailable" instead of failing the sample, like the role collectors today.
+
+- **GPU, any brand.** Windows GPU counters (`GPU Engine` utilization per engine type: 3D, video encode, video decode, compute, copy; `GPU Adapter Memory` dedicated and shared use), grouped per adapter and named through DXGI. Works for NVIDIA, AMD, Intel and integrated graphics on Windows 10 1709 and later.
+- **NVIDIA extras (automatic when the NVIDIA driver is present).** Temperature, power draw and limit, fan, clocks and total memory through NVML (`nvml.dll`, installed with the driver).
+- **Physical disks.** Per drive: model, health status, temperature, wear, power-on hours, read and write error totals (Windows storage reliability counters, `MSFT_PhysicalDisk` and `MSFT_StorageReliabilityCounter`). Read every 5 minutes, not every sample. The Agent already runs as Local System, which these need.
+- **All drives at once.** Every fixed volume gets its own usage bar and I/O chart, plus latency (`Avg. Disk sec/Transfer`) and queue length. The machine card keeps showing the fullest drive.
+- **Memory extras.** Page file use and size (Windows' swap), committed memory, and memory compression where reported.
+- **CPU extras.** Processor queue length (the Windows stand-in for load average), per-core usage on demand, and the CPU model name.
+- **Network.** Total across adapters, and virtual or unused adapters (such as Wi-Fi Direct `Local Area Connection*`) hidden by default.
+- **One Temperatures panel** that merges every source: thermal zones (today), drives, GPU, and the optional CPU add-on below.
+- Payload-size check: a sample with many drives and adapters must stay well under the 64 KiB ingest limit; slow-changing data (disk health, model names) is sent every few minutes, not every sample.
+
+#### 2.5 Customize and configure from the Hub
+
+- **Agent settings from the Hub.** The Agent asks the Hub for its settings (`GET /api/agent/config`, key-authenticated) every minute. Administrators set per machine: Windows services to watch (picked from a list the Agent reports), role collectors on or off (auto-detected by default: Hyper-V, SQL Server, file server), optional add-ons, and the sample interval. `appsettings.json` on the Agent becomes the fallback for a Hub that is unreachable or older. This channel is also what updates in 2.7 use.
+- **What the dashboard shows.** Per machine, administrators hide drives, adapters, GPUs or whole panels and reorder them; viewers see the same layout. The overview cards can show a chosen metric set (for example CPU, RAM, GPU, hottest temperature).
+- **Rest of the old "machines in the UI" phase.** "Add machine" that issues a per-machine key and install code, pause a machine (keep its history, stop alerts), and alert settings moved from `appsettings.json` into the database with a one-time import.
+
+#### 2.6 Alerts and notifications
+
+- Per-machine thresholds, edited in the UI, with defaults: CPU, memory, each drive, GPU use, temperatures (any source), disk health and wear, page file, bandwidth, services, offline.
+- Notification channels: Discord (already there), ntfy, Telegram, email (SMTP), and a generic webhook. Each has a "Send test" button and secrets stored like passwords (never logged, never sent back to the browser).
+- An alert history list with how long each alert lasted.
+
+#### 2.7 Updates from the Hub
+
+- The Hub checks GitHub releases once a day and shows "Update available" for itself and for each Agent.
+- Agents download the new build from the Hub (only the Hub talks to the internet), check its SHA-256 and update through the installer with rollback; one click per machine or "update all". The Hub updates itself the same way, or by running the new wizard.
+- `scripts/Get-ServerPulse.ps1` stays for manual installs.
+- Needs a decision first: the repository is private, and GitHub only lets the Hub read private releases with a token. Either make the repository public or store a read-only token on the Hub.
+
+#### 2.8 Windows extras
+
+- Top processes by CPU and memory (top 10, sent every 30 seconds, only while someone views that machine).
+- Pending reboot (Windows Update and other reasons), last boot time, last Windows Update install date.
+- Counts of errors and warnings in the System and Application event logs over the last hour, with the newest messages on demand.
+- **CPU temperature add-on (optional, off by default).** Windows has no supported CPU temperature interface. Options to research before building: the LibreHardwareMonitor library (MPL-2.0; needs a kernel driver, and the older WinRing0 driver is flagged by Microsoft Defender, so check which driver current versions use), or reading values from HWiNFO's shared memory when HWiNFO is already running. Pick one only if it does not trip antivirus or need a driver installed silently.
+- Optional later: Docker Desktop containers, battery and UPS status.
+
+### Open decisions
+
+- Updates: make the repository public, or give the Hub a GitHub token (2.7).
+- CPU temperature: which source, or none (2.8).
+- History retention defaults (24 h raw, 7 d at 1 minute, 30 d at 10 minutes) and whether layouts are per machine for everyone (planned) or per user.
 
 ## Open work
 
-- `NodeStore` lock cost was measured on 2026-12-17 (release build, 20 nodes with a full hour of samples): `Subscribe` holds the lock about 1-2 ms, an ingest about 2 microseconds and `GetNodes` 7 microseconds, so the single lock is not a bottleneck and was left alone. The real cost of an SSE connect is the initial snapshot: about 11.7 MiB of JSON and 50-80 ms CPU per client at 20 nodes (roughly 1.7 MiB and under 10 ms at 3 nodes), serialized outside the lock for each client. If nodes grow well beyond a handful, cache the serialized history for a second or send it in a smaller window before changing the lock.
+- `NodeStore` lock cost was measured on 2026-12-17 (release build, 20 nodes with a full hour of samples): `Subscribe` holds the lock about 1-2 ms, an ingest about 2 microseconds and `GetNodes` 7 microseconds, so the single lock is not a bottleneck and was left alone. The real cost of an SSE connect is the initial snapshot: about 11.7 MiB of JSON and 50-80 ms CPU per client at 20 nodes (roughly 1.7 MiB and under 10 ms at 3 nodes), serialized outside the lock for each client. 2.3 changes the snapshot; until then, if nodes grow well beyond a handful, cache the serialized history for a second.
 - When viewing is open, read endpoints are unauthenticated by design (LAN only); `/api/stream` allows 32 clients with no per-address limit. Viewers cannot change their own password; an administrator sets it.
+- Plain `http://` on the Hub port gets no answer (the port speaks only HTTPS); a redirect needs protocol sniffing on the listener.
 - P/Invoke uses `DllImport` and raw `IntPtr` counter handles; migrate to `LibraryImport` only if AOT or trimming becomes a goal.
 
 ## Known limits
 
 - Windows-only; Agents and the Hub are unsigned self-contained win-x64 executables.
-- Detailed samples are kept in memory for one hour and are lost on Hub restart; only hourly summaries persist (seven days).
+- Detailed samples are kept in memory for one hour and are lost on Hub restart; only hourly summaries persist (seven days). Fixed by 2.3.
