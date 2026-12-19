@@ -23,6 +23,7 @@ let range = Object.hasOwn(rangeMs, getPref("range")) ? getPref("range") : "1h";
 let seriesMode = ["both", "avg", "max"].includes(getPref("seriesMode")) ? getPref("seriesMode") : "both";
 let memoryUnit = getPref("memoryUnit") === "gb" ? "gb" : "percent";
 let memoryTotalGb = null;
+let newestVersion = null;   // the newer of this Hub and the latest published release; Agents below it get an "Update" badge
 let chartStartTime;
 let chartStartTick;
 let pendingRender = false;
@@ -271,6 +272,31 @@ function layoutNodeCards(ordered) {
 }
 
 // A bar turns amber within 10 points of the machine's own alert level and red above it.
+function compareVersions(a, b) {
+  const left = String(a).split(".").map(Number);
+  const right = String(b).split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const difference = (left[i] ?? 0) - (right[i] ?? 0);
+    if (difference) return Math.sign(difference);
+  }
+  return 0;
+}
+
+const agentOutdated = (latest) => Boolean(newestVersion && latest?.system?.agentVersion && compareVersions(latest.system.agentVersion, newestVersion) < 0);
+
+async function refreshVersions() {
+  try {
+    const response = await fetch("/api/version", { cache: "no-store" });
+    if (!response.ok) return;
+    const info = await response.json();
+    const candidates = [info.hubVersion, info.latestVersion].filter(Boolean);
+    newestVersion = candidates.reduce((best, version) => (!best || compareVersions(version, best) > 0 ? version : best), null);
+    queueRender(true);
+  } catch {
+    // The badge simply stays off when the Hub cannot be asked.
+  }
+}
+
 function barLevel(value, limit) {
   if (!Number.isFinite(value)) return "none";
   return value > limit ? "over" : value >= limit - 10 ? "near" : "ok";
@@ -320,7 +346,13 @@ function renderCard(node) {
   const hottest = hottestTemperature(latest);
   if (hottest) facts.push(`${decimal.format(hottest.celsius)} °C`);
   if (latest && Number.isFinite(latest.uptimeSeconds)) facts.push(uptime(latest.uptimeSeconds));
+  if (latest?.system?.battery && Number.isFinite(latest.system.battery.percent)) facts.push(`Battery ${percent(latest.system.battery.percent)}${latest.system.battery.charging ? " charging" : ""}`);
+  if (latest?.system?.agentVersion) facts.push(`v${latest.system.agentVersion}`);
   card.querySelector(".card-facts").textContent = facts.join(" · ");
+  const outdated = agentOutdated(latest);
+  const badge = card.querySelector(".update-badge");
+  badge.hidden = !outdated;
+  if (outdated) badge.title = `This Agent runs ${latest.system.agentVersion}; ${newestVersion} is available`;
 
   const bell = card.querySelector(".card-bell");
   bell.hidden = !isAdminSession();
@@ -707,6 +739,8 @@ function renderSummary(latest) {
   ];
   const gpu = (latest.gpus ?? []).reduce((best, entry) => (!best || (entry.usagePercent ?? 0) > (best.usagePercent ?? 0) ? entry : best), null);
   if (gpu) items.push(["GPU", percent(gpu.usagePercent), false]);
+  const battery = latest.system?.battery;
+  if (battery && Number.isFinite(battery.percent)) items.push([battery.charging ? "Battery · charging" : battery.onAcPower ? "Battery · on AC" : "Battery", percent(battery.percent), battery.percent < 20 && !battery.charging && !battery.onAcPower]);
   const hottest = hottestTemperature(latest);
   if (hottest) items.push([`Hottest · ${hottest.kind}`, `${decimal.format(hottest.celsius)} °C`, hottest.celsius >= hottest.hot]);
   const fullest = (latest.disks ?? []).reduce((best, entry) => (!best || entry.usedPercent > best.usedPercent ? entry : best), null);
@@ -730,8 +764,10 @@ function renderDetail(node) {
   byId("detail-name").textContent = labelOf(node);
   setBadge(byId("detail-status"), node.status);
   byId("detail-meta").textContent = latest ? [
-    latest.osVersion, latest.extras?.cpuModel, Number.isFinite(latest.memory?.totalGb) ? `${gigabytes(latest.memory.totalGb)} RAM` : null,
-    uptime(latest.uptimeSeconds), lastSeen(node)].filter(Boolean).join(" · ") : lastSeen(node);
+    latest.system?.ipAddresses?.join(", "), latest.osVersion, latest.extras?.cpuModel,
+    Number.isFinite(latest.memory?.totalGb) ? `${gigabytes(latest.memory.totalGb)} RAM` : null,
+    uptime(latest.uptimeSeconds), latest.system?.agentVersion ? `Agent ${latest.system.agentVersion}${agentOutdated(latest) ? " (update available)" : ""}` : null,
+    lastSeen(node)].filter(Boolean).join(" · ") : lastSeen(node);
   byId("detail-name").title = node.fullName && node.fullName !== node.hostname ? `${node.fullName} (reports as ${node.hostname})` : node.hostname;
   const roles = rolesFor(node);
   const points = history.get(node.hostname) ?? [];
@@ -1186,6 +1222,8 @@ function connect() {
 
 const access = await startAccess();
 applyRoute();
+refreshVersions();
+setInterval(refreshVersions, 10 * 60 * 1000);
 if (!access.locked) connect();
 
 // Hidden tabs skip the redraw; returning to the tab redraws at once.

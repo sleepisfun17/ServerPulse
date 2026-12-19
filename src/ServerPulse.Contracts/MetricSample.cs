@@ -24,7 +24,9 @@ public sealed record MetricSample(
     // Schema version 3.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GpuMetrics[]? Gpus = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PhysicalDiskMetrics[]? PhysicalDisks = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SystemExtras? Extras = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SystemExtras? Extras = null,
+    // Schema version 4.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SystemFacts? System = null);
 
 /// <summary>One graphics adapter. Usage is the busiest engine; memory comes from the Windows GPU counters.</summary>
 public sealed record GpuMetrics(
@@ -56,6 +58,16 @@ public sealed record PhysicalDiskMetrics(
     double? SizeGb);
 
 /// <summary>Small extras: page file use, processor queue length (the Windows stand-in for load average) and the CPU model.</summary>
+/// <summary>What the Agent knows about its computer that does not change from second to second.</summary>
+public sealed record SystemFacts(
+    string? AgentVersion,
+    string[]? IpAddresses,
+    DateTimeOffset? BootTimeUtc,
+    BatteryMetrics? Battery);
+
+/// <summary>Present only on computers with a battery.</summary>
+public sealed record BatteryMetrics(double? Percent, bool? Charging, bool? OnAcPower, int? MinutesRemaining);
+
 public sealed record SystemExtras(double? PageFileUsedPercent, int? ProcessorQueueLength, string? CpuModel);
 
 public sealed record CpuMetrics(double? UsagePercent, int? LogicalCoreCount);
@@ -125,6 +137,8 @@ public static class MetricJson
             throw new JsonException("Thermal, diagnostics, VM identity and full computer name require schemaVersion 2.");
         if (sample is { SchemaVersion: < 3 } && (root.TryGetProperty("gpus", out _) || root.TryGetProperty("physicalDisks", out _) || root.TryGetProperty("extras", out _)))
             throw new JsonException("GPU, physical disk and extra metrics require schemaVersion 3.");
+        if (sample is { SchemaVersion: < 4 } && root.TryGetProperty("system", out _))
+            throw new JsonException("System facts require schemaVersion 4.");
 
         return sample;
     }

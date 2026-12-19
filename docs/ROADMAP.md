@@ -64,7 +64,7 @@ Compared against the user's Beszel overview and detail screenshots. Build in thi
 3. **Chart polish (built 2026-12-19; the long-range lines were only checked against two minutes of history, so look at a real 24 h and 7 d chart).**
    - Average / Max toggle on 24 h, 7 d and 30 d (history already stores both).
    - Memory chart can show GB as well as %; light area fill under lines; consistent hover tooltips across charts.
-4. **Agent system facts (schema 4, optional fields).**
+4. **Agent system facts (schema 4, optional fields): built 2026-12-19.** The Agent sends one optional `system` object (version, addresses, boot time, battery). The battery reading and the Update badge were not seen on a real laptop or an outdated Agent: this PC has no battery and every component is 3.0.0.
    - Primary IPv4 address(es), total RAM, Agent version, boot time; battery percent and charging state on laptops.
    - Hub shows the Agent version per machine and an "update available" badge when it is older than the latest release.
 5. **Full S.M.A.R.T. table.**

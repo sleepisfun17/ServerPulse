@@ -217,6 +217,12 @@ app.MapGet("/api/agent/update/package", async (string? hostname, HttpRequest req
     updates.Unqueue(hostname);
     return Results.File(offer.Path, "application/zip");
 });
+// Lets the dashboard tell which Agents are older than this Hub or than the newest published release.
+app.MapGet("/api/version", (UpdateService updates, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    return Results.Json(new VersionInfo(updates.CurrentVersion, updates.Info.LatestVersion), HubJson.Context.VersionInfo);
+}).RequireAuthorization("Viewer");
 app.MapGet("/api/nodes", (NodeStore store, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";

@@ -53,12 +53,13 @@ internal sealed class WindowsMetrics : IDisposable
         var roleSamples = roles.Read(diagnostics);
         var (gpus, physicalDisks) = extraSnapshots.Read(diagnostics);
 
-        return new MetricSample(3, hostname, settings.NodeRole, sampledAt, osVersion,
+        return new MetricSample(4, hostname, settings.NodeRole, sampledAt, osVersion,
             Environment.TickCount64 / 1000, ReadCpu(diagnostics, sampledAt), ReadMemory(diagnostics, sampledAt),
             ReadDriveMetrics(drives, diagnostics, sampledAt), network.Read(diagnostics, sampledAt),
             Array.ConvertAll(services, name => ReadService(name, diagnostics, sampledAt)), roleSamples.HyperV,
             roleSamples.Sql, roleSamples.FileServer, roleSamples.Thermal, diagnostics.ToArray(), fullName,
-            gpus, physicalDisks, new SystemExtras(pageFileCounter?.Value, queueCounter?.Integer is { } queue ? (int)Math.Min(queue, 100000) : null, cpuModel));
+            gpus, physicalDisks, new SystemExtras(pageFileCounter?.Value, queueCounter?.Integer is { } queue ? (int)Math.Min(queue, 100000) : null, cpuModel),
+            SystemInformation.Read());
     }
 
     public void Dispose() => fastCounters.Dispose();

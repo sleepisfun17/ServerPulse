@@ -186,6 +186,7 @@ internal static class HubJson
 [JsonSerializable(typeof(RenameRequest))]
 [JsonSerializable(typeof(ReorderRequest))]
 [JsonSerializable(typeof(UpdateInfo))]
+[JsonSerializable(typeof(VersionInfo))]
 [JsonSerializable(typeof(AgentUpdateOffer))]
 [JsonSerializable(typeof(AlertThresholds))]
 [JsonSerializable(typeof(ManageState))]

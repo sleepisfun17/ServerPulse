@@ -4,14 +4,19 @@ public static class MetricValidation
 {
     public static string? Validate(MetricSample sample)
     {
-        if (sample.SchemaVersion is not (1 or 2 or 3))
+        if (sample.SchemaVersion is not (1 or 2 or 3 or 4))
         {
-            return "Expected schemaVersion 1, 2 or 3.";
+            return "Expected schemaVersion 1, 2, 3 or 4.";
         }
 
         if (sample.SchemaVersion < 3 && (sample.Gpus is not null || sample.PhysicalDisks is not null || sample.Extras is not null))
         {
             return "GPU, physical disk and extra metrics require schemaVersion 3.";
+        }
+
+        if (sample.SchemaVersion < 4 && sample.System is not null)
+        {
+            return "System facts require schemaVersion 4.";
         }
 
         if (sample.SchemaVersion == 1 && (sample.Thermal is not null || sample.Diagnostics is not null ||
@@ -96,6 +101,11 @@ public static class MetricValidation
             return "Invalid extra metrics.";
         }
 
+        if (sample.System is { } facts && !IsSystemFacts(facts))
+        {
+            return "Invalid system facts.";
+        }
+
         if (sample.Diagnostics is { } diagnostics && (diagnostics.Length > 64 || diagnostics.Any(item => !IsDiagnostic(item))))
         {
             return "Invalid collector diagnostics.";
@@ -108,6 +118,11 @@ public static class MetricValidation
         disk.Drive is { Length: 2 } && char.IsAsciiLetter(disk.Drive[0]) && disk.Drive[1] == ':' &&
         IsPercent(disk.UsedPercent) &&
         AreNonnegative(disk.UsedGb, disk.FreeGb, disk.TotalGb, disk.ReadMbPerSecond, disk.WriteMbPerSecond);
+
+    private static bool IsSystemFacts(SystemFacts facts) =>
+        (facts.AgentVersion is null || (HasText(facts.AgentVersion, 32) && facts.AgentVersion.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '+')))
+        && (facts.IpAddresses is null || (facts.IpAddresses.Length <= 8 && facts.IpAddresses.All(address => address is { Length: <= 45 } && System.Net.IPAddress.TryParse(address, out _))))
+        && (facts.Battery is null || (IsPercent(facts.Battery.Percent) && facts.Battery.MinutesRemaining is null or >= 0 and <= 100000));
 
     private static bool IsGpu(GpuMetrics gpu) =>
         HasText(gpu.Id, 128) && HasText(gpu.Name, 256) && IsPercent(gpu.UsagePercent) && IsPercent(gpu.FanPercent) &&

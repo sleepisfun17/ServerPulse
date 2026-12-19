@@ -288,6 +288,11 @@ internal static class Probe
         var diagnostics = new CollectionDiagnostics();
         var now = DateTimeOffset.UtcNow;
         Console.WriteLine($"Computer: {Environment.MachineName} (full name {ComputerIdentity.FullName() ?? "same"})");
+        var facts = SystemInformation.Read();
+        Console.WriteLine($"Agent {facts.AgentVersion}, addresses {(facts.IpAddresses is null ? "none" : string.Join(", ", facts.IpAddresses))}, booted {facts.BootTimeUtc:u}");
+        Console.WriteLine(facts.Battery is { } battery
+            ? $"Battery: {battery.Percent}% {(battery.Charging == true ? "charging" : battery.OnAcPower == true ? "on AC" : "on battery")}, {battery.MinutesRemaining?.ToString() ?? "unknown"} min left"
+            : "Battery: none");
         var gpus = GpuReader.Read(diagnostics, now);
         Console.WriteLine(gpus is null ? "GPU: none reported" : "GPU:");
         foreach (var gpu in gpus ?? [])

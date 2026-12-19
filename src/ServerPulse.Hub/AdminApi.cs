@@ -18,6 +18,7 @@ internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
     long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null);
 internal sealed record ErrorMessage(string Error);
+internal sealed record VersionInfo(string HubVersion, string? LatestVersion);
 
 /// <summary>Sign-in, account and machine management endpoints. Everything that changes state needs the custom request header.</summary>
 internal static class AdminApi

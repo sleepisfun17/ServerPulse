@@ -89,7 +89,7 @@ public class ContractTests
     {
         var valid = TestData.Sample();
 
-        Assert.NotNull(MetricValidation.Validate(valid with { SchemaVersion = 4 }));
+        Assert.NotNull(MetricValidation.Validate(valid with { SchemaVersion = 5 }));
         Assert.NotNull(MetricValidation.Validate(valid with { Hostname = " " }));
         Assert.NotNull(MetricValidation.Validate(TestData.Sample(cpu: 101)));
         Assert.NotNull(MetricValidation.Validate(TestData.Sample(disks: [TestData.Disk("C:", 1), TestData.Disk("c:", 2)])));

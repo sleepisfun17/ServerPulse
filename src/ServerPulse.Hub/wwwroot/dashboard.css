@@ -431,6 +431,8 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
 .card-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .card-bars { display: grid; gap: .5rem; margin: .95rem 0 .7rem; }
 .card-bar { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 3.6rem; align-items: center; gap: .55rem; font-size: .8rem; }
+.update-badge { justify-self: start; margin-top: .3rem; padding: .12rem .5rem; color: var(--amber); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 8px; font-size: .74rem; font-weight: 600; }
+.update-badge[hidden] { display: none; }
 .bar-label { color: var(--quiet); }
 .bar-track { display: block; height: 6px; background: var(--meter-track); border-radius: 4px; overflow: hidden; }
 .bar-track > span { display: block; width: 0; height: 100%; border-radius: 4px; background: var(--quiet); }
