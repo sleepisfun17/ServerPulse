@@ -11,11 +11,41 @@ internal sealed class ExtraSnapshots
     private GpuMetrics[]? gpus;
     private PhysicalDiskMetrics[]? physicalDisks;
     private MetricDiagnostic[] diagnostics = [];
+    private HardwareReading? hardware;
 
     public (GpuMetrics[]? Gpus, PhysicalDiskMetrics[]? PhysicalDisks) Read(CollectionDiagnostics collector)
     {
         collector.AddRange(Volatile.Read(ref diagnostics));
-        return (Volatile.Read(ref gpus), Volatile.Read(ref physicalDisks));
+        return (MergeHardware(Volatile.Read(ref gpus), Volatile.Read(ref hardware)), Volatile.Read(ref physicalDisks));
+    }
+
+    public SensorReading[]? Sensors => Volatile.Read(ref hardware) is { Sensors.Length: > 0 } reading ? reading.Sensors : null;
+
+    public void PublishHardware(HardwareReading? value, MetricDiagnostic[] reasons)
+    {
+        Volatile.Write(ref hardware, value);
+        Merge(reasons, "hardware.");
+    }
+
+    // Temperature, power, fan and clock come from the hardware library; usage and memory from Windows. Matched by adapter name.
+    private static GpuMetrics[]? MergeHardware(GpuMetrics[]? windows, HardwareReading? reading)
+    {
+        if (windows is null || reading is not { Gpus.Length: > 0 })
+            return windows;
+        static string Key(string name) => new string(name.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        return Array.ConvertAll(windows, gpu =>
+        {
+            var key = Key(gpu.Name);
+            var match = reading.Gpus.FirstOrDefault(candidate => Key(candidate.Name) is { Length: > 0 } other && (other == key || other.Contains(key) || key.Contains(other)))
+                ?? (windows.Length == 1 && reading.Gpus.Length == 1 ? reading.Gpus[0] : null);
+            return match is null ? gpu : gpu with
+            {
+                TemperatureCelsius = gpu.TemperatureCelsius ?? match.Temperature,
+                PowerWatts = gpu.PowerWatts ?? match.PowerWatts,
+                FanPercent = gpu.FanPercent ?? match.FanPercent,
+                CoreClockMhz = gpu.CoreClockMhz ?? match.CoreClockMhz
+            };
+        });
     }
 
     public void PublishGpus(GpuMetrics[]? value, MetricDiagnostic[] reasons)
@@ -250,6 +280,31 @@ internal static class PhysicalDiskReader
         value is null ? null : Convert.ToInt64(value, CultureInfo.InvariantCulture) is >= 0 and var number ? number : null;
 }
 
+/// <summary>CPU and GPU sensors through LibreHardwareMonitor. Off with Agent:EnableHardwareSensors=false.</summary>
+internal sealed class HardwareWorker(AgentSettings settings, ExtraSnapshots extras, ILogger<HardwareWorker> logger) : AgentWorker(logger)
+{
+    protected override async Task RunAsync(CancellationToken stoppingToken)
+    {
+        using var monitor = new HardwareMonitor();
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(settings.SampleIntervalSeconds, 5)));
+        bool? hadCpu = null;
+        do
+        {
+            var diagnostics = new CollectionDiagnostics();
+            var reading = monitor.Read(diagnostics, DateTimeOffset.UtcNow);
+            extras.PublishHardware(reading, diagnostics.ToArray());
+            var haveCpu = reading.Sensors.Length > 0;
+            if (haveCpu != hadCpu)
+            {
+                if (haveCpu) Logger.LogInformation("CPU temperature readings available.");
+                else Logger.LogWarning("No CPU temperature readings ({Reason}). They need the PawnIO driver and an administrator or LocalSystem Agent.", diagnostics.ToArray().FirstOrDefault()?.Reason ?? "no sensor");
+                hadCpu = haveCpu;
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+}
+
 internal sealed class GpuWorker(AgentSettings settings, ExtraSnapshots extras, ILogger<GpuWorker> logger) : AgentWorker(logger)
 {
     protected override async Task RunAsync(CancellationToken stoppingToken)
@@ -301,6 +356,17 @@ internal static class Probe
         Console.WriteLine(facts.Battery is { } battery
             ? $"Battery: {battery.Percent}% {(battery.Charging == true ? "charging" : battery.OnAcPower == true ? "on AC" : "on battery")}, {battery.MinutesRemaining?.ToString() ?? "unknown"} min left"
             : "Battery: none");
+        using (var monitor = new HardwareMonitor())
+        {
+            monitor.Read(diagnostics, now);   // the first pass only warms the library up
+            Thread.Sleep(1500);
+            var reading = monitor.Read(diagnostics, now);
+            Console.WriteLine(reading.Sensors.Length == 0 ? $"CPU temperature: none ({(HardwareMonitor.IsElevated() ? "PawnIO driver missing or not supported" : "run elevated")})" : "CPU temperature:");
+            foreach (var sensor in reading.Sensors)
+                Console.WriteLine($"  {sensor.Name}: {sensor.Celsius} C");
+            foreach (var card in reading.Gpus)
+                Console.WriteLine($"GPU sensors: {card.Name} temp {card.Temperature} C, power {card.PowerWatts} W, fan {card.FanPercent}%, clock {card.CoreClockMhz} MHz");
+        }
         var gpus = GpuReader.Read(diagnostics, now);
         Console.WriteLine(gpus is null ? "GPU: none reported" : "GPU:");
         foreach (var gpu in gpus ?? [])

@@ -17,6 +17,8 @@ internal sealed class AgentSettings
     public bool EnableGpuMetrics { get; set; } = true;
     /// <summary>Health, temperature and wear of physical drives. On by default; read every five minutes.</summary>
     public bool EnablePhysicalDiskMetrics { get; set; } = true;
+    /// <summary>CPU temperature and GPU temperature, power and fan through LibreHardwareMonitor. CPU temperature needs the PawnIO driver.</summary>
+    public bool EnableHardwareSensors { get; set; } = true;
     public string SqlInstanceName { get; set; } = "MSSQLSERVER";
     public string[] Services { get; set; } = [];
 

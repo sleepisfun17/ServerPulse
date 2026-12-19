@@ -138,6 +138,8 @@ internal sealed record ChartPoint(DateTimeOffset ReceivedAtUtc, double? CpuUsage
         foreach (var zone in sample.Thermal?.Zones ?? [])
             if (zone.TemperatureCelsius is { } celsius)
                 result.Add(new ChartTemperature($"zone:{zone.Name}", zone.Name, "Thermal zone", celsius));
+        foreach (var sensor in sample.System?.Sensors ?? [])
+            result.Add(new ChartTemperature($"hw:{sensor.Id}", sensor.Name, sensor.Kind, sensor.Celsius));
         foreach (var gpu in sample.Gpus ?? [])
             if (gpu.TemperatureCelsius is { } celsius)
                 result.Add(new ChartTemperature($"gpu:{gpu.Id}", gpu.Name, "GPU", celsius));

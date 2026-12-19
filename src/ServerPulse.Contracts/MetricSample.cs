@@ -67,7 +67,11 @@ public sealed record SystemFacts(
     string? AgentVersion,
     string[]? IpAddresses,
     DateTimeOffset? BootTimeUtc,
-    BatteryMetrics? Battery);
+    BatteryMetrics? Battery,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SensorReading[]? Sensors = null);
+
+/// <summary>A temperature from a hardware sensor library (CPU package, hottest core). Kind is CPU, Board or Other.</summary>
+public sealed record SensorReading(string Id, string Name, string Kind, double Celsius);
 
 /// <summary>Present only on computers with a battery.</summary>
 public sealed record BatteryMetrics(double? Percent, bool? Charging, bool? OnAcPower, int? MinutesRemaining);

@@ -59,7 +59,7 @@ internal sealed class WindowsMetrics : IDisposable
             Array.ConvertAll(services, name => ReadService(name, diagnostics, sampledAt)), roleSamples.HyperV,
             roleSamples.Sql, roleSamples.FileServer, roleSamples.Thermal, diagnostics.ToArray(), fullName,
             gpus, physicalDisks, new SystemExtras(pageFileCounter?.Value, queueCounter?.Integer is { } queue ? (int)Math.Min(queue, 100000) : null, cpuModel),
-            SystemInformation.Read());
+            SystemInformation.Read() with { Sensors = extraSnapshots.Sensors });
     }
 
     public void Dispose() => fastCounters.Dispose();

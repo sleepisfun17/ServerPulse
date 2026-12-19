@@ -82,6 +82,8 @@ var
   ProgressPage: TOutputProgressWizardPage;
 #if Component == "Hub"
   TailscaleCheck: TNewCheckBox;
+#else
+  PawnPage: TInputOptionWizardPage;
 #endif
   Staged: Boolean;
 
@@ -329,6 +331,13 @@ begin
     'On the Hub computer, open the file data\install-code.txt in its ServerPulse install folder ' +
     '(the Hub setup can show it when it finishes) and paste its text here. It starts with SP1.');
   InputPage.Add('Install code:', False);
+  PawnPage := CreateInputOptionPage(InputPage.ID, 'CPU temperature',
+    'Reading the processor temperature needs a small driver.',
+    'ServerPulse reads CPU temperatures with LibreHardwareMonitor, which uses the PawnIO driver. Windows does not include it. ' +
+    'Setup can install it from the official PawnIO releases on GitHub (namazso/PawnIO.Setup 2.2.0, checked against a known SHA-256 and signature first). ' +
+    'GPU, drive and everything else work without it, and you can install PawnIO yourself later.', False, False);
+  PawnPage.Add('Install the PawnIO driver (CPU temperature)');
+  PawnPage.Values[0] := False;
 #endif
   ProgressPage := CreateOutputProgressPage('Installing ServerPulse {#Component}',
     'Please wait while Setup configures ServerPulse {#Component}.');
@@ -341,7 +350,13 @@ begin
     Result := not IsUpdate
   else if PageID = InputPage.ID then
     // An update keeps the settings already on this computer unless the person asked to change them.
-    Result := IsUpdate and not ChangePage.Values[0];
+    Result := IsUpdate and not ChangePage.Values[0]
+#if Component == "Agent"
+  else if PageID = PawnPage.ID then
+    // Nothing to offer when the driver is already there.
+    Result := RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PawnIO')
+#endif
+  ;
 end;
 
 function ApplySettings: Boolean;
@@ -426,6 +441,8 @@ begin
   end;
 #else
     Extra := Extra + ' -InstallCode ' + Trim(InputPage.Values[0]);
+  if PawnPage.Values[0] and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PawnIO') then
+    Extra := Extra + ' -InstallPawnIO';
 #endif
   Log := LogPath('setup-{#Component}.log');
   WizardForm.NextButton.Enabled := False;

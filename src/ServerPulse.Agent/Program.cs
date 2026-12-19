@@ -80,6 +80,8 @@ if (settings.EnableThermalMetrics)
     builder.Services.AddHostedService<ThermalWorker>();
 if (settings.EnableGpuMetrics)
     builder.Services.AddHostedService<GpuWorker>();
+if (settings.EnableHardwareSensors)
+    builder.Services.AddHostedService<HardwareWorker>();
 if (settings.EnablePhysicalDiskMetrics)
     builder.Services.AddHostedService<PhysicalDiskWorker>();
 

@@ -471,7 +471,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
   .node-grid[data-layout="list"] { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
   .node-grid[data-layout="list"] .card-open { display: grid; grid-template-columns: minmax(9rem, 1.1fr) minmax(0, 3.4fr) minmax(9rem, 1.2fr); grid-template-rows: auto auto; align-items: center; gap: .1rem 1.25rem; padding: .6rem 3.2rem .6rem 1rem; }
   .node-grid[data-layout="list"] .card-header { grid-row: 1 / span 2; }
-  .node-grid[data-layout="list"] .card-bars { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .9rem; margin: 0; }
+  .node-grid[data-layout="list"] .card-bars { grid-column: 2; grid-row: 1 / span 2; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: .9rem; margin: 0; }
   .node-grid[data-layout="list"] .card-bar { grid-template-columns: minmax(0, 1fr) auto; row-gap: .25rem; }
   .node-grid[data-layout="list"] .card-bar .bar-track { grid-column: 1 / -1; grid-row: 2; }
   .node-grid[data-layout="list"] .card-facts { grid-column: 3; grid-row: 1; margin: 0; }

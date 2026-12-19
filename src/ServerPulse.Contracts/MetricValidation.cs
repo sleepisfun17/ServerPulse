@@ -123,6 +123,7 @@ public static class MetricValidation
     private static bool IsSystemFacts(SystemFacts facts) =>
         (facts.AgentVersion is null || (HasText(facts.AgentVersion, 32) && facts.AgentVersion.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '+')))
         && (facts.IpAddresses is null || (facts.IpAddresses.Length <= 8 && facts.IpAddresses.All(address => address is { Length: <= 45 } && System.Net.IPAddress.TryParse(address, out _))))
+        && (facts.Sensors is null || (facts.Sensors.Length <= 16 && facts.Sensors.All(sensor => HasText(sensor.Id, 64) && HasText(sensor.Name, 64) && HasText(sensor.Kind, 16) && IsTemperature(sensor.Celsius))))
         && (facts.Battery is null || (IsPercent(facts.Battery.Percent) && facts.Battery.MinutesRemaining is null or >= 0 and <= 100000));
 
     private static bool IsGpu(GpuMetrics gpu) =>

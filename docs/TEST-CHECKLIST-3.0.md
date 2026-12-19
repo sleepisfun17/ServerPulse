@@ -20,6 +20,9 @@ Installers: `artifacts\installers\ServerPulse-Hub-Setup-3.0.0.exe` and `ServerPu
 - [ ] Within a minute the card shows live bars. Open `ServerPulse.Agent.exe --probe` from an **administrator** terminal and check: GPU, five drives with temperature, hours and wear, start/stop cycles, battery (laptops), Agent version, addresses. Send me the output if anything looks wrong.
 - [ ] Windows service `ServerPulse.Agent` runs as LocalSystem; drive temperatures appear in the Temperatures panel and the Physical drives table.
 
+- [ ] Temperatures: with PawnIO installed (the wizard page, or `winget install namazso.PawnIO`) and the Agent running as LocalSystem, `--probe` from an administrator terminal lists "CPU package" and "CPU hottest core"; the card shows a Temp bar, the detail page a Temperature chart with a CPU entry. On a machine without PawnIO the Temperatures panel explains what is missing. Tick the PawnIO page once on a spare Agent PC and confirm the install log line "PawnIO installed." (the silent switches `-install -silent` come from the PawnIO setup's package listings, not its own documentation).
+- [ ] GPU temperature, power and fan show on the Graphics panel and in the Temperature chart (confirmed on the RX 9070 XT here; check an NVIDIA card if you have one).
+
 ## 3. Dashboard (phone, laptop and your PC, dark and light)
 
 - [ ] Overview: bars turn amber and red as a reading nears or passes the computer's alert level; offline cards grey out; groups and order from Manage are respected.
@@ -55,6 +58,6 @@ The Hub only offers a *published* release newer than itself, and Agents only tru
 ## 7. Known gaps (not bugs)
 
 - Drive temperature, wear and hours stay "—" unless the Agent runs as LocalSystem or elevated.
-- CPU and most GPU temperatures need LibreHardwareMonitor and PawnIO, not built yet.
+- CPU temperature needs PawnIO and a LocalSystem or elevated Agent; some chipsets may still report nothing.
 - The ping-down alert goes to Discord and the Event Log only; it is not in the dashboard Alerts list.
 - Notification channels other than Discord (ntfy, Telegram, email, webhook) are postponed; see the roadmap.

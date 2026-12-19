@@ -23,6 +23,9 @@ param(
     [ValidateSet('Prompt', 'LocalSystem', 'NetworkService', 'LocalService')]
     [string] $ServiceAccount = 'Prompt',
     [string] $ProgressFile,
+    # Agent only: also install the PawnIO driver (the official signed setup from namazso/PawnIO.Setup, checked against a pinned SHA-256),
+    # which lets the Agent read CPU temperatures. If this fails the Agent is still installed, just without CPU temperature.
+    [switch] $InstallPawnIO,
     [switch] $CheckOnly
 )
 
@@ -493,6 +496,39 @@ else {
         $accountSid = Resolve-AccountSid $builtInAccount
     }
 }
+
+function Install-PawnIO {
+    if (Get-Service -Name PawnIO -ErrorAction SilentlyContinue) { Write-Output 'PawnIO is already installed.'; return }
+    Write-ProgressStep 20 'Installing the PawnIO driver (CPU temperature)...'
+    $version = '2.2.0'
+    $url = "https://github.com/namazso/PawnIO.Setup/releases/download/$version/PawnIO_setup.exe"
+    $expected = '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032'
+    $file = Join-Path ([IO.Path]::GetTempPath()) ('PawnIO_setup-' + [guid]::NewGuid().ToString('N') + '.exe')
+    # The Hub-pinning callback set earlier would reject GitHub's certificate; use normal validation for this one download.
+    $savedCallback = [Net.ServicePointManager]::ServerCertificateValidationCallback
+    try {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = $null
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -TimeoutSec 180
+        $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $expected) { throw 'the downloaded PawnIO setup did not match its published checksum' }
+        $signature = Get-AuthenticodeSignature -LiteralPath $file
+        if ($signature.Status -ne 'Valid') { throw 'the PawnIO setup is not validly signed' }
+        $process = Start-Process -FilePath $file -ArgumentList '-install', '-silent' -Wait -PassThru
+        if ($process.ExitCode -notin 0, 3010) { throw "the PawnIO setup exited with code $($process.ExitCode)" }
+        if ($process.ExitCode -eq 3010) { Write-Output 'PawnIO is installed; restart Windows for CPU temperature to appear.' }
+        else { Write-Output 'PawnIO installed.' }
+    }
+    catch {
+        Write-Output "Skipped the PawnIO driver: $($_.Exception.Message). The Agent is installed without CPU temperature."
+    }
+    finally {
+        [Net.ServicePointManager]::ServerCertificateValidationCallback = $savedCallback
+        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+    }
+}
+
+if ($InstallPawnIO -and $Component -eq 'Agent' -and !$CheckOnly) { Install-PawnIO }
 
 Write-ProgressStep 25 'Preparing install folder and permissions...'
 $null = [IO.Directory]::CreateDirectory($destination)

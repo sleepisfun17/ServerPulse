@@ -149,7 +149,7 @@ window.addEventListener("hashchange", applyRoute);
 const labelOf = (node) => node.displayName || node.fullName || node.hostname;
 
 const virtualAdapter = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
-const cardBars = [["cpu", "CPU"], ["memory", "RAM"], ["disk", "Disk"], ["gpu", "GPU"]];
+const cardBars = [["cpu", "CPU"], ["memory", "RAM"], ["disk", "Disk"], ["gpu", "GPU"], ["temp", "Temp"]];
 
 function makeCard(hostname) {
   const card = byId("node-card-template").content.firstElementChild.cloneNode(true);
@@ -329,24 +329,23 @@ function renderCard(node) {
     cpu: [latest?.cpu.usagePercent, levels.cpuPercent],
     memory: [latest?.memory.usedPercent, levels.memoryPercent],
     disk: [diskValues.length ? Math.max(...diskValues) : null, levels.drivePercent],
-    gpu: [latest?.gpus?.length ? (Number.isFinite(gpuValue) ? gpuValue : 0) : null, 90]
+    gpu: [latest?.gpus?.length ? (Number.isFinite(gpuValue) ? gpuValue : 0) : null, 90],
+    temp: [hottestTemperature(latest)?.celsius ?? null, hottestTemperature(latest)?.hot ?? 85]
   };
   for (const [metric, [value, limit]] of Object.entries(readings)) {
     const row = card.querySelector(`.card-bar[data-metric="${metric}"]`);
-    row.hidden = metric === "gpu" && value === null;
+    row.hidden = (metric === "gpu" || metric === "temp") && value === null;
     const level = barLevel(value, limit);
     row.dataset.level = level;
     const text = row.querySelector(".bar-value");
-    text.textContent = percent(value);
-    if (level === "over") text.append(element("span", "visually-hidden", ` (above ${limit}%)`));
+    text.textContent = metric === "temp" ? numberWith(value, " °C") : percent(value);
+    if (level === "over") text.append(element("span", "visually-hidden", metric === "temp" ? ` (above ${limit} °C)` : ` (above ${limit}%)`));
     row.querySelector(".bar-track > span").style.width = `${Math.min(100, Math.max(0, value ?? 0))}%`;
   }
 
   const facts = [];
   const net = networkTotals(latest);
   if (net) facts.push(`↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)} MB/s`);
-  const hottest = hottestTemperature(latest);
-  if (hottest) facts.push(`${decimal.format(hottest.celsius)} °C`);
   if (latest && Number.isFinite(latest.uptimeSeconds)) facts.push(uptime(latest.uptimeSeconds));
   if (latest?.system?.battery && Number.isFinite(latest.system.battery.percent)) facts.push(`Battery ${percent(latest.system.battery.percent)}${latest.system.battery.charging ? " charging" : ""}`);
   if (latest?.system?.agentVersion) facts.push(`v${latest.system.agentVersion}`);
@@ -635,6 +634,7 @@ function gpuPanel(gpus) {
 // The same list the Hub builds for its charts and history: thermal zones, GPUs and drives that report a temperature.
 function temperaturesOf(latest) {
   const result = [];
+  for (const sensor of latest?.system?.sensors ?? []) if (Number.isFinite(sensor.celsius)) result.push({ id: `hw:${sensor.id}`, name: sensor.name, kind: sensor.kind, celsius: sensor.celsius, hot: sensor.kind === "CPU" ? 90 : 80 });
   for (const zone of latest?.thermal?.zones ?? []) if (Number.isFinite(zone.temperatureCelsius)) result.push({ id: `zone:${zone.name}`, name: zone.name, kind: "Thermal zone", celsius: zone.temperatureCelsius, hot: 85 });
   for (const gpu of latest?.gpus ?? []) if (Number.isFinite(gpu.temperatureCelsius)) result.push({ id: `gpu:${gpu.id}`, name: gpu.name, kind: "GPU", celsius: gpu.temperatureCelsius, hot: 85 });
   for (const disk of latest?.physicalDisks ?? []) if (Number.isFinite(disk.temperatureCelsius)) result.push({ id: `disk:${disk.id}`, name: disk.name, kind: disk.mediaType ?? "Drive", celsius: disk.temperatureCelsius, hot: 60 });
@@ -659,9 +659,7 @@ function temperaturesPanel(latest) {
     panel.append(row);
   }
   if (!rows.length) {
-    panel.append(element("p", "empty-message", latest?.physicalDisks?.length
-      ? "No sensor reports a temperature. Drive temperatures need the Agent service to run as LocalSystem; CPU and most GPU temperatures need a hardware sensor source that is not installed yet."
-      : "No sensor reports a temperature on this computer."));
+    panel.append(element("p", "empty-message", "No sensor reports a temperature. The CPU temperature needs the PawnIO driver (tick \"Install PawnIO\" when you run the Agent setup again) and the Agent service running as LocalSystem; drive temperatures need LocalSystem too."));
   }
   return panel;
 }
