@@ -158,7 +158,9 @@ strong { font-weight: 650; }
 .masthead { background: var(--masthead-bg); border-bottom: 1px solid var(--masthead-border); }
 .masthead-content, main { width: min(100%, 94rem); margin-inline: auto; padding-inline: clamp(1rem, 4vw, 3.25rem); }
 .masthead-content { min-height: 4.2rem; display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.brand { display: inline-flex; align-items: center; gap: .72rem; font-size: 1.18rem; font-weight: 700; letter-spacing: -.026em; }
+.brand { display: inline-flex; align-items: center; gap: .72rem; font-size: 1.18rem; font-weight: 700; letter-spacing: -.026em; color: inherit; text-decoration: none; border-radius: 8px; }
+.brand:hover { color: var(--primary); }
+.brand:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; }
 .brand-mark { display: inline-flex; align-items: center; justify-content: center; gap: 2px; width: 2rem; height: 2rem; border-radius: 7px; background: var(--brand-bg); color: var(--brand-ink); }
 .brand-mark i { width: 2px; height: 7px; background: currentColor; border-radius: 2px; }
 .brand-mark i:nth-child(2) { height: 15px; }
@@ -482,3 +484,18 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
 /* Long values (a CPU model name) wrap on their own instead of squeezing the label into one letter per line. */
 .kv-row dt { flex: 0 0 auto; white-space: nowrap; }
 .kv-row dd { flex: 1 1 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
+
+/* Dropdowns: one look in both themes instead of the system control, with a chevron drawn from the text color. */
+select {
+  appearance: none;
+  padding-inline-end: 1.7rem;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 13px) 55%, calc(100% - 8px) 55%;
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+select:disabled { cursor: default; opacity: .7; }
+select:hover:not(:disabled) { border-color: var(--border-hover); }
+select option { color: var(--text); background: var(--surface); }
+.dialog select, .hourly-toolbar select, .manage-row select { padding-inline-end: 1.7rem; }
