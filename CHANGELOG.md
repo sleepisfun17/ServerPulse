@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.5]
 
 - Fix: an Agent update could fail with "the file ServerPulse.Agent.exe is in use" and leave the service stopped. Windows reports a service as stopped a moment before its process lets go of the exe. The update script (Agent and Hub) now waits for the process to exit, retries the file copies, writes update.log as UTF-8 (a localized Windows error message was unreadable) and always starts the service again, even when restoring the old files fails. The Updates tab also says when a sent update never finished.
 
