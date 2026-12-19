@@ -4,6 +4,7 @@ Start here when picking up work.
 
 ## Waiting for a person
 
+- Tested on the real home server and PCs on 2026-12-19: the Hub updated itself 3.0.2 -> 3.0.3 through the SYSTEM updater task, and the Agents updated from the dashboard afterwards. Not yet seen: a failed update rolling back, and the NVIDIA GPU sensors.
 - **Release 3.0.0:** run [TEST-CHECKLIST-3.0.md](TEST-CHECKLIST-3.0.md) on the home server and your PC before tagging. The CHANGELOG, README and AGENTS.md are written; the version is already 3.0.0.
 
 - Release 2.2.0 (sign-in, approval, wizard pre-checks) was tested with the automated tests and a console Hub plus the real Agent `--check`, but the dashboard sign-in and Manage panels were never opened in a browser, and the new wizard pages (Change page, pre-check, retry on failure) were only compiled. Run both wizards over 2.1.3: create the administrator, approve a computer, add a viewer, switch on "Require a sign-in", sign out and in, enter a wrong install code and fix it on the same page, and check the setup-code and dashboard options on the last Hub page. Also check uninstall and the SmartScreen text.
