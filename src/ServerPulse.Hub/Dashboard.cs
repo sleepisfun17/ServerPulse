@@ -191,6 +191,7 @@ internal static class HubJson
 [JsonSerializable(typeof(UpdateInfo))]
 [JsonSerializable(typeof(VersionInfo))]
 [JsonSerializable(typeof(PingFile))]
+[JsonSerializable(typeof(HubUpdateState))]
 [JsonSerializable(typeof(PingState[]))]
 [JsonSerializable(typeof(PingRequest))]
 [JsonSerializable(typeof(PingTarget))]

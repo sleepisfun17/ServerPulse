@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.2]
+
+- Update the Hub from the dashboard. Manage > Updates has **Update the Hub to <version>**: the Hub downloads its package, checks the SHA-256 from SHA256SUMS.txt and leaves a request for a new SYSTEM scheduled task ("ServerPulse Hub Updater", registered by the Hub setup, removed by its uninstaller) which re-checks it, swaps ServerPulse.Hub.exe, restarts the service and restores the old file if the new one does not stay running. Run the Hub setup of this version once to install the updater; later updates need no wizard.
+- The Updates tab shows each Agent's state: up to date, queued, installing or ready to update.
+
 ## [3.0.1]
 
 - The ServerPulse logo and name in the header link back to the overview.

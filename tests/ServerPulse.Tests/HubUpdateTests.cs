@@ -1,0 +1,111 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
+using ServerPulse.Hub;
+
+namespace ServerPulse.Tests;
+
+public sealed class HubUpdateTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "sp-hubupd-" + Guid.NewGuid().ToString("N"));
+    private readonly byte[] _hubZip = Encoding.UTF8.GetBytes("pretend hub zip");
+    private readonly byte[] _agentZip = Encoding.UTF8.GetBytes("pretend agent zip");
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory))
+            Directory.Delete(_directory, true);
+    }
+
+    private static string Hex(byte[] data) => Convert.ToHexStringLower(SHA256.HashData(data));
+
+    private async Task<UpdateService> ReadyAsync(bool withHubAsset = true, string? hubHash = null, string current = "3.0.0")
+    {
+        var release = $$"""
+            {"tag_name":"v3.0.1","draft":false,"prerelease":false,"assets":[
+             {"name":"ServerPulse-Agent-3.0.1-win-x64.zip","browser_download_url":"https://github.com/dl/agent.zip"},
+             {{(withHubAsset ? """{"name":"ServerPulse-Hub-3.0.1-win-x64.zip","browser_download_url":"https://github.com/dl/hub.zip"},""" : "")}}
+             {"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/dl/sums.txt"}]}
+            """;
+        var sums = $"{Hex(_agentZip)}  ServerPulse-Agent-3.0.1-win-x64.zip\n{hubHash ?? Hex(_hubZip)}  ServerPulse-Hub-3.0.1-win-x64.zip\n";
+        var handler = new Stub(url => url.AbsolutePath switch
+        {
+            "/dl/agent.zip" => new ByteArrayContent(_agentZip),
+            "/dl/hub.zip" => new ByteArrayContent(_hubZip),
+            "/dl/sums.txt" => new StringContent(sums),
+            _ => new StringContent(release)
+        });
+        var service = new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, new FakeTimeProvider(DateTimeOffset.Parse("2026-12-19T00:00:00Z")), current);
+        await service.CheckAsync(CancellationToken.None);
+        return service;
+    }
+
+    private void InstallUpdater()
+    {
+        Directory.CreateDirectory(Path.Combine(_directory, "updates"));
+        File.WriteAllText(Path.Combine(_directory, "updates", "updater-installed.txt"), "installed");
+    }
+
+    [Fact]
+    public async Task WithoutTheUpdaterTheAdministratorIsToldToRunSetup()
+    {
+        var service = await ReadyAsync();
+        Assert.Contains("no updater", await service.RequestHubUpdateAsync(CancellationToken.None));
+        Assert.False(service.HubUpdate.UpdaterInstalled);
+    }
+
+    [Fact]
+    public async Task RequestHoldsTheVerifiedZipAndItsHash()
+    {
+        var service = await ReadyAsync();
+        InstallUpdater();
+        Assert.Null(await service.RequestHubUpdateAsync(CancellationToken.None));
+        Assert.True(service.HubUpdate.Pending);
+
+        var request = JsonDocument.Parse(File.ReadAllText(Path.Combine(_directory, "updates", "hub-update.request.json"))).RootElement;
+        Assert.Equal("3.0.1", request.GetProperty("version").GetString());
+        Assert.Equal(Hex(_hubZip), request.GetProperty("sha256").GetString());
+        var zip = request.GetProperty("zip").GetString()!;
+        Assert.Equal(_hubZip, await File.ReadAllBytesAsync(zip));
+        Assert.StartsWith(Path.Combine(_directory, "updates"), zip);
+        Assert.Contains("already waiting", await service.RequestHubUpdateAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task WrongChecksumOrMissingAssetCreatesNoRequest()
+    {
+        InstallUpdater();
+        var bad = await ReadyAsync(hubHash: new string('a', 64));
+        Assert.NotNull(await bad.RequestHubUpdateAsync(CancellationToken.None));
+        Assert.False(File.Exists(Path.Combine(_directory, "updates", "hub-update.request.json")));
+
+        var missing = await ReadyAsync(withHubAsset: false);
+        Assert.Contains("no verifiable Hub package", await missing.RequestHubUpdateAsync(CancellationToken.None));
+        var same = await ReadyAsync(current: "3.0.1");
+        Assert.Contains("No newer", await same.RequestHubUpdateAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task ResultFromTheScriptIsReported()
+    {
+        var service = await ReadyAsync();
+        InstallUpdater();
+        File.WriteAllText(Path.Combine(_directory, "updates", "hub-update.result.json"),
+            """{"state":"restored","version":"3.0.1","message":"The update failed. The previous version was put back.","finishedUtc":"2026-12-19T00:00:00Z"}""");
+        var state = service.HubUpdate;
+        Assert.Equal("restored", state.ResultState);
+        Assert.Contains("previous version", state.Message);
+
+        File.WriteAllText(Path.Combine(_directory, "updates", "hub-update.result.json"),
+            """{"state":"ok","version":"3.0.1","message":"Hub updated.","finishedUtc":"2026-12-19T00:00:00Z"}""");
+        Assert.Null(service.HubUpdate.ResultState);   // 3.0.1 is not the version that runs, so a success from an older attempt is hidden
+    }
+
+    private sealed class Stub(Func<Uri, HttpContent> respond) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = respond(request.RequestUri!) });
+    }
+}

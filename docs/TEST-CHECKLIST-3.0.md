@@ -55,6 +55,12 @@ The Hub only offers a *published* release newer than itself, and Agents only tru
 - [ ] Failure case: stop the Agent service manually right after pressing Update on another spare computer is not a valid test. Instead break a copy deliberately (a 3.0.1 build whose exe exits immediately) only if you want to see the rollback; the log should say it restored the previous version.
 - [ ] Then press **Update all**.
 
+## 6b. Update the Hub from the dashboard (3.0.2 and later)
+
+- [ ] Run the 3.0.2 Hub setup once; "ServerPulse Hub Updater" appears in Task Scheduler (runs as SYSTEM, repeats every minute) and `data\updates\updater-installed.txt` exists.
+- [ ] With a newer published release (3.0.3), Manage > Updates shows **Update the Hub to 3.0.3**. Press it: the page says it is ready, the dashboard disconnects for about half a minute, reconnects, and the Hub version is the new one. `C:\ProgramData\ServerPulse\update.log` has "[hub] ok".
+- [ ] Rollback: not testable without a broken build; if an update ever fails the log says "[hub] restored" and the Updates tab shows the reason.
+
 ## 7. Known gaps (not bugs)
 
 - Drive temperature, wear and hours stay "—" unless the Agent runs as LocalSystem or elevated.

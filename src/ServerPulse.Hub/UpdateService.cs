@@ -27,6 +27,12 @@ internal sealed record UpdateInfo(string CurrentVersion, string? LatestVersion, 
 
 internal sealed record AgentUpdateOffer(string Version, string Sha256);
 
+internal sealed record HubUpdateState(bool UpdaterInstalled, bool Pending, string? ResultState, string? ResultVersion, string? Message);
+
+internal sealed record HubUpdateRequest(string Version, string Zip, string Sha256, string RequestedUtc);
+
+internal sealed record HubUpdateResult(string State, string? Version, string? Message, string? FinishedUtc);
+
 /// <summary>
 /// Looks for a newer published release on GitHub and hands the Agent package to computers an administrator queued for update.
 /// The package is only ever used after its SHA-256 matches the release's SHA256SUMS.txt.
@@ -105,7 +111,10 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             {
                 var sums = await http.GetStringAsync(release.SumsUrl, cancellationToken);
                 if (FindHash(sums, release.PackageName) is { } hash)
+                {
                     release.Sha256 = hash;
+                    release.HubSha256 = FindHash(sums, release.HubName);
+                }
                 else
                     release = null;
             }
@@ -143,47 +152,120 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         await _download.WaitAsync(cancellationToken);
         try
         {
-            var folder = Path.Combine(dataDirectory, "updates");
-            Directory.CreateDirectory(folder);
-            var path = Path.Combine(folder, $"ServerPulse-Agent-{release.Version}-win-x64.zip");
-            if (File.Exists(path) && await HashAsync(path, cancellationToken) == release.Sha256)
-                return (new AgentUpdateOffer(release.Version, release.Sha256), path);
-
-            var temporary = path + ".download";
-            using (var response = await http.GetAsync(release.PackageUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
-            {
-                response.EnsureSuccessStatusCode();
-                if (response.Content.Headers.ContentLength > options.MaxPackageBytes)
-                    return null;
-                await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
-                await using var target = File.Create(temporary);
-                var buffer = new byte[81920];
-                long total = 0;
-                int read;
-                while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
-                {
-                    total += read;
-                    if (total > options.MaxPackageBytes)
-                        return null;
-                    await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                }
-            }
-
-            if (await HashAsync(temporary, cancellationToken) != release.Sha256)
-            {
-                File.Delete(temporary);
-                lock (_gate)
-                    _error = "The downloaded package did not match its published checksum, so it was discarded.";
-                return null;
-            }
-            File.Move(temporary, path, overwrite: true);
-            return (new AgentUpdateOffer(release.Version, release.Sha256), path);
+            var path = await DownloadVerifiedAsync(release.PackageUrl, $"ServerPulse-Agent-{release.Version}-win-x64.zip", release.Sha256, cancellationToken);
+            return path is null ? null : (new AgentUpdateOffer(release.Version, release.Sha256), path);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException)
         {
             lock (_gate)
                 _error = "Could not download the Agent package.";
             return null;
+        }
+        finally
+        {
+            _download.Release();
+        }
+    }
+
+    private string UpdatesFolder => Path.Combine(dataDirectory, "updates");
+
+    /// <summary>Downloads a release asset into data\updates, or returns the copy already there when it still matches. Null when it cannot be trusted.</summary>
+    private async Task<string?> DownloadVerifiedAsync(string url, string fileName, string sha256, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(UpdatesFolder);
+        var path = Path.Combine(UpdatesFolder, fileName);
+        if (File.Exists(path) && await HashAsync(path, cancellationToken) == sha256)
+            return path;
+
+        var temporary = path + ".download";
+        using (var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+        {
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength > options.MaxPackageBytes)
+                return null;
+            await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+            await using var target = File.Create(temporary);
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await source.ReadAsync(buffer, cancellationToken)) > 0)
+            {
+                total += read;
+                if (total > options.MaxPackageBytes)
+                    return null;
+                await target.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+            }
+        }
+
+        if (await HashAsync(temporary, cancellationToken) != sha256)
+        {
+            File.Delete(temporary);
+            lock (_gate)
+                _error = "The downloaded package did not match its published checksum, so it was discarded.";
+            return null;
+        }
+        File.Move(temporary, path, overwrite: true);
+        return path;
+    }
+
+    private string UpdaterMarker => Path.Combine(UpdatesFolder, "updater-installed.txt");
+    private string RequestFile => Path.Combine(UpdatesFolder, "hub-update.request.json");
+    private string ResultFile => Path.Combine(UpdatesFolder, "hub-update.result.json");
+
+    /// <summary>What the Manage page shows about updating this Hub: whether the SYSTEM-side updater exists, a pending request and the last outcome.</summary>
+    public HubUpdateState HubUpdate
+    {
+        get
+        {
+            HubUpdateResult? result = null;
+            try
+            {
+                if (File.Exists(ResultFile))
+                    result = JsonSerializer.Deserialize(File.ReadAllText(ResultFile), UpdateJson.Default.HubUpdateResult);
+            }
+            catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
+            {
+            }
+            // A success is shown for a day, and only while it is the version that runs; a failure stays until the next attempt.
+            var stale = result is { State: "ok" } && (result.Version != CurrentVersion
+                || !DateTimeOffset.TryParse(result.FinishedUtc, out var finished) || clock.GetUtcNow() - finished > TimeSpan.FromDays(1));
+            if (stale)
+                result = null;
+            return new HubUpdateState(File.Exists(UpdaterMarker), File.Exists(RequestFile), result?.State, result?.Version, result?.Message);
+        }
+    }
+
+    /// <summary>Downloads and checks the Hub package and leaves a request for the Hub Updater task. Null on success, otherwise a sentence for the administrator.</summary>
+    public async Task<string?> RequestHubUpdateAsync(CancellationToken cancellationToken)
+    {
+        Release release;
+        lock (_gate)
+        {
+            if (_latest is null || !IsNewer(_latest.Version, CurrentVersion))
+                return "No newer version is available.";
+            release = _latest;
+        }
+        if (release.HubUrl is null || release.HubSha256 is null)
+            return "That release has no verifiable Hub package. Use the Hub setup wizard.";
+        if (!File.Exists(UpdaterMarker))
+            return "This Hub has no updater yet. Run the Hub setup of this version once (it installs the updater), then use this button next time.";
+        if (File.Exists(RequestFile))
+            return "An update is already waiting to be applied.";
+
+        await _download.WaitAsync(cancellationToken);
+        try
+        {
+            var path = await DownloadVerifiedAsync(release.HubUrl, release.HubName, release.HubSha256, cancellationToken);
+            if (path is null)
+                return _error ?? "The Hub package could not be downloaded.";
+            File.Delete(ResultFile);
+            var request = new HubUpdateRequest(release.Version, path, release.HubSha256, clock.GetUtcNow().ToString("o"));
+            await File.WriteAllTextAsync(RequestFile, JsonSerializer.Serialize(request, UpdateJson.Default.HubUpdateRequest), cancellationToken);
+            return null;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or UnauthorizedAccessException)
+        {
+            return "Could not prepare the Hub package.";
         }
         finally
         {
@@ -208,7 +290,9 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         var sums = document.Assets?.FirstOrDefault(asset => asset.Name == "SHA256SUMS.txt");
         if (zip?.Url is not { } zipUrl || sums?.Url is not { } sumsUrl || !IsGitHubDownload(zipUrl) || !IsGitHubDownload(sumsUrl))
             return null;
-        return new Release(version, zipUrl, sumsUrl, zipName);
+        var hubName = $"ServerPulse-Hub-{version}-win-x64.zip";
+        var hub = document.Assets?.FirstOrDefault(asset => asset.Name == hubName);
+        return new Release(version, zipUrl, sumsUrl, zipName) { HubUrl = hub?.Url is { } hubUrl && IsGitHubDownload(hubUrl) ? hubUrl : null, HubName = hubName };
     }
 
     private static bool IsGitHubDownload(string url) =>
@@ -234,6 +318,9 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     internal sealed record Release(string Version, string PackageUrl, string SumsUrl, string PackageName)
     {
         public string Sha256 { get; set; } = "";
+        public string? HubUrl { get; init; }
+        public string HubName { get; init; } = "";
+        public string? HubSha256 { get; set; }
     }
 }
 
@@ -252,6 +339,9 @@ internal sealed class GitHubAsset
 }
 
 [JsonSerializable(typeof(GitHubRelease))]
+[JsonSerializable(typeof(HubUpdateRequest))]
+[JsonSerializable(typeof(HubUpdateResult))]
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, PropertyNameCaseInsensitive = true)]
 internal sealed partial class UpdateJson : JsonSerializerContext;
 
 internal sealed class UpdateCheckWorker(UpdateService updates, UpdateOptions options) : BackgroundService

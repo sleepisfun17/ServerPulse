@@ -64,6 +64,7 @@ jobs:
               if (-not (Test-Path "$folder/ServerPulse.$component.exe")) { throw "ServerPulse.$component.exe is missing from the publish output." }
               if (-not (Test-Path "$folder/appsettings.json")) { throw "appsettings.json is missing from the $component publish output." }
               Copy-Item Install-ServerPulse.ps1 $folder
+              if ($component -eq 'Hub') { Copy-Item Apply-HubUpdate.ps1 $folder }
               Compress-Archive -Path "$folder/*" -DestinationPath "dist/ServerPulse-$component-$version-win-x64.zip"
           }
 

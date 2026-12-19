@@ -53,6 +53,9 @@ CloseApplications=no
 Source: "{#SourceDir}\ServerPulse.{#Component}.exe"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "{#SourceDir}\appsettings.json"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\Install-ServerPulse.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+#if Component == "Hub"
+Source: "..\Apply-HubUpdate.ps1"; DestDir: "{tmp}"; Flags: dontcopy
+#endif
 
 #if Component == "Hub"
 [Tasks]
@@ -71,9 +74,16 @@ Filename: "notepad.exe"; Parameters: """{app}\data\install-code.txt"""; Descript
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Stop-Service -Name 'ServerPulse.{#Component}' -ErrorAction SilentlyContinue; & sc.exe delete 'ServerPulse.{#Component}'"""; Flags: runhidden; RunOnceId: "RemoveService"
 
+#if Component == "Hub"
+Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Unregister-ScheduledTask -TaskName 'ServerPulse Hub Updater' -Confirm:$false -ErrorAction SilentlyContinue"""; Flags: runhidden;
+#endif
+
 [UninstallDelete]
 Type: files; Name: "{app}\ServerPulse.{#Component}.exe"
 Type: files; Name: "{app}\Install-ServerPulse.ps1"
+#if Component == "Hub"
+Type: files; Name: "{app}\Apply-HubUpdate.ps1"
+#endif
 
 [Code]
 var
@@ -180,6 +190,9 @@ begin
   ExtractTemporaryFile('ServerPulse.{#Component}.exe');
   ExtractTemporaryFile('appsettings.json');
   ExtractTemporaryFile('Install-ServerPulse.ps1');
+#if Component == "Hub"
+  ExtractTemporaryFile('Apply-HubUpdate.ps1');
+#endif
   Staged := True;
 end;
 

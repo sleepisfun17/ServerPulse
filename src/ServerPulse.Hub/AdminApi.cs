@@ -17,7 +17,7 @@ internal sealed record RenameRequest(string? DisplayName, string? Group = null);
 internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
     long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null,
-    Dictionary<string, string>? AgentVersions = null);
+    Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null);
 internal sealed record ErrorMessage(string Error);
 internal sealed record PingRequest(string? Name, string? Address);
 internal sealed record VersionInfo(string HubVersion, string? LatestVersion);
@@ -109,7 +109,8 @@ internal static class AdminApi
             return Results.Json(new ManageState([.. machines.Machines], [.. machines.Pending], [.. users.List()], users.RequireViewerLogin,
                     services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds, [.. services.GetRequiredService<PingTargets>().All],
                     store.GetNodes().Where(node => node.Latest?.System?.AgentVersion is not null)
-                        .ToDictionary(node => node.Hostname, node => node.Latest!.System!.AgentVersion!, StringComparer.OrdinalIgnoreCase)),
+                        .ToDictionary(node => node.Hostname, node => node.Latest!.System!.AgentVersion!, StringComparer.OrdinalIgnoreCase),
+                    services.GetService<UpdateService>()?.HubUpdate),
                 HubJson.Context.ManageState);
         });
 
@@ -149,6 +150,11 @@ internal static class AdminApi
             store.UpdateMetadata(ComputerNames.Normalize(name), MachineRegistry.Clean(request.DisplayName), MachineRegistry.Clean(request.Group));
             return Results.NoContent();
         });
+
+        admin.MapPost("/hub/update", async (UpdateService updates, CancellationToken cancellationToken) =>
+            await updates.RequestHubUpdateAsync(cancellationToken) is { } problem
+                ? Error(problem, StatusCodes.Status409Conflict)
+                : Results.StatusCode(StatusCodes.Status202Accepted));
 
         admin.MapPost("/updates/check", async (UpdateService updates, CancellationToken cancellationToken) =>
         {

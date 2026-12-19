@@ -648,6 +648,37 @@ if ([IO.File]::Exists($backup)) {
     catch { Write-Warning "Remove the previous executable at '$backup' when convenient." }
 }
 
+# The Hub runs as an account that may not replace its own files or restart its own service, so updating it from the dashboard
+# is done by a small SYSTEM task that only acts when the Hub leaves a verified request in its data folder (see Apply-HubUpdate.ps1).
+function Register-HubUpdater {
+    $source = [IO.Path]::Combine($PSScriptRoot, 'Apply-HubUpdate.ps1')
+    if (![IO.File]::Exists($source)) { Write-Output 'Apply-HubUpdate.ps1 was not found next to the installer; updating the Hub from the dashboard stays off.'; return }
+    Write-ProgressStep 94 'Registering the Hub updater task...'
+    $target = [IO.Path]::Combine($destination, 'Apply-HubUpdate.ps1')
+    if ($source -ine $target) { [IO.File]::Copy($source, $target, $true) }
+    $configured = if ($serviceOverrides.ContainsKey('Hub__DataPath')) { $serviceOverrides['Hub__DataPath'] } else { $settings.Hub.DataPath }
+    $dataDirectory = if ([string]::IsNullOrWhiteSpace($configured)) { [IO.Path]::Combine($destination, 'data') } else { [IO.Path]::GetFullPath([IO.Path]::Combine($destination, $configured)) }
+    $updates = [IO.Path]::Combine($dataDirectory, 'updates')
+    $null = [IO.Directory]::CreateDirectory($updates)
+    # The Hub service account must be able to leave requests here; the script itself and the install folder stay administrator-only.
+    $acl = Get-Acl -LiteralPath $updates
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($accountSid, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    Set-Acl -LiteralPath $updates -AclObject $acl
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -InstallDirectory "{1}" -DataDirectory "{2}" -ServiceName {3}' -f $target, $destination, $dataDirectory, $serviceName
+    $action = New-ScheduledTaskAction -Execute ([IO.Path]::Combine($env:SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')) -Argument $arguments
+    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
+    $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+    $taskSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -MultipleInstances IgnoreNew -StartWhenAvailable
+    $null = Register-ScheduledTask -TaskName 'ServerPulse Hub Updater' -Action $action -Trigger $trigger -Principal $principal -Settings $taskSettings -Force
+    [IO.File]::WriteAllText([IO.Path]::Combine($updates, 'updater-installed.txt'), "installed $([DateTime]::UtcNow.ToString('o'))")
+    Write-Output 'Registered the "ServerPulse Hub Updater" task (runs as SYSTEM, acts only on a request from the Hub).'
+}
+
+if ($Component -eq 'Hub' -and !$CheckOnly) {
+    try { Register-HubUpdater }
+    catch { Write-Output "The Hub updater task could not be registered: $($_.Exception.Message). Updating the Hub from the dashboard stays off." }
+}
+
 if ($Component -eq 'Hub' -and $settings.Hub.Tls -and $settings.Hub.Tls.SelfSigned -and !$settings.Kestrel.Endpoints -and !$settings.Urls) {
     Write-ProgressStep 96 'Configuring Windows Firewall...'
     $tlsPort = if ($settings.Hub.Tls.Port) { [int] $settings.Hub.Tls.Port } else { 7043 }

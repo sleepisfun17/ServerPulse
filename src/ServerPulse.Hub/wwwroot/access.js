@@ -332,7 +332,7 @@ function addUserForm() {
 function updateStatus(update) {
   if (!update?.enabled) return "Update checks are turned off (Hub:Updates:Enabled in the Hub settings).";
   if (update.error) return update.error;
-  if (update.available) return `Version ${update.latestVersion} is available. This Hub runs ${update.currentVersion}. Update the Hub first with its setup wizard, then the computers here.`;
+  if (update.available) return `Version ${update.latestVersion} is available. This Hub runs ${update.currentVersion}. Update the Hub first, then the computers below.`;
   if (update.latestVersion) return `Up to date: this Hub runs ${update.currentVersion}, the latest release.`;
   return "Not checked yet. The Hub checks GitHub once a day.";
 }
@@ -399,10 +399,36 @@ function accountsTab() {
   return [accounts.heading, accounts.list, element("h3", null, "Add an account"), addUserForm()];
 }
 
+// Updating the Hub itself: the Hub prepares a verified package and a SYSTEM task installed by the Hub setup swaps the files.
+function hubUpdateBlock() {
+  const update = manage.update;
+  const hub = manage.hubUpdate;
+  const parts = [];
+  if (hub?.resultState && hub.resultState !== "ok") {
+    parts.push(element("p", "form-error", hub.message ?? "The last Hub update did not finish."));
+  } else if (hub?.resultState === "ok") {
+    parts.push(element("p", "update-status", `The Hub was updated to ${hub.resultVersion}.`));
+  }
+  if (!update?.available) return parts;
+  if (hub?.pending) {
+    parts.push(element("p", "update-status", "The Hub update is ready. It is applied within a minute: the Hub restarts and this page reconnects. If the new version does not stay running, the old one is put back."));
+  } else if (hub?.updaterInstalled) {
+    const actions = element("div", "inline-form");
+    actions.append(button(`Update the Hub to ${update.latestVersion}`, "primary", async () => {
+      if (await askConfirm("The Hub restarts for about half a minute. Agents keep collecting and reconnect on their own.", "Update the Hub")) act("POST", "/api/admin/hub/update");
+    }));
+    parts.push(actions);
+  } else {
+    parts.push(element("p", "muted quiet-detail", "To update this Hub from here, run the Hub setup of the newest version once; it installs a small updater. After that this button does the rest."));
+  }
+  return parts;
+}
+
 function updatesTab() {
   const update = manage.update;
   const parts = [element("h3", null, "Version"), element("p", "update-status", updateStatus(update))];
   if (update?.checkedUtc) parts.push(element("p", "muted quiet-detail", `Last checked ${new Date(update.checkedUtc).toLocaleString()}.`));
+  parts.push(...hubUpdateBlock());
   const actions = element("div", "inline-form");
   if (update?.enabled) actions.append(button("Check now", "", () => act("POST", "/api/admin/updates/check")));
   if (update?.available && manage.machines.length) {
