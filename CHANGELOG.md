@@ -1,5 +1,11 @@
 # Changelog
 
+## [3.0.1]
+
+- The ServerPulse logo and name in the header link back to the overview.
+- Dropdowns (disk, network, GPU and sensor pickers, Manage) look the same in both themes, with a chevron and a themed option list instead of the system control.
+- Detail page layout: Temperatures is a full-width table (sensor, type, temperature) instead of a tall card, the small panels below it share one height, and a unit such as "°C" never wraps onto its own line.
+
 ## [3.0.0]
 
 **Update the Hub first.** Agents of this version send schema version 4, which a 2.x Hub rejects. A 2.x Agent keeps working against this Hub.
