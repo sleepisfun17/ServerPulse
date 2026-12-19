@@ -51,7 +51,7 @@ Found on 2026-12-19 from headless Edge screenshots at 390, 800, 1100 and 1440 px
 
 Compared against the user's Beszel overview and detail screenshots. Build in this order; each phase ships on its own and keeps old Agents working (new Agent fields stay optional, gated on a schema version).
 
-1. **Overview and detail as separate views.**
+1. **Overview and detail as separate views (built 2026-12-19; Agent IP and version in the header wait for phase 4).**
    - Overview page: machine cards only, grouped by Group, in the saved order. Clicking a card opens a detail view at its own address (`#/node/<name>`), with Back and browser back both returning to the overview, and the overview scroll position kept.
    - Detail view uses the full width: charts in a 2-column grid, then full-width tables (Drives, Physical drives / S.M.A.R.T., Services, role panels) below instead of the narrow sidebar.
    - Detail header on one line: status, IP address, uptime, OS, CPU model, total RAM, Agent version. Only facts the Agent reports; nothing invented.

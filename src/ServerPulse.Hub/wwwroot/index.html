@@ -31,6 +31,7 @@
 
   <main>
     <noscript><p class="notice">Enable JavaScript to view live server metrics.</p></noscript>
+    <div id="overview-view">
     <section aria-labelledby="overview-title">
       <div class="section-heading">
         <h1 id="overview-title">Server overview</h1>
@@ -51,8 +52,10 @@
       </details>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
+    </div>
 
     <section id="node-detail" class="node-detail" aria-labelledby="detail-name" hidden>
+      <a id="back-link" class="back-link" href="#/">&larr; All computers</a>
       <div class="section-heading detail-heading">
         <div>
           <div class="detail-title">
@@ -266,7 +269,7 @@
   </dialog>
 
   <template id="node-card-template">
-    <button class="node-card" type="button" aria-pressed="false" aria-controls="node-detail">
+    <button class="node-card" type="button">
       <span class="card-header">
         <span class="card-identity">
           <span class="hostname"></span>

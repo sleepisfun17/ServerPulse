@@ -13,7 +13,11 @@ const nodes = new Map();
 const history = new Map();
 const cards = new Map();
 const deviceChoices = new Map(Object.entries(getPref("devices", {})));
-let selectedHostname = getPref("host");
+let selectedHostname = null;
+let view = "overview";
+let lastOpenedHost = null;
+let pendingScroll = null;
+let overviewScroll = 0;
 const rangeMs = { "1h": 60 * 60 * 1000, "24h": 24 * 60 * 60 * 1000, "7d": 7 * 24 * 60 * 60 * 1000, "30d": 30 * 24 * 60 * 60 * 1000 };
 let range = Object.hasOwn(rangeMs, getPref("range")) ? getPref("range") : "1h";
 let chartStartTime;
@@ -107,12 +111,33 @@ function lastSeen(node) {
   return node.lastSeenUtc ? `Last seen ${localTimestamp(node.lastSeenUtc)}` : "Awaiting first report";
 }
 
+// The address decides what is shown: "#/" is the overview, "#/node/<name>" one computer. Back and forward work as in any site.
+function routeHost() {
+  const match = /^#\/node\/(.+)$/.exec(location.hash);
+  if (!match) return null;
+  try { return decodeURIComponent(match[1]); } catch { return null; }
+}
+
 function selectNode(hostname) {
-  if (!nodes.has(hostname) || selectedHostname === hostname) return;
-  selectedHostname = hostname;
-  setPref("host", hostname);
+  if (!nodes.has(hostname)) return;
+  location.hash = `#/node/${encodeURIComponent(hostname)}`;
+}
+
+function applyRoute() {
+  const host = routeHost();
+  if (host) {
+    if (view === "overview") overviewScroll = window.scrollY;
+    view = "node";
+    selectedHostname = host;
+    lastOpenedHost = host;
+    pendingScroll = 0;
+  } else {
+    view = "overview";
+    pendingScroll = overviewScroll;
+  }
   queueRender(true);
 }
+window.addEventListener("hashchange", applyRoute);
 
 // A display name set by an administrator wins, then the full computer name, then what Windows reports (15 characters at most).
 const labelOf = (node) => node.displayName || node.fullName || node.hostname;
@@ -172,7 +197,6 @@ function layoutNodeCards(ordered) {
 
 function renderCard(node) {
   const card = cards.get(node.hostname) ?? makeCard(node.hostname);
-  card.setAttribute("aria-pressed", String(node.hostname === selectedHostname));
   card.dataset.status = node.status;
   card.querySelector(".hostname").textContent = labelOf(node);
   card.querySelector(".role").textContent = roleNames.get(node.nodeRole.toLowerCase()) ?? node.nodeRole;
@@ -405,40 +429,51 @@ function healthBadge(health) {
 }
 
 function drivesPanel(latest) {
-  const panel = element("section", "panel side-panel");
+  const panel = element("section", "panel side-panel wide-panel");
   panel.append(element("h3", null, "Drives"));
-  const list = element("ul", "drive-list");
-  for (const disk of latest.disks) {
-    const row = element("li", "drive-row");
-    const head = element("div", "hardware-head");
-    const value = element("span", "drive-percent", percent(disk.usedPercent));
-    value.dataset.warning = String(disk.usedPercent > thresholds.drivePercent);
-    head.append(element("strong", null, disk.drive), element("span", "hardware-sub", `${gigabytes(disk.freeGb)} free of ${gigabytes(disk.totalGb)}`), value);
-    row.append(head, usageBar(disk.usedPercent, thresholds.drivePercent));
-    list.append(row);
-  }
-  panel.append(list);
-  const physical = latest.physicalDisks ?? [];
-  if (physical.length) {
-    const unhealthy = physical.filter((disk) => disk.health && disk.health !== "Healthy");
-    const details = element("details", "physical-drives");
-    details.open = unhealthy.length > 0;
-    const summary = element("summary", null, unhealthy.length
-      ? `${count(physical.length)} physical drives · ${count(unhealthy.length)} need attention`
-      : `${count(physical.length)} physical drives${physical.every((disk) => disk.health === "Healthy") ? " · all healthy" : ""}`);
-    details.append(summary);
-    for (const disk of physical) {
-      const row = hardwareRow(disk.name, "", null, [
-        [disk.mediaType, Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : null, Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : null].filter(Boolean).join(" · "),
-        [Number.isFinite(disk.wearPercent) ? `Wear ${percent(disk.wearPercent)}` : null,
-          Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h powered on` : null,
-          disk.readErrors || disk.writeErrors ? `Errors ${count(disk.readErrors ?? 0)} read / ${count(disk.writeErrors ?? 0)} write` : null].filter(Boolean).join(" · ")
-      ]);
-      row.querySelector(".hardware-head").append(healthBadge(disk.health));
-      details.append(row);
-    }
-    panel.append(details);
-  }
+  const rows = latest.disks.map((disk) => [
+    [disk.drive],
+    ["", "used-cell"],
+    [gigabytes(disk.freeGb), "number"], [gigabytes(disk.totalGb), "number"],
+    [throughput(disk.readMbPerSecond), "number"], [throughput(disk.writeMbPerSecond), "number"]
+  ]);
+  const grid = table([["Drive"], ["Used"], ["Free", "number"], ["Total", "number"], ["Read", "number"], ["Write", "number"]], rows);
+  // A bar beside the percentage keeps the "how full" reading quick to scan.
+  [...grid.querySelectorAll("tbody tr")].forEach((row, index) => {
+    const disk = latest.disks[index];
+    const inner = element("div", "used-line");
+    const text = element("span", disk.usedPercent > thresholds.drivePercent ? "metric-high" : null, percent(disk.usedPercent));
+    inner.append(usageBar(disk.usedPercent, thresholds.drivePercent), text);
+    row.cells[1].append(inner);
+  });
+  panel.append(grid);
+  return panel;
+}
+
+function physicalDrivesPanel(physical) {
+  const panel = element("section", "panel side-panel wide-panel");
+  panel.append(element("h3", null, "Physical drives"));
+  const rows = physical.map((disk) => {
+    const badge = healthBadge(disk.health);
+    const cell = element("span");
+    cell.append(badge);
+    return [
+      [disk.name],
+      [disk.mediaType ?? "—"],
+      [Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : "—", "number"],
+      [disk.health ?? "Unknown", "health"],
+      [Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—", "number"],
+      [Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h` : "—", "number"],
+      [Number.isFinite(disk.wearPercent) ? percent(disk.wearPercent) : "—", "number"],
+      [disk.readErrors || disk.writeErrors ? `${count(disk.readErrors ?? 0)} / ${count(disk.writeErrors ?? 0)}` : "0", "number"]
+    ];
+  });
+  const grid = table([["Drive"], ["Type"], ["Size", "number"], ["Health"], ["Temp", "number"], ["Powered on", "number"], ["Wear", "number"], ["Errors r/w", "number"]], rows);
+  [...grid.querySelectorAll("tbody tr")].forEach((row, index) => {
+    const cell = row.cells[3];
+    cell.replaceChildren(healthBadge(physical[index].health));
+  });
+  panel.append(grid);
   return panel;
 }
 
@@ -497,6 +532,7 @@ function renderHardware(node) {
   lastHardwareKey = key;
   const panels = [];
   if (latest?.disks?.length) panels.push(drivesPanel(latest));
+  if (latest?.physicalDisks?.length) panels.push(physicalDrivesPanel(latest.physicalDisks));
   if (latest?.gpus?.length) panels.push(gpuPanel(latest.gpus));
   if (latest) panels.push(temperaturesPanel(latest));
   if (latest?.extras) {
@@ -588,7 +624,9 @@ function renderDetail(node) {
   byId("node-detail").hidden = false;
   byId("detail-name").textContent = labelOf(node);
   setBadge(byId("detail-status"), node.status);
-  byId("detail-meta").textContent = latest ? [latest.osVersion, uptime(latest.uptimeSeconds), lastSeen(node)].join(" · ") : lastSeen(node);
+  byId("detail-meta").textContent = latest ? [
+    latest.osVersion, latest.extras?.cpuModel, Number.isFinite(latest.memory?.totalGb) ? `${gigabytes(latest.memory.totalGb)} RAM` : null,
+    uptime(latest.uptimeSeconds), lastSeen(node)].filter(Boolean).join(" · ") : lastSeen(node);
   byId("detail-name").title = node.fullName && node.fullName !== node.hostname ? `${node.fullName} (reports as ${node.hostname})` : node.hostname;
   const roles = rolesFor(node);
   const points = history.get(node.hostname) ?? [];
@@ -638,10 +676,20 @@ function queueRender(renderChartsToo) {
     const ordered = sortedNodes();
     for (const node of ordered) renderCard(node);
     layoutNodeCards(ordered);
-    const selected = nodes.get(selectedHostname);
+    const showDetail = view === "node";
+    byId("overview-view").hidden = showDetail;
+    const selected = showDetail ? nodes.get(selectedHostname) : null;
     if (selected) renderDetail(selected);
     else byId("node-detail").hidden = true;
+    // A link to a computer that does not exist (any more) falls back to the overview.
+    if (showDetail && nodes.size && !selected) location.replace("#/");
+    document.title = selected ? `${labelOf(selected)} · ServerPulse` : "ServerPulse";
     chartsNeedRender = false;
+    if (pendingScroll !== null) {
+      window.scrollTo(0, pendingScroll);
+      if (!showDetail && lastOpenedHost) cards.get(lastOpenedHost)?.focus({ preventScroll: true });
+      pendingScroll = null;
+    }
   });
 }
 
@@ -922,7 +970,6 @@ function connect() {
       card.remove();
       cards.delete(hostname);
     }
-    if (!nodes.has(selectedHostname)) selectedHostname = nodes.keys().next().value;
     operations.setSnapshot(data.activeAlerts);
     trimHistory();
     setConnection("live", "Live connection");
@@ -959,6 +1006,7 @@ function connect() {
 }
 
 const access = await startAccess();
+applyRoute();
 if (!access.locked) connect();
 
 // Hidden tabs skip the redraw; returning to the tab redraws at once.
