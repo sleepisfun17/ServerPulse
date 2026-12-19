@@ -23,7 +23,7 @@ internal sealed class UpdateOptions
 }
 
 internal sealed record UpdateInfo(string CurrentVersion, string? LatestVersion, bool Available, DateTimeOffset? CheckedUtc, string? Error,
-    string[] Queued, bool Enabled);
+    string[] Queued, bool Enabled, string[]? Installing = null);
 
 internal sealed record AgentUpdateOffer(string Version, string Sha256);
 
@@ -37,6 +37,7 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     private readonly object _gate = new();
     private readonly HashSet<string> _queued = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _download = new(1, 1);
+    private readonly Dictionary<string, DateTimeOffset> _delivered = new(StringComparer.OrdinalIgnoreCase);
     private Release? _latest;
     private DateTimeOffset? _checkedUtc;
     private string? _error;
@@ -52,7 +53,8 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             {
                 var available = _latest is not null && IsNewer(_latest.Version, CurrentVersion);
                 return new UpdateInfo(CurrentVersion, _latest?.Version, available, _checkedUtc, _error,
-                    [.. _queued.Order(StringComparer.OrdinalIgnoreCase)], options.Enabled);
+                    [.. _queued.Order(StringComparer.OrdinalIgnoreCase)], options.Enabled,
+                    [.. _delivered.Where(pair => clock.GetUtcNow() - pair.Value < TimeSpan.FromMinutes(10)).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)]);
             }
         }
     }
@@ -72,6 +74,13 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     {
         lock (_gate)
             _queued.Remove(hostname);
+    }
+
+    /// <summary>An Agent has taken the package: until it reports the new version it counts as installing for a few minutes.</summary>
+    public void MarkDelivered(string hostname)
+    {
+        lock (_gate)
+            _delivered[hostname] = clock.GetUtcNow();
     }
 
     public bool IsQueued(string hostname)

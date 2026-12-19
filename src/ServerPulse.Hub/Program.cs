@@ -223,6 +223,7 @@ app.MapGet("/api/agent/update/package", async (string? hostname, HttpRequest req
     if (await updates.GetOfferAsync(hostname, cancellationToken) is not { } offer)
         return Results.NotFound();
     updates.Unqueue(hostname);
+    updates.MarkDelivered(hostname);
     return Results.File(offer.Path, "application/zip");
 });
 // Lets the dashboard tell which Agents are older than this Hub or than the newest published release.

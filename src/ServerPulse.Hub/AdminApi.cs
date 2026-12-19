@@ -16,7 +16,8 @@ internal sealed record ApproveRequest(string? DisplayName);
 internal sealed record RenameRequest(string? DisplayName, string? Group = null);
 internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
-    long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null);
+    long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null,
+    Dictionary<string, string>? AgentVersions = null);
 internal sealed record ErrorMessage(string Error);
 internal sealed record PingRequest(string? Name, string? Address);
 internal sealed record VersionInfo(string HubVersion, string? LatestVersion);
@@ -106,7 +107,9 @@ internal static class AdminApi
         {
             response.Headers.CacheControl = "no-store";
             return Results.Json(new ManageState([.. machines.Machines], [.. machines.Pending], [.. users.List()], users.RequireViewerLogin,
-                    services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds, [.. services.GetRequiredService<PingTargets>().All]),
+                    services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds, [.. services.GetRequiredService<PingTargets>().All],
+                    store.GetNodes().Where(node => node.Latest?.System?.AgentVersion is not null)
+                        .ToDictionary(node => node.Hostname, node => node.Latest!.System!.AgentVersion!, StringComparer.OrdinalIgnoreCase)),
                 HubJson.Context.ManageState);
         });
 

@@ -199,11 +199,33 @@ function alertEditor(machine) {
   return details;
 }
 
+const sameName = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+function versionAtLeast(version, target) {
+  const left = String(version).split(".").map(Number);
+  const right = String(target).split(".").map(Number);
+  for (let i = 0; i < Math.max(left.length, right.length); i++) {
+    const difference = (left[i] ?? 0) - (right[i] ?? 0);
+    if (difference) return difference > 0;
+  }
+  return true;
+}
+
+// What an Agent is doing about the newest release: done, waiting for its next check, installing, or ready to be told.
+function updateState(machine) {
+  const update = manage.update;
+  const reported = Object.entries(manage.agentVersions ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
+  if (!update?.latestVersion) return { text: reported ? `Agent ${reported}` : "" };
+  if (reported && versionAtLeast(reported, update.latestVersion)) return { text: `Up to date (${reported})` };
+  if (update.queued?.some((name) => sameName(name, machine.name))) return { text: "Update queued: the Agent picks it up within a minute or two" };
+  if (update.installing?.some((name) => sameName(name, machine.name))) return { text: "Installing: the Agent is restarting" };
+  return { text: reported ? `Agent ${reported}` : "", canUpdate: update.available };
+}
+
 function updateControl(machine) {
-  if (!manage.update?.available) return null;
-  const queued = manage.update.queued?.some((name) => name.toLowerCase() === machine.name.toLowerCase());
-  return queued ? element("span", "muted quiet-detail", "Update queued")
-    : button("Update", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`));
+  const state = updateState(machine);
+  if (state.canUpdate) return button("Update", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`));
+  return state.text ? element("span", "muted quiet-detail", state.text) : null;
 }
 
 function ensureGroupDatalist() {
@@ -389,11 +411,11 @@ function updatesTab() {
     }));
   }
   if (actions.childElementCount) parts.push(actions);
-  if (update?.available) {
+  if (update?.latestVersion) {
     const list = section("Computers");
     for (const machine of manage.machines) {
       const row = element("li", "manage-row");
-      row.append(rowHead(machine.displayName ?? machine.name, machine.displayName ? machine.name : null), updateControl(machine));
+      row.append(rowHead(machine.displayName ?? machine.name, machine.displayName ? machine.name : null), ...[updateControl(machine)].filter(Boolean));
       list.list.append(row);
     }
     parts.push(list.heading, list.list);
