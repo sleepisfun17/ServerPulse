@@ -21,6 +21,7 @@ internal static class Dashboard
         MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
         MapAsset(app, "/chartjs-color-LICENSE.md", "chartjs-color-LICENSE.md", "text/plain; charset=utf-8");
+        MapAsset(app, "/favicon.svg", "favicon.svg", "image/svg+xml");
     }
 
     public static async Task StreamAsync(HttpContext context, NodeStore store, IHostApplicationLifetime lifetime)
@@ -105,7 +106,7 @@ internal static class Dashboard
 }
 
 internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest,
-    string? DisplayName = null, string? FullName = null);
+    string? DisplayName = null, string? FullName = null, string? Group = null, int? SortOrder = null);
 internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
     DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds);
 internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent);
@@ -183,6 +184,7 @@ internal static class HubJson
 [JsonSerializable(typeof(ViewModeRequest))]
 [JsonSerializable(typeof(ApproveRequest))]
 [JsonSerializable(typeof(RenameRequest))]
+[JsonSerializable(typeof(ReorderRequest))]
 [JsonSerializable(typeof(UpdateInfo))]
 [JsonSerializable(typeof(AgentUpdateOffer))]
 [JsonSerializable(typeof(AlertThresholds))]

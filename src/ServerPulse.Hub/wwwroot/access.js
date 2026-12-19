@@ -206,11 +206,49 @@ function updateControl(machine) {
     : button("Update", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`));
 }
 
+function ensureGroupDatalist() {
+  let list = document.getElementById("manage-groups-list");
+  if (!list) {
+    list = document.createElement("datalist");
+    list.id = "manage-groups-list";
+    document.body.append(list);
+  }
+  const names = new Set(["Servers", "Main PC", "Work PC"]);
+  for (const m of manage.machines ?? []) if (m.group) names.add(m.group);
+  list.replaceChildren(...[...names].map((name) => {
+    const opt = document.createElement("option");
+    opt.value = name;
+    return opt;
+  }));
+}
+
+function moveMachine(index, delta) {
+  const list = (manage.machines ?? []).map((m) => m.name);
+  const target = index + delta;
+  if (target < 0 || target >= list.length) return;
+  [list[index], list[target]] = [list[target], list[index]];
+  act("PUT", "/api/admin/machines/order", { order: list });
+}
+
 function machineRow(machine) {
+  ensureGroupDatalist();
+  const list = manage.machines ?? [];
+  const index = list.findIndex((m) => m.name === machine.name);
   const row = element("li", "manage-row");
   const input = textField("text", machine.displayName, "Display name", `Display name for ${machine.name}`, 64);
-  row.append(rowHead(machine.name, machine.role), input,
-    button("Save name", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value })));
+  const groupInput = textField("text", machine.group, "Group (optional)", `Group for ${machine.name}`, 40);
+  groupInput.setAttribute("list", "manage-groups-list");
+  const orderWrap = element("span", "order-buttons");
+  const up = button("↑", "", () => moveMachine(index, -1));
+  up.setAttribute("aria-label", `Move ${machine.name} up`);
+  up.disabled = index <= 0;
+  const down = button("↓", "", () => moveMachine(index, 1));
+  down.setAttribute("aria-label", `Move ${machine.name} down`);
+  down.disabled = index < 0 || index >= list.length - 1;
+  orderWrap.append(up, down);
+  row.append(rowHead(machine.name, machine.role), input, groupInput,
+    button("Save", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value, group: groupInput.value })),
+    orderWrap);
   const update = updateControl(machine);
   if (update) row.append(update);
   row.append(button("Remove", "danger", async () => {

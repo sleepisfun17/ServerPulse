@@ -47,6 +47,32 @@ Found on 2026-12-19 from headless Edge screenshots at 390, 800, 1100 and 1440 px
 4. **Manage dialog (preview first).** Tabs: Computers, Accounts, Updates, Settings. Computer rows: name, display name, Save, Remove, Update, and an "Alert levels" expander with labelled fields. Accounts rows match the computer rows. Updates tab holds the version status and "Check now" / "Update all".
 5. **Check.** Screenshots at phone and desktop width in dark and light after the change, plus one real-browser pass by the user.
 
+#### 3.1 Beszel-style layout and features (planned 2026-12-19)
+
+Compared against the user's Beszel overview and detail screenshots. Build in this order; each phase ships on its own and keeps old Agents working (new Agent fields stay optional, gated on a schema version).
+
+1. **Overview and detail as separate views.**
+   - Overview page: machine cards only, grouped by Group, in the saved order. Clicking a card opens a detail view at its own address (`#/node/<name>`), with Back and browser back both returning to the overview, and the overview scroll position kept.
+   - Detail view uses the full width: charts in a 2-column grid, then full-width tables (Drives, Physical drives / S.M.A.R.T., Services, role panels) below instead of the narrow sidebar.
+   - Detail header on one line: status, IP address, uptime, OS, CPU model, total RAM, Agent version. Only facts the Agent reports; nothing invented.
+2. **Compact cards with colored bars.**
+   - Each card: CPU, Memory, fullest Disk, GPU (when present) as horizontal bars colored by level (normal / near / over the machine's own alert level, using tokens), plus Net throughput, hottest temperature, uptime and Agent version.
+   - Show a row only when it has data (no empty Battery or Services rows, unlike Beszel).
+   - An optional list (table) layout toggle for many machines, remembered per browser.
+   - Filter box on the overview (name, display name, group), with Ctrl+K to focus it; keyboard shortcuts ignore typing in inputs.
+   - Bell button on each card (administrators only) opens that machine's alert levels directly.
+3. **Chart polish.**
+   - Average / Max toggle on 24 h, 7 d and 30 d (history already stores both).
+   - Memory chart can show GB as well as %; light area fill under lines; consistent hover tooltips across charts.
+4. **Agent system facts (schema 4, optional fields).**
+   - Primary IPv4 address(es), total RAM, Agent version, boot time; battery percent and charging state on laptops.
+   - Hub shows the Agent version per machine and an "update available" badge when it is older than the latest release.
+5. **Full S.M.A.R.T. table.**
+   - Per physical drive: model, interface (NVMe / SATA / USB), capacity, health, temperature, power-on hours, power cycles, wear, read/write errors. Power cycles is new in the Agent; the rest is already collected (temperature and wear need the Agent running as LocalSystem).
+6. **Ping monitors (Hub side).**
+   - Administrators add targets (router, 1.1.1.1, a NAS); the Hub pings each every 30 s and records latency and packet loss in the history database, with a chart and an optional alert when a target is down. LAN/known targets only; no scanning.
+7. **Check.** Unit tests for new endpoints and schema 4; DevTools-protocol screenshots (390 px phone, 1440 px desktop, dark and light, overview, detail, Manage); then the user's real-browser pass on the home server.
+
 #### 2.3 History (about 30 days): built, waiting for a browser check
 
 - One SQLite database, `data/serverpulse.db` (Microsoft.Data.Sqlite; commit the lock files). WAL mode, writes batched every few seconds off the ingest path.
@@ -109,7 +135,7 @@ Settled 2026-12-18: the repository goes public before 2.7; CPU temperature comes
 
 ## Open work
 
-- Setup wizards: while the install runs on the Ready page, the only feedback is the Install button reading "Installing...": no progress bar, no step text. Show progress (for example the current step from the install script: stopping the service, copying files, starting, waiting for the Hub) and keep the wizard responsive. Reported 2026-12-19; the user will pick this up later.
+- Setup wizards now show a progress page with step text (built 2026-12-19); still to confirm on a real install that the bar advances and the window stays responsive.
 
 - `NodeStore` lock cost was measured on 2026-12-17 (release build, 20 nodes with a full hour of samples): `Subscribe` holds the lock about 1-2 ms, an ingest about 2 microseconds and `GetNodes` 7 microseconds, so the single lock is not a bottleneck and was left alone. The real cost of an SSE connect is the initial snapshot: about 11.7 MiB of JSON and 50-80 ms CPU per client at 20 nodes (roughly 1.7 MiB and under 10 ms at 3 nodes), serialized outside the lock for each client. 2.3 changes the snapshot; until then, if nodes grow well beyond a handful, cache the serialized history for a second.
 - When viewing is open, read endpoints are unauthenticated by design (LAN only); `/api/stream` allows 32 clients with no per-address limit. Viewers cannot change their own password; an administrator sets it.

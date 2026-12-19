@@ -62,14 +62,34 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         }
     }
 
-    public void SetDisplayName(string hostname, string? displayName)
+    public void SetDisplayName(string hostname, string? displayName) => UpdateMetadata(hostname, displayName, null, updateGroup: false);
+
+    public void UpdateMetadata(string hostname, string? displayName, string? group, bool updateGroup = true)
     {
         lock (_gate)
         {
             if (!_nodes.TryGetValue(hostname, out var node))
                 return;
             node.DisplayName = displayName;
+            if (updateGroup)
+                node.Group = group;
             Broadcast(new DashboardEvent("status", View(node, clock.GetTimestamp())));
+        }
+    }
+
+    public void SetSortOrders(IReadOnlyDictionary<string, int> orders)
+    {
+        lock (_gate)
+        {
+            var now = clock.GetTimestamp();
+            foreach (var (hostname, order) in orders)
+            {
+                if (_nodes.TryGetValue(hostname, out var node))
+                {
+                    node.SortOrder = order;
+                    Broadcast(new DashboardEvent("status", View(node, now)));
+                }
+            }
         }
     }
 
@@ -268,7 +288,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     {
         var latest = node.History.Latest?.Sample;
         return new NodeStatus(node.Hostname, node.Role,
-            IsOffline(node, now) ? "OFFLINE" : "ONLINE", node.LastSeenUtc, latest, node.DisplayName, node.FullName);
+            IsOffline(node, now) ? "OFFLINE" : "ONLINE", node.LastSeenUtc, latest, node.DisplayName, node.FullName, node.Group, node.SortOrder);
     }
 
     private bool IsOffline(Node node, long now) => node.LastSeenTimestamp is not { } lastSeen
@@ -320,6 +340,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         public string Role { get; set; } = initialRole;
         public string? DisplayName { get; set; }
         public string? FullName { get; set; }
+        public string? Group { get; set; }
+        public int? SortOrder { get; set; }
         public long? LastSeenTimestamp { get; set; }
         public DateTimeOffset? LastSeenUtc { get; set; }
         public bool WasReportedOnline { get; set; }

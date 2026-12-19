@@ -133,6 +133,17 @@ builder.Services.AddSingleton(provider =>
         provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames, provider.GetService<IMetricHistory>());
     foreach (var (name, thresholds) in alertThresholds)
         store.SetAlertThresholds(name, thresholds);
+    var savedMachines = provider.GetRequiredService<MachineRegistry>().Machines;
+    var savedOrders = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+    foreach (var machine in savedMachines)
+    {
+        if (machine.Group is not null)
+            store.UpdateMetadata(machine.Name, machine.DisplayName, machine.Group);
+        if (machine.SortOrder is { } order)
+            savedOrders[machine.Name] = order;
+    }
+    if (savedOrders.Count > 0)
+        store.SetSortOrders(savedOrders);
     return store;
 });
 var historyPath = builder.Configuration["Hub:HistoryPath"];

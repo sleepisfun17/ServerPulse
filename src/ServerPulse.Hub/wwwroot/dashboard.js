@@ -126,6 +126,50 @@ function makeCard(hostname) {
   return card;
 }
 
+let lastCardLayoutKey = "";
+
+function sortedNodes() {
+  return [...nodes.values()].sort((a, b) =>
+    (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER)
+    || a.hostname.localeCompare(b.hostname));
+}
+
+function layoutNodeCards(ordered) {
+  const hasGroups = ordered.some((n) => n.group);
+  const key = ordered.map((n) => `${n.hostname}:${n.group ?? ""}`).join("|");
+  if (key === lastCardLayoutKey) return;
+  lastCardLayoutKey = key;
+  const container = byId("node-cards");
+  if (!hasGroups) {
+    container.replaceChildren(...ordered.map((n) => cards.get(n.hostname)).filter(Boolean));
+    return;
+  }
+  const groups = new Map();
+  const ungrouped = [];
+  for (const node of ordered) {
+    if (node.group) {
+      if (!groups.has(node.group)) groups.set(node.group, []);
+      groups.get(node.group).push(node);
+    } else {
+      ungrouped.push(node);
+    }
+  }
+  const children = [];
+  for (const [name, list] of groups) {
+    const h = document.createElement("h3");
+    h.className = "node-group-heading";
+    h.textContent = name;
+    children.push(h, ...list.map((n) => cards.get(n.hostname)).filter(Boolean));
+  }
+  if (ungrouped.length) {
+    const h = document.createElement("h3");
+    h.className = "node-group-heading";
+    h.textContent = "Other";
+    children.push(h, ...ungrouped.map((n) => cards.get(n.hostname)).filter(Boolean));
+  }
+  container.replaceChildren(...children);
+}
+
 function renderCard(node) {
   const card = cards.get(node.hostname) ?? makeCard(node.hostname);
   card.setAttribute("aria-pressed", String(node.hostname === selectedHostname));
@@ -591,7 +635,9 @@ function queueRender(renderChartsToo) {
     pendingRender = false;
     const online = [...nodes.values()].filter((node) => node.status === "ONLINE").length;
     byId("node-summary").textContent = nodes.size ? `${online} online · ${nodes.size - online} offline` : "";
-    for (const node of nodes.values()) renderCard(node);
+    const ordered = sortedNodes();
+    for (const node of ordered) renderCard(node);
+    layoutNodeCards(ordered);
     const selected = nodes.get(selectedHostname);
     if (selected) renderDetail(selected);
     else byId("node-detail").hidden = true;

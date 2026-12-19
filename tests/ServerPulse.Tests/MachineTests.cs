@@ -147,4 +147,26 @@ public sealed class MachineTests : IDisposable
         Assert.Equal(HttpStatusCode.BadRequest, await PostAsync("/api/ingest",
             TestData.Json(TestData.Sample() with { FullName = new string('x', 300) })));
     }
+
+    [Fact]
+    public void RegistryPersistsGroupsAndCustomOrder()
+    {
+        var path = Path.Combine(_factory.DataDirectory, "machines-order.json");
+        var configured = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["ALPHA"] = "General",
+            ["BETA"] = "General",
+            ["GAMMA"] = "General"
+        };
+        var registry = new MachineRegistry(path, configured, TimeProvider.System);
+        Assert.True(registry.Update("ALPHA", "Main PC", "Desktops"));
+        Assert.True(registry.Update("GAMMA", "Home Server", "Servers"));
+        registry.Reorder(["GAMMA", "ALPHA", "BETA"]);
+
+        var reloaded = new MachineRegistry(path, configured, TimeProvider.System);
+        Assert.Equal(["GAMMA", "ALPHA", "BETA"], reloaded.Machines.Select(m => m.Name).ToArray());
+        Assert.Equal("Servers", reloaded.Machines[0].Group);
+        Assert.Equal("Desktops", reloaded.Machines[1].Group);
+        Assert.Null(reloaded.Machines[2].Group);
+    }
 }

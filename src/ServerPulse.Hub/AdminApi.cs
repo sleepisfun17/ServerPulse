@@ -13,7 +13,8 @@ internal sealed record NewUserRequest(string? Name, string? Password, string? Ro
 internal sealed record PasswordRequest(string? CurrentPassword, string? NewPassword);
 internal sealed record ViewModeRequest(bool RequireViewerLogin);
 internal sealed record ApproveRequest(string? DisplayName);
-internal sealed record RenameRequest(string? DisplayName);
+internal sealed record RenameRequest(string? DisplayName, string? Group = null);
+internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
     long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null);
 internal sealed record ErrorMessage(string Error);
@@ -121,14 +122,26 @@ internal static class AdminApi
         admin.MapPost("/machines/{name}/reject", (string name, MachineRegistry machines) =>
             machines.Reject(name) ? Results.NoContent() : Error("That computer is not waiting for approval.", StatusCodes.Status404NotFound));
 
+        admin.MapPut("/machines/order", async (HttpContext context, MachineRegistry machines, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.ReorderRequest);
+            if (request?.Order is null || request.Order.Length == 0)
+                return Error("Provide the ordered list of computers.");
+            var orders = machines.Reorder(request.Order);
+            store.SetSortOrders(orders);
+            return Results.NoContent();
+        });
+
         admin.MapPut("/machines/{name}", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
         {
             var request = await ReadAsync(context.Request, HubJson.Context.RenameRequest);
             if (request is null || !MachineRegistry.IsValidDisplayName(request.DisplayName))
                 return Error("Use a display name of up to 64 characters.");
-            if (!machines.Rename(name, request.DisplayName))
+            if (!MachineRegistry.IsValidGroup(request.Group))
+                return Error("Use a group name of up to 40 characters.");
+            if (!machines.Update(name, request.DisplayName, request.Group))
                 return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
-            store.SetDisplayName(ComputerNames.Normalize(name), MachineRegistry.Clean(request.DisplayName));
+            store.UpdateMetadata(ComputerNames.Normalize(name), MachineRegistry.Clean(request.DisplayName), MachineRegistry.Clean(request.Group));
             return Results.NoContent();
         });
 

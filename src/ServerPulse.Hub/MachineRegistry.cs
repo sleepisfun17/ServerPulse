@@ -44,7 +44,14 @@ internal sealed class MachineRegistry
 
     public IReadOnlyList<MachineEntry> Machines
     {
-        get { lock (_gate) return _machines.Values.OrderBy(machine => machine.Name, StringComparer.OrdinalIgnoreCase).ToArray(); }
+        get
+        {
+            lock (_gate)
+                return _machines.Values
+                    .OrderBy(machine => machine.SortOrder ?? int.MaxValue)
+                    .ThenBy(machine => machine.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+        }
     }
 
     public IReadOnlyList<PendingEntry> Pending
@@ -125,16 +132,53 @@ internal sealed class MachineRegistry
         }
     }
 
-    public bool Rename(string name, string? displayName)
+    public bool Rename(string name, string? displayName) => Update(name, displayName, null, updateGroup: false);
+
+    public bool Update(string name, string? displayName, string? group, bool updateGroup = true)
     {
         name = ComputerNames.Normalize(name);
         lock (_gate)
         {
             if (!_machines.TryGetValue(name, out var machine))
                 return false;
-            _machines[name] = machine with { DisplayName = Clean(displayName) };
+            _machines[name] = machine with
+            {
+                DisplayName = Clean(displayName),
+                Group = updateGroup ? Clean(group) : machine.Group
+            };
             Save();
             return true;
+        }
+    }
+
+    public IReadOnlyDictionary<string, int> Reorder(IReadOnlyList<string> orderedNames)
+    {
+        lock (_gate)
+        {
+            var result = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var index = 0;
+            foreach (var raw in orderedNames)
+            {
+                var key = ComputerNames.Normalize(raw);
+                if (_machines.TryGetValue(key, out var machine) && !result.ContainsKey(key))
+                {
+                    _machines[key] = machine with { SortOrder = index };
+                    result[key] = index;
+                    index++;
+                }
+            }
+            foreach (var machine in _machines.Values
+                .Where(m => !result.ContainsKey(m.Name))
+                .OrderBy(m => m.SortOrder ?? int.MaxValue)
+                .ThenBy(m => m.Name, StringComparer.OrdinalIgnoreCase)
+                .ToArray())
+            {
+                _machines[machine.Name] = machine with { SortOrder = index };
+                result[machine.Name] = index;
+                index++;
+            }
+            Save();
+            return result;
         }
     }
 
@@ -164,6 +208,9 @@ internal sealed class MachineRegistry
     public static bool IsValidDisplayName(string? displayName) =>
         displayName is null || displayName.Trim().Length <= 64 && displayName.All(character => !char.IsControl(character));
 
+    public static bool IsValidGroup(string? group) =>
+        group is null || group.Trim().Length <= 40 && group.All(character => !char.IsControl(character));
+
     private void Save()
     {
         if (_path is null)
@@ -176,7 +223,8 @@ internal sealed class MachineRegistry
     }
 }
 
-internal sealed record MachineEntry(string Name, string Role, string? DisplayName, AlertThresholds? Alerts = null);
+internal sealed record MachineEntry(string Name, string Role, string? DisplayName, AlertThresholds? Alerts = null,
+    string? Group = null, int? SortOrder = null);
 
 internal sealed record PendingEntry(string Name, string? FullName, DateTimeOffset FirstSeenUtc, DateTimeOffset LastSeenUtc);
 

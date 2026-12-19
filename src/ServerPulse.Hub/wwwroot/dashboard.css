@@ -175,6 +175,8 @@ main { padding-block: 2.35rem 3.5rem; }
 h1 { font-size: clamp(1.55rem, 2.7vw, 2.05rem); font-weight: 675; letter-spacing: -.035em; }
 .section-heading > .muted, .window-label { font-size: .87rem; }
 .node-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.node-group-heading { grid-column: 1 / -1; margin: .65rem 0 -.25rem; font-size: .8rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--quiet); }
+.node-group-heading:first-child { margin-top: 0; }
 .node-card { width: 100%; min-width: 0; position: relative; background: var(--surface); padding: 1rem 1.15rem .85rem; border: 1px solid var(--border); border-radius: 10px; color: inherit; text-align: left; cursor: pointer; }
 .node-card:hover { border-color: var(--border-hover); background: var(--surface-raised); }
 .node-card[aria-pressed="true"] { background: var(--surface-selected); border-color: var(--border-selected); }
@@ -381,10 +383,13 @@ body[data-locked] main { display: none; }
 .alert-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: end; gap: .5rem; margin: .35rem 0 .4rem; }
 .alert-fields label { display: grid; gap: .25rem; font-size: .8rem; color: var(--quiet); }
 .alert-fields .header-button { margin-inline-start: 0; }
-.manage-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; gap: .2rem; margin: .2rem 0 .4rem; border-bottom: 1px solid var(--border); }
-.manage-tabs button { flex: 0 0 auto; margin-bottom: -1px; padding: .45rem .6rem; color: var(--quiet); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; font: inherit; font-size: .87rem; font-weight: 600; min-height: var(--tap-size); }
+.manage-tabs { display: flex; flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; gap: .2rem; margin: .2rem 0 .4rem; border-bottom: 1px solid var(--border); }
+.manage-tabs::-webkit-scrollbar { display: none; }
+.manage-tabs button { flex: 0 0 auto; padding: .45rem .6rem; color: var(--quiet); background: transparent; border: 0; border-bottom: 2px solid transparent; cursor: pointer; font: inherit; font-size: .87rem; font-weight: 600; min-height: var(--tap-size); }
 .manage-tabs button:hover { color: var(--text); }
 .manage-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+.order-buttons { display: inline-flex; gap: .25rem; }
+.order-buttons button { min-width: var(--tap-size); padding-inline: .5rem; }
 .manage-panel { display: grid; gap: .55rem; }
 .manage-panel > h3 { margin: .7rem 0 0; }
 .update-status { font-size: .9rem; }

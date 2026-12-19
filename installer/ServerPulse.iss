@@ -42,7 +42,9 @@ OutputBaseFilename=ServerPulse-{#Component}-Setup-{#Version}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile=ServerPulse.ico
 UninstallDisplayName=ServerPulse {#Component}
+UninstallDisplayIcon={app}\ServerPulse.{#Component}.exe
 CloseApplications=no
 
 [Files]
@@ -53,10 +55,17 @@ Source: "{#SourceDir}\appsettings.json"; DestDir: "{tmp}"; Flags: dontcopy
 Source: "..\Install-ServerPulse.ps1"; DestDir: "{tmp}"; Flags: dontcopy
 
 #if Component == "Hub"
+[Tasks]
+Name: "desktopicon"; Description: "Create a &desktop shortcut to the ServerPulse Dashboard"; GroupDescription: "Shortcuts:"; Flags: unchecked
+
+[Icons]
+Name: "{commonprograms}\ServerPulse Dashboard"; Filename: "{code:HubDashboardUrl}"; IconFilename: "{app}\ServerPulse.Hub.exe"
+Name: "{commondesktop}\ServerPulse Dashboard"; Filename: "{code:HubDashboardUrl}"; IconFilename: "{app}\ServerPulse.Hub.exe"; Tasks: desktopicon
+
 [Run]
-Filename: "notepad.exe"; Parameters: """{app}\data\setup-code.txt"""; Description: "Show the setup code (needed once, to create the administrator on the dashboard)"; Flags: postinstall nowait skipifsilent runascurrentuser; Check: SetupCodeExists
-Filename: "https://localhost:7043/"; Description: "Open the dashboard (the browser warns about the Hub's own certificate: continue to the page)"; Flags: postinstall shellexec skipifsilent
-Filename: "notepad.exe"; Parameters: """{app}\data\install-code.txt"""; Description: "Show the Agent install code (paste it into each Agent setup; it contains the API key, keep it private)"; Flags: postinstall nowait skipifsilent unchecked runascurrentuser
+Filename: "notepad.exe"; Parameters: """{app}\data\setup-code.txt"""; Description: "Show the setup code (needed once, to create the administrator on the dashboard)"; Flags: postinstall nowait skipifsilent; Check: SetupCodeExists
+Filename: "{code:HubDashboardUrl}"; Description: "Open the dashboard (the browser warns about the Hub's own certificate: continue to the page)"; Flags: postinstall shellexec skipifsilent
+Filename: "notepad.exe"; Parameters: """{app}\data\install-code.txt"""; Description: "Show the Agent install code (paste it into each Agent setup; it contains the API key, keep it private)"; Flags: postinstall nowait skipifsilent unchecked
 #endif
 
 [UninstallRun]
@@ -70,6 +79,10 @@ Type: files; Name: "{app}\Install-ServerPulse.ps1"
 var
   ChangePage: TInputOptionWizardPage;
   InputPage: TInputQueryWizardPage;
+  ProgressPage: TOutputProgressWizardPage;
+#if Component == "Hub"
+  TailscaleCheck: TNewCheckBox;
+#endif
   Staged: Boolean;
 
 function ExistingSettingsPath: String;
@@ -120,6 +133,45 @@ begin
   if Q > 0 then Result := Copy(Body, 1, Q - 1);
 end;
 
+// Reads "Key": 7043 from a settings file; returns DefaultValue when not found or invalid.
+function ReadIntSetting(const Key: String; DefaultValue: Integer): Integer;
+var
+  Text: AnsiString;
+  Body, Digits: String;
+  P, I: Integer;
+begin
+  Result := DefaultValue;
+  if not LoadStringFromFile(ExistingSettingsPath, Text) then Exit;
+  Body := String(Text);
+  P := Pos('"' + Key + '"', Body);
+  if P = 0 then Exit;
+  Body := Copy(Body, P + Length(Key) + 2, Length(Body));
+  P := Pos(':', Body);
+  if P = 0 then Exit;
+  Body := Trim(Copy(Body, P + 1, Length(Body)));
+  Digits := '';
+  for I := 1 to Length(Body) do
+  begin
+    if (Body[I] >= '0') and (Body[I] <= '9') then
+      Digits := Digits + Body[I]
+    else
+      Break;
+  end;
+  if Digits <> '' then
+    Result := StrToIntDef(Digits, DefaultValue);
+end;
+
+#if Component == "Hub"
+function HubDashboardUrl(Param: String): String;
+var
+  Port: Integer;
+begin
+  Port := ReadIntSetting('Port', 7043);
+  if (Port < 1) or (Port > 65535) then Port := 7043;
+  Result := 'https://localhost:' + IntToStr(Port) + '/';
+end;
+#endif
+
 procedure EnsureStaged;
 begin
   if Staged then Exit;
@@ -129,22 +181,100 @@ begin
   Staged := True;
 end;
 
-// Runs Install-ServerPulse.ps1 with its output going to a log file; returns the exit code.
-function RunInstallScript(const Extra, Log: String): Integer;
+// Parses "Percent|Message" written by Install-ServerPulse.ps1 and updates ProgressPage.
+procedure UpdateProgressFromFile(const ProgressFile: String; var LastPercent: Integer; var LastMessage: String);
 var
-  Folder, Arguments: String;
-  ResultCode: Integer;
+  Raw: AnsiString;
+  Line, Msg: String;
+  Sep, Pct: Integer;
+begin
+  if not FileExists(ProgressFile) then Exit;
+  if not LoadStringFromFile(ProgressFile, Raw) then Exit;
+  Line := Trim(String(Raw));
+  // Strip UTF-8 BOM if present.
+  if (Length(Line) >= 3) and (Ord(Line[1]) = $EF) and (Ord(Line[2]) = $BB) and (Ord(Line[3]) = $BF) then
+    Delete(Line, 1, 3);
+  Sep := Pos('|', Line);
+  if Sep = 0 then Exit;
+  Pct := StrToIntDef(Copy(Line, 1, Sep - 1), LastPercent);
+  Msg := Trim(Copy(Line, Sep + 1, Length(Line)));
+  if (Pct <> LastPercent) or (Msg <> LastMessage) then
+  begin
+    LastPercent := Pct;
+    LastMessage := Msg;
+    ProgressPage.SetText(Msg, '');
+    if Pct < 0 then Pct := 0;
+    if Pct > 100 then Pct := 100;
+    ProgressPage.SetProgress(Pct, 100);
+  end;
+end;
+
+// Runs Install-ServerPulse.ps1 asynchronously with a progress page and log file; returns the exit code.
+function RunInstallScript(const Extra, Log, InitialMessage: String): Integer;
+var
+  Folder, ProgressFile, DoneFile, DoneTmp, RunnerCmd, ScriptBody, Arguments: String;
+  DoneRaw: AnsiString;
+  ExecCode, LastPercent: Integer;
+  LastMessage: String;
 begin
   EnsureStaged;
   Folder := ExpandConstant('{tmp}');
   ForceDirectories(ExtractFilePath(Log));
+  ProgressFile := Folder + '\install-progress.txt';
+  DoneFile := Folder + '\install-done.txt';
+  DoneTmp := Folder + '\install-done.tmp';
+  RunnerCmd := Folder + '\run-install.cmd';
+  DeleteFile(ProgressFile);
+  DeleteFile(DoneFile);
+  DeleteFile(DoneTmp);
+
   Arguments := '-NoProfile -ExecutionPolicy Bypass -File "' + Folder + '\Install-ServerPulse.ps1"' +
-    ' -Component {#Component} -PublishDirectory "' + Folder + '" ' + Extra;
-  if not Exec(ExpandConstant('{cmd}'),
-      '/C ""' + ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe') + '" ' + Arguments + ' > "' + Log + '" 2>&1"',
-      Folder, SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    ResultCode := -1;
-  Result := ResultCode;
+    ' -Component {#Component} -PublishDirectory "' + Folder + '" -ProgressFile "' + ProgressFile + '" ' + Extra;
+
+  ScriptBody := '@echo off' + #13#10 +
+    '"' + ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe') + '" ' + Arguments + ' > "' + Log + '" 2>&1' + #13#10 +
+    'set "RC=%ERRORLEVEL%"' + #13#10 +
+    '> "' + DoneTmp + '" echo %RC%' + #13#10 +
+    'move /Y "' + DoneTmp + '" "' + DoneFile + '" >nul' + #13#10;
+  SaveStringToFile(RunnerCmd, ScriptBody, False);
+
+  LastPercent := 5;
+  LastMessage := InitialMessage;
+  ProgressPage.SetText(LastMessage, '');
+  ProgressPage.SetProgress(LastPercent, 100);
+  ProgressPage.Show;
+  try
+    if not Exec(ExpandConstant('{cmd}'), '/C "' + RunnerCmd + '"', Folder, SW_HIDE, ewNoWait, ExecCode) then
+    begin
+      Result := -1;
+      Exit;
+    end;
+
+    while not FileExists(DoneFile) do
+    begin
+      UpdateProgressFromFile(ProgressFile, LastPercent, LastMessage);
+      ProgressPage.SetProgress(LastPercent, 100);
+      Sleep(150);
+    end;
+
+    UpdateProgressFromFile(ProgressFile, LastPercent, LastMessage);
+    if LoadStringFromFile(DoneFile, DoneRaw) then
+      Result := StrToIntDef(Trim(String(DoneRaw)), -1)
+    else
+      Result := -1;
+
+    if Result = 0 then
+    begin
+      ProgressPage.SetText('Done.', '');
+      ProgressPage.SetProgress(100, 100);
+    end;
+  finally
+    ProgressPage.Hide;
+    DeleteFile(ProgressFile);
+    DeleteFile(DoneFile);
+    DeleteFile(DoneTmp);
+    DeleteFile(RunnerCmd);
+  end;
 end;
 
 // The last few lines of the log: the script ends with one plain sentence about what went wrong.
@@ -169,21 +299,30 @@ begin
   ChangePage := CreateInputOptionPage(wpWelcome, 'ServerPulse {#Component} is already installed',
     'Your settings are kept unless you choose to change them.', 'What would you like to do?', False, False);
 #if Component == "Hub"
-  ChangePage.Add('Change the address Agents use to reach this Hub');
+  ChangePage.Add('Change Hub address, port, or network access');
 #else
   ChangePage.Add('Connect to a different Hub (paste a new install code)');
 #endif
   ChangePage.Values[0] := False;
 #if Component == "Hub"
-  InputPage := CreateInputQueryPage(ChangePage.ID, 'Hub address',
-    'What name or address will your other computers use to reach this Hub?',
+  InputPage := CreateInputQueryPage(ChangePage.ID, 'Hub network settings',
+    'Choose the address, port, and network access for this Hub.',
     'Use the computer name, or an IP address such as 192.168.1.20 if names do not resolve on your network. ' +
-    'Agents are given this address in the install code. Computers are added later from the Hub page: ' +
-    'an Agent that connects waits there until you approve it.');
+    'Agents are given this address and port in the install code.');
   InputPage.Add('Hub computer name or IP address:', False);
+  InputPage.Add('Hub HTTPS port (default 7043):', False);
   InputPage.Values[0] := ReadSetting('Host');
   if InputPage.Values[0] = '' then
     InputPage.Values[0] := GetComputerNameString;
+  InputPage.Values[1] := IntToStr(ReadIntSetting('Port', 7043));
+
+  TailscaleCheck := TNewCheckBox.Create(InputPage);
+  TailscaleCheck.Parent := InputPage.Surface;
+  TailscaleCheck.Left := InputPage.Edits[1].Left;
+  TailscaleCheck.Top := InputPage.Edits[1].Top + InputPage.Edits[1].Height + ScaleY(14);
+  TailscaleCheck.Width := InputPage.SurfaceWidth - TailscaleCheck.Left;
+  TailscaleCheck.Caption := 'Also allow Tailscale access (100.64.0.0/10) in Windows Firewall';
+  TailscaleCheck.Checked := False;
 #else
   InputPage := CreateInputQueryPage(ChangePage.ID, 'Connect to the Hub',
     'Paste the install code from your Hub.',
@@ -191,6 +330,8 @@ begin
     '(the Hub setup can show it when it finishes) and paste its text here. It starts with SP1.');
   InputPage.Add('Install code:', False);
 #endif
+  ProgressPage := CreateOutputProgressPage('Installing ServerPulse {#Component}',
+    'Please wait while Setup configures ServerPulse {#Component}.');
 end;
 
 function ShouldSkipPage(PageID: Integer): Boolean;
@@ -212,7 +353,11 @@ end;
 function CheckSettings: Boolean;
 var
   ResultCode: Integer;
+#if Component == "Hub"
+  Port: Integer;
+#else
   Log: String;
+#endif
 begin
   Result := True;
 #if Component == "Hub"
@@ -222,6 +367,17 @@ begin
     Result := False;
     Exit;
   end;
+  Port := StrToIntDef(Trim(InputPage.Values[1]), 0);
+  if (Port < 1) or (Port > 65535) then
+  begin
+    MsgBox('Enter a valid TCP port number between 1 and 65535 (default is 7043).', mbError, MB_OK);
+    Result := False;
+    Exit;
+  end;
+  if IsUpdate and (Port <> ReadIntSetting('Port', 7043)) then
+    MsgBox('You changed the Hub port to ' + IntToStr(Port) + '.' + #13#10#13#10 +
+      'Existing Agents will show as offline until you re-run the Agent setup on each computer with the new install code from data\install-code.txt.',
+      mbInformation, MB_OK);
   if not Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
       '-NoProfile -Command "try { [void][Net.Dns]::GetHostAddresses(''' + Trim(InputPage.Values[0]) + ''') } catch { exit 1 }"',
       '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
@@ -242,7 +398,7 @@ begin
   WizardForm.NextButton.Enabled := False;
   WizardForm.Repaint;
   try
-    ResultCode := RunInstallScript('-CheckOnly -InstallDirectory "' + ExpandConstant('{tmp}') + '\no-install" -InstallCode ' + Trim(InputPage.Values[0]), Log);
+    ResultCode := RunInstallScript('-CheckOnly -InstallDirectory "' + ExpandConstant('{tmp}') + '\no-install" -InstallCode ' + Trim(InputPage.Values[0]), Log, 'Testing connection to the Hub...');
   finally
     WizardForm.NextButton.Enabled := True;
   end;
@@ -263,7 +419,11 @@ begin
   Extra := '-ServiceAccount {#ServiceAccount}';
   if ApplySettings then
 #if Component == "Hub"
-    Extra := Extra + ' -HubHost ' + Trim(InputPage.Values[0]);
+  begin
+    Extra := Extra + ' -HubHost ' + Trim(InputPage.Values[0]) + ' -HubPort ' + Trim(InputPage.Values[1]);
+    if TailscaleCheck.Checked then
+      Extra := Extra + ' -AllowTailscale';
+  end;
 #else
     Extra := Extra + ' -InstallCode ' + Trim(InputPage.Values[0]);
 #endif
@@ -273,7 +433,7 @@ begin
   WizardForm.NextButton.Caption := 'Installing...';
   WizardForm.Repaint;
   try
-    ResultCode := RunInstallScript(Extra, Log);
+    ResultCode := RunInstallScript(Extra, Log, 'Starting ServerPulse {#Component} installation...');
   finally
     WizardForm.NextButton.Enabled := True;
     WizardForm.BackButton.Enabled := True;

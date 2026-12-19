@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -15,13 +15,28 @@ param(
     [string[]] $Nodes,
     # Hub only: the name or IP address Agents use to reach this Hub; it goes into the install code (Hub:Tls:Host).
     [string] $HubHost,
+    # Hub only: TCP port for the Hub's self-signed HTTPS listener (Hub:Tls:Port, default 7043).
+    [int] $HubPort,
+    # Hub only: also allow inbound connections from Tailscale's CGNAT range (100.64.0.0/10) in Windows Firewall.
+    [switch] $AllowTailscale,
     # Prompt asks for a Windows account; the others use a built-in account and need no password.
     [ValidateSet('Prompt', 'LocalSystem', 'NetworkService', 'LocalService')]
     [string] $ServiceAccount = 'Prompt',
+    [string] $ProgressFile,
     [switch] $CheckOnly
 )
 
 $ErrorActionPreference = 'Stop'
+
+function Write-ProgressStep([int] $Percent, [string] $Message) {
+    if (!$ProgressFile) { return }
+    try {
+        $dir = [IO.Path]::GetDirectoryName($ProgressFile)
+        if ($dir -and ![IO.Directory]::Exists($dir)) { $null = [IO.Directory]::CreateDirectory($dir) }
+        [IO.File]::WriteAllText($ProgressFile, "$Percent|$Message", [Text.Encoding]::UTF8)
+    }
+    catch { }
+}
 # One plain sentence in the log instead of PowerShell's line, character and category details.
 trap {
     [Console]::Error.WriteLine($_.Exception.Message)
@@ -62,7 +77,7 @@ function Set-InstallCode([string] $Code, [string] $Path) {
     $settings | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $Path
 }
 
-function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path, [string] $Address) {
+function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path, [string] $Address, [int] $Port) {
     $settings = Read-Settings $Path
     if (!$Key -and !$settings.Hub.ApiKey) {
         $bytes = [byte[]]::new(24)
@@ -71,10 +86,16 @@ function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path, [
         $Key = [Convert]::ToBase64String($bytes).Replace('+', 'A').Replace('/', 'B').Replace('=', '')
     }
     if ($Key) { $settings.Hub.ApiKey = $Key }
+    if ($Address -or $Port) {
+        if (!$settings.Hub.Tls) { $settings.Hub | Add-Member -NotePropertyName Tls -NotePropertyValue ([pscustomobject] @{ SelfSigned = $true; Port = 7043 }) }
+    }
     if ($Address) {
         if ($Address -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]{0,251}$') { throw "'$Address' is not a valid Hub name or IP address." }
-        if (!$settings.Hub.Tls) { $settings.Hub | Add-Member -NotePropertyName Tls -NotePropertyValue ([pscustomobject] @{ SelfSigned = $true; Port = 7043 }) }
         $settings.Hub.Tls | Add-Member -NotePropertyName Host -NotePropertyValue $Address -Force
+    }
+    if ($Port) {
+        if ($Port -lt 1 -or $Port -gt 65535) { throw "Hub port '$Port' must be between 1 and 65535." }
+        $settings.Hub.Tls | Add-Member -NotePropertyName Port -NotePropertyValue $Port -Force
     }    # powershell -File passes "a,b" as one string; accept comma, semicolon or space separated names.
     $Computers = @($Computers -split '[,;\s]+' | Where-Object { $_ })
     if ($Computers) {
@@ -332,6 +353,14 @@ function Initialize-HubDataDirectory([string] $ConfiguredPath, [Security.Princip
         'ContainerInherit,ObjectInherit', 'None', 'Allow')
     $acl.AddAccessRule($rule)
     Set-Acl -LiteralPath $defaultDirectory -AclObject $acl
+
+    # install-code.txt has inheritance disabled; ensure the Hub service account can overwrite it after manual runs or upgrades.
+    $installCodeFile = [IO.Path]::Combine($defaultDirectory, 'install-code.txt')
+    if ([IO.File]::Exists($installCodeFile)) {
+        $fileAcl = Get-Acl -LiteralPath $installCodeFile
+        $fileAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($ServiceSid, 'FullControl', 'Allow'))
+        Set-Acl -LiteralPath $installCodeFile -AclObject $fileAcl
+    }
 }
 
 function Wait-ForApplication([uri] $Address, $PreviousReport) {
@@ -386,15 +415,16 @@ if ($InstallCode) {
     if ($Component -ne 'Agent') { throw '-InstallCode applies to the Agent only.' }
     if (!$CheckOnly -or $settingsPath -ne $targetSettings) { Set-InstallCode $InstallCode $settingsPath }
 }
-if (($HubApiKey -or $Nodes -or $HubHost) -and !$CheckOnly) {
-    if ($Component -ne 'Hub') { throw '-HubApiKey and -Nodes apply to the Hub only.' }
+if (($HubApiKey -or $Nodes -or $HubHost -or $HubPort) -and !$CheckOnly) {
+    if ($Component -ne 'Hub') { throw '-HubApiKey, -Nodes, -HubHost and -HubPort apply to the Hub only.' }
     if ($settingsPath -eq $targetSettings -and ($HubApiKey -or $Nodes)) { throw 'The Hub is already installed; edit its appsettings.json instead of passing -HubApiKey or -Nodes.' }
-    # On an installed Hub only the address Agents use can be changed; the key and the machine list stay.
-    Set-HubSettings $HubApiKey $Nodes $settingsPath $HubHost
+    # On an installed Hub only the address and port can be changed; the key and the machine list stay.
+    Set-HubSettings $HubApiKey $Nodes $settingsPath $HubHost $HubPort
 }
 $settings = Read-Settings $settingsPath
 
 if ($Component -eq 'Agent') {
+    Write-ProgressStep 10 'Checking Agent settings and Hub connection...'
     if ($HubUrl) { throw 'Set the URL in Agent:HubUrl when installing the Agent.' }
     Test-AgentConfiguration $checkExe $settingsPath $serviceOverrides
     if (!$CheckOnly) {
@@ -407,6 +437,7 @@ if ($Component -eq 'Agent') {
     }
 }
 else {
+    Write-ProgressStep 10 'Checking Hub settings...'
     if (!$CheckOnly) {
         $key = if ($serviceOverrides.ContainsKey('Hub__ApiKey')) { $serviceOverrides['Hub__ApiKey'] }
         else { $settings.Hub.ApiKey }
@@ -463,6 +494,7 @@ else {
     }
 }
 
+Write-ProgressStep 25 'Preparing install folder and permissions...'
 $null = [IO.Directory]::CreateDirectory($destination)
 if (![IO.File]::Exists($targetSettings)) { Copy-ProtectedSettings $sourceSettings $targetSettings $accountSid }
 if ($Component -eq 'Hub') {
@@ -490,25 +522,30 @@ $startedService = $false
 
 try {
     if ($needsCopy) {
+        Write-ProgressStep 40 'Copying new executable...'
         [IO.File]::Copy($sourceExe, $newFile)
         if ($registration -and (Get-Service -Name $serviceName).Status -ne 'Stopped') {
+            Write-ProgressStep 50 "Stopping existing $serviceName service..."
             Stop-Service -Name $serviceName
             $stoppedService = $true
             Wait-ForServiceStatus 'Stopped'
         }
 
+        Write-ProgressStep 60 'Updating installed files...'
         if ([IO.File]::Exists($targetExe)) { [IO.File]::Replace($newFile, $targetExe, $backup) }
         else { [IO.File]::Move($newFile, $targetExe) }
         $replacedBinary = $true
     }
 
-    if ($registration -and !$stoppedService -and ($InstallCode -or $HubHost) -and (Get-Service -Name $serviceName).Status -eq 'Running') {
+    if ($registration -and !$stoppedService -and ($InstallCode -or $HubHost -or $HubPort) -and (Get-Service -Name $serviceName).Status -eq 'Running') {
         # New settings only take effect when the service starts again.
+        Write-ProgressStep 70 "Restarting $serviceName service..."
         Restart-Service -Name $serviceName -Force
         Wait-ForServiceStatus 'Running'
     }
 
     if (!$registration) {
+        Write-ProgressStep 70 "Registering $serviceName service..."
         if ($ServiceAccount -eq 'Prompt') {
             $null = New-Service -Name $serviceName -DisplayName "ServerPulse $Component" `
                 -BinaryPathName ('"' + $targetExe + '"') -StartupType Automatic -Credential $Credential
@@ -526,17 +563,26 @@ try {
 
     $priorReport = if ($Component -eq 'Agent' -and !$script:AgentPending) { try { (Get-LocalNode $probeAddress).lastSeenUtc } catch { $null } }
     if ((Get-Service -Name $serviceName).Status -ne 'Running') {
+        Write-ProgressStep 75 "Starting $serviceName service..."
         $startedService = $true
         Start-Service -Name $serviceName
     }
     Wait-ForServiceStatus 'Running'
+    if ($Component -eq 'Agent') {
+        Write-ProgressStep 85 'Waiting for the Agent to report to the Hub...'
+    }
+    else {
+        Write-ProgressStep 85 'Waiting for the Hub to answer...'
+    }
     Wait-ForApplication $probeAddress $priorReport
+    Write-ProgressStep 92 'Configuring service recovery...'
     Set-ServiceRecovery
     Set-Service -Name $serviceName -StartupType Automatic
     Write-Output "$serviceName is running and verified at $probeAddress."
 }
 catch {
     $failure = $_
+    Write-ProgressStep 0 'Install failed — restoring previous version...'
     try {
         if (($createdService -or $replacedBinary -or ($startedService -and !$wasRunning)) -and
             (Get-Service -Name $serviceName -ErrorAction SilentlyContinue)) {
@@ -567,13 +613,21 @@ if ([IO.File]::Exists($backup)) {
 }
 
 if ($Component -eq 'Hub' -and $settings.Hub.Tls -and $settings.Hub.Tls.SelfSigned -and !$settings.Kestrel.Endpoints -and !$settings.Urls) {
+    Write-ProgressStep 96 'Configuring Windows Firewall...'
     $tlsPort = if ($settings.Hub.Tls.Port) { [int] $settings.Hub.Tls.Port } else { 7043 }
     $ruleName = "ServerPulse Hub (TCP $tlsPort)"
     if (!(Get-NetFirewallRule -DisplayName $ruleName -ErrorAction SilentlyContinue)) {
-        # Local subnet only: the dashboard has no login, so it is not opened to other networks.
         $null = New-NetFirewallRule -DisplayName $ruleName -Direction Inbound -Action Allow -Protocol TCP `
             -LocalPort $tlsPort -RemoteAddress LocalSubnet -Profile Domain, Private
         Write-Output "Allowed inbound TCP $tlsPort from the local subnet in Windows Firewall ('$ruleName')."
+    }
+    if ($AllowTailscale) {
+        $tailscaleRule = "ServerPulse Hub Tailscale (TCP $tlsPort)"
+        if (!(Get-NetFirewallRule -DisplayName $tailscaleRule -ErrorAction SilentlyContinue)) {
+            $null = New-NetFirewallRule -DisplayName $tailscaleRule -Direction Inbound -Action Allow -Protocol TCP `
+                -LocalPort $tlsPort -RemoteAddress '100.64.0.0/10' -Profile Any
+            Write-Output "Allowed inbound TCP $tlsPort from Tailscale (100.64.0.0/10) in Windows Firewall ('$tailscaleRule')."
+        }
     }
     $fingerprintFile = [IO.Path]::Combine($destination, 'data', 'hub-certificate.sha256')
     if ([IO.File]::Exists($fingerprintFile)) {
