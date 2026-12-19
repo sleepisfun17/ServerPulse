@@ -37,6 +37,12 @@
         <h1 id="overview-title">Server overview</h1>
         <p id="node-summary" class="muted"></p>
       </div>
+      <div id="overview-tools" class="overview-tools" hidden>
+        <label class="visually-hidden" for="node-filter">Filter computers</label>
+        <input id="node-filter" type="search" placeholder="Filter computers (Ctrl+K)" autocomplete="off" maxlength="64">
+        <p id="filter-status" class="muted" role="status"></p>
+        <button id="layout-toggle" class="header-button" type="button" aria-pressed="false">List view</button>
+      </div>
       <div id="node-cards" class="node-grid" aria-label="Select a server"></div>
     </section>
 
@@ -269,21 +275,23 @@
   </dialog>
 
   <template id="node-card-template">
-    <button class="node-card" type="button">
-      <span class="card-header">
-        <span class="card-identity">
-          <span class="hostname"></span>
-          <span class="role muted"></span>
+    <article class="node-card">
+      <button class="card-open" type="button">
+        <span class="card-header">
+          <span class="card-identity">
+            <span class="hostname"></span>
+            <span class="role muted"></span>
+          </span>
+          <span class="badge"></span>
         </span>
-        <span class="badge"></span>
-      </span>
-      <span class="card-metrics">
-        <span class="card-metric" data-metric="cpu"><span class="metric-label">CPU</span><span class="metric-value">—</span><span class="meter" aria-hidden="true"><span></span></span></span>
-        <span class="card-metric" data-metric="memory"><span class="metric-label">RAM</span><span class="metric-value">—</span><span class="meter" aria-hidden="true"><span></span></span></span>
-        <span class="card-metric" data-metric="disk"><span class="metric-label">Peak disk</span><span class="metric-value">—</span><span class="meter" aria-hidden="true"><span></span></span></span>
-      </span>
-      <span class="card-footer muted"></span>
-    </button>
+        <span class="card-bars"></span>
+        <span class="card-facts muted"></span>
+        <span class="card-footer muted"></span>
+      </button>
+      <button class="card-bell" type="button" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
+      </button>
+    </article>
   </template>
 </body>
 </html>

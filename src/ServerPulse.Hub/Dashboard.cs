@@ -106,7 +106,7 @@ internal static class Dashboard
 }
 
 internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest,
-    string? DisplayName = null, string? FullName = null, string? Group = null, int? SortOrder = null);
+    string? DisplayName = null, string? FullName = null, string? Group = null, int? SortOrder = null, DashboardThresholds? AlertLevels = null);
 internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
     DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds);
 internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent);

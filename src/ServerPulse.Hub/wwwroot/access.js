@@ -406,6 +406,16 @@ async function openManage() {
   if (!dialog.open) dialog.showModal();
 }
 
+/** True for a signed-in administrator; the dashboard shows administrator-only shortcuts on that. */
+export const isAdminSession = () => isAdmin();
+
+/** Opens Manage on the Computers tab with this computer's alert levels expanded. */
+export function openAlertLevels(hostname) {
+  manageTab = "computers";
+  openAlertEditors.add(hostname);
+  return openManage();
+}
+
 /** Reads who is signed in. Resolves to the state; `locked` means the dashboard must not start. */
 export async function startAccess() {
   try {

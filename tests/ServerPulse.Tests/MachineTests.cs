@@ -93,6 +93,12 @@ public sealed class MachineTests : IDisposable
         var machine = manage.GetProperty("machines").EnumerateArray().Single(entry => entry.GetProperty("name").GetString() == "NODE-A");
         Assert.Equal(70, machine.GetProperty("alerts").GetProperty("cpuRaisePercent").GetDouble());
 
+        // The dashboard colors each card's bars against that computer's own levels.
+        var nodes = await admin.GetFromJsonAsync<JsonElement>("/api/nodes");
+        var levels = nodes.EnumerateArray().Single(entry => entry.GetProperty("hostname").GetString() == "NODE-A").GetProperty("alertLevels");
+        Assert.Equal(70, levels.GetProperty("cpuPercent").GetDouble());
+        Assert.Equal(90, levels.GetProperty("drivePercent").GetDouble());
+
         using var tooLow = await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/machines/NODE-A/alerts", new { cpuRaisePercent = 3 });
         Assert.Equal(HttpStatusCode.BadRequest, tooLow.StatusCode);
         using var missing = await admin.SendJsonAsync(HttpMethod.Put, "/api/admin/machines/NOPE-PC/alerts", new { cpuRaisePercent = 70 });

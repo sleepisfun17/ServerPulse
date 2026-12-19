@@ -17,6 +17,8 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
     private long? _memoryCandidateSince;
     private DateTimeOffset? _lastSampleUtc;
 
+    public AlertOptions Options => _options;
+
     public void SetOptions(AlertOptions options) => _options = options;
 
     public IEnumerable<ActiveAlert> Active => _active.Values;

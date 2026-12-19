@@ -288,7 +288,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     {
         var latest = node.History.Latest?.Sample;
         return new NodeStatus(node.Hostname, node.Role,
-            IsOffline(node, now) ? "OFFLINE" : "ONLINE", node.LastSeenUtc, latest, node.DisplayName, node.FullName, node.Group, node.SortOrder);
+            IsOffline(node, now) ? "OFFLINE" : "ONLINE", node.LastSeenUtc, latest, node.DisplayName, node.FullName, node.Group, node.SortOrder,
+            new DashboardThresholds(node.Alerts.Options.Cpu.RaisePercent, node.Alerts.Options.Memory.RaisePercent, node.Alerts.Options.Drive.RaisePercent));
     }
 
     private bool IsOffline(Node node, long now) => node.LastSeenTimestamp is not { } lastSeen

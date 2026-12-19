@@ -1,5 +1,5 @@
 import { createOperations } from "./operations.js";
-import { startAccess, sessionStillValid } from "./access.js";
+import { startAccess, sessionStillValid, isAdminSession, openAlertLevels } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 
 const historyWindowMs = 60 * 60 * 1000;
@@ -142,22 +142,94 @@ window.addEventListener("hashchange", applyRoute);
 // A display name set by an administrator wins, then the full computer name, then what Windows reports (15 characters at most).
 const labelOf = (node) => node.displayName || node.fullName || node.hostname;
 
+const virtualAdapter = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
+const cardBars = [["cpu", "CPU"], ["memory", "RAM"], ["disk", "Disk"], ["gpu", "GPU"]];
+
 function makeCard(hostname) {
   const card = byId("node-card-template").content.firstElementChild.cloneNode(true);
   card.querySelector(".hostname").textContent = hostname;
-  card.addEventListener("click", () => selectNode(hostname));
+  card.querySelector(".card-open").addEventListener("click", () => selectNode(hostname));
+  const bell = card.querySelector(".card-bell");
+  bell.addEventListener("click", () => openAlertLevels(hostname));
+  const bars = card.querySelector(".card-bars");
+  for (const [metric, label] of cardBars) {
+    const row = element("span", "card-bar");
+    row.dataset.metric = metric;
+    const track = element("span", "bar-track");
+    track.setAttribute("aria-hidden", "true");
+    track.append(element("span"));
+    row.append(element("span", "bar-label", label), track, element("span", "bar-value", "—"));
+    bars.append(row);
+  }
   byId("node-cards").append(card);
   cards.set(hostname, card);
   return card;
 }
-
-let lastCardLayoutKey = "";
 
 function sortedNodes() {
   return [...nodes.values()].sort((a, b) =>
     (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER)
     || a.hostname.localeCompare(b.hostname));
 }
+
+let lastCardLayoutKey = "";
+let nodeFilter = "";
+let nodeLayout = getPref("nodeLayout") === "list" ? "list" : "cards";
+
+// Hides cards (and group headings left empty) that do not match the filter box.
+function applyNodeFilter() {
+  const words = nodeFilter.toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  let heading = null;
+  let headingHasCards = false;
+  const closeHeading = () => { if (heading) heading.hidden = !headingHasCards; };
+  for (const child of byId("node-cards").children) {
+    if (child.classList.contains("node-group-heading")) {
+      closeHeading();
+      heading = child;
+      headingHasCards = false;
+      continue;
+    }
+    const match = words.every((word) => (child.dataset.search ?? "").includes(word));
+    child.hidden = !match;
+    if (match) { shown++; headingHasCards = true; }
+  }
+  closeHeading();
+  byId("overview-tools").hidden = nodes.size < 3 && !nodeFilter;
+  byId("filter-status").textContent = nodeFilter ? `${shown} of ${nodes.size} shown` : "";
+}
+
+function applyNodeLayout() {
+  byId("node-cards").dataset.layout = nodeLayout;
+  const toggle = byId("layout-toggle");
+  toggle.textContent = nodeLayout === "list" ? "Card view" : "List view";
+  toggle.setAttribute("aria-pressed", String(nodeLayout === "list"));
+}
+
+byId("node-filter").addEventListener("input", (event) => {
+  nodeFilter = event.target.value;
+  applyNodeFilter();
+});
+byId("node-filter").addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && event.target.value) {
+    event.target.value = "";
+    nodeFilter = "";
+    applyNodeFilter();
+  }
+});
+byId("layout-toggle").addEventListener("click", () => {
+  nodeLayout = nodeLayout === "list" ? "cards" : "list";
+  setPref("nodeLayout", nodeLayout);
+  applyNodeLayout();
+});
+document.addEventListener("keydown", (event) => {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k" && view === "overview" && !byId("overview-tools").hidden) {
+    event.preventDefault();
+    byId("node-filter").focus();
+    byId("node-filter").select();
+  }
+});
+applyNodeLayout();
 
 function layoutNodeCards(ordered) {
   const hasGroups = ordered.some((n) => n.group);
@@ -195,31 +267,62 @@ function layoutNodeCards(ordered) {
   container.replaceChildren(...children);
 }
 
+// A bar turns amber within 10 points of the machine's own alert level and red above it.
+function barLevel(value, limit) {
+  if (!Number.isFinite(value)) return "none";
+  return value > limit ? "over" : value >= limit - 10 ? "near" : "ok";
+}
+
+// Network traffic of the physical adapters (virtual switches would count the same bytes twice).
+function networkTotals(latest) {
+  const real = (latest?.network ?? []).filter((nic) => !virtualAdapter.test(nic.name));
+  if (!real.length) return null;
+  const sum = (key) => real.reduce((total, nic) => total + (nic[key] ?? 0), 0);
+  return { down: sum("downloadMbPerSecond"), up: sum("uploadMbPerSecond") };
+}
+
 function renderCard(node) {
   const card = cards.get(node.hostname) ?? makeCard(node.hostname);
   card.dataset.status = node.status;
+  card.dataset.search = [labelOf(node), node.hostname, node.group, node.nodeRole].filter(Boolean).join(" ").toLowerCase();
   card.querySelector(".hostname").textContent = labelOf(node);
   card.querySelector(".role").textContent = roleNames.get(node.nodeRole.toLowerCase()) ?? node.nodeRole;
   setBadge(card.querySelector(".badge"), node.status);
-  const hottest = hottestTemperature(node.latest);
-  card.querySelector(".card-footer").textContent = hottest ? `${lastSeen(node)} · Hottest ${decimal.format(hottest.celsius)} °C` : lastSeen(node);
+  card.querySelector(".card-footer").textContent = lastSeen(node);
 
-  const diskValues = (node.latest?.disks ?? []).map((disk) => disk.usedPercent).filter(Number.isFinite);
+  const levels = node.alertLevels ?? thresholds;
+  const latest = node.latest;
+  const diskValues = (latest?.disks ?? []).map((disk) => disk.usedPercent).filter(Number.isFinite);
+  const gpuValue = (latest?.gpus ?? []).reduce((best, gpu) => (Number.isFinite(gpu.usagePercent) && gpu.usagePercent > best ? gpu.usagePercent : best), Number.NaN);
   const readings = {
-    cpu: node.latest?.cpu.usagePercent,
-    memory: node.latest?.memory.usedPercent,
-    disk: diskValues.length ? Math.max(...diskValues) : null
+    cpu: [latest?.cpu.usagePercent, levels.cpuPercent],
+    memory: [latest?.memory.usedPercent, levels.memoryPercent],
+    disk: [diskValues.length ? Math.max(...diskValues) : null, levels.drivePercent],
+    gpu: [latest?.gpus?.length ? (Number.isFinite(gpuValue) ? gpuValue : 0) : null, 90]
   };
-  for (const [metric, value] of Object.entries(readings)) {
-    const metricElement = card.querySelector(`[data-metric="${metric}"]`);
-    const limit = thresholds[thresholdKeys[metric]];
-    const warning = value > limit;
-    metricElement.dataset.warning = String(warning);
-    const metricValue = metricElement.querySelector(".metric-value");
-    metricValue.textContent = percent(value);
-    if (warning) metricValue.append(element("span", "visually-hidden", ` (above ${limit}%)`));
-    metricElement.querySelector(".meter > span").style.width = `${value ?? 0}%`;
+  for (const [metric, [value, limit]] of Object.entries(readings)) {
+    const row = card.querySelector(`.card-bar[data-metric="${metric}"]`);
+    row.hidden = metric === "gpu" && value === null;
+    const level = barLevel(value, limit);
+    row.dataset.level = level;
+    const text = row.querySelector(".bar-value");
+    text.textContent = percent(value);
+    if (level === "over") text.append(element("span", "visually-hidden", ` (above ${limit}%)`));
+    row.querySelector(".bar-track > span").style.width = `${Math.min(100, Math.max(0, value ?? 0))}%`;
   }
+
+  const facts = [];
+  const net = networkTotals(latest);
+  if (net) facts.push(`↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)} MB/s`);
+  const hottest = hottestTemperature(latest);
+  if (hottest) facts.push(`${decimal.format(hottest.celsius)} °C`);
+  if (latest && Number.isFinite(latest.uptimeSeconds)) facts.push(uptime(latest.uptimeSeconds));
+  card.querySelector(".card-facts").textContent = facts.join(" · ");
+
+  const bell = card.querySelector(".card-bell");
+  bell.hidden = !isAdminSession();
+  bell.setAttribute("aria-label", `Alert levels for ${labelOf(node)}`);
+  bell.title = "Alert levels";
 }
 
 function elementReading(id, primary, supporting) {
@@ -557,8 +660,7 @@ function availableDevices(current, points, key, idKey, labelKey) {
     }
   }
   if (key !== "network") return result;
-  const virtual = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
-  return new Map([...result].sort((a, b) => virtual.test(a[1]) - virtual.test(b[1])));
+  return new Map([...result].sort((a, b) => virtualAdapter.test(a[1]) - virtualAdapter.test(b[1])));
 }
 
 function setDeviceOptions(select, devices, saved, emptyLabel) {
@@ -676,6 +778,7 @@ function queueRender(renderChartsToo) {
     const ordered = sortedNodes();
     for (const node of ordered) renderCard(node);
     layoutNodeCards(ordered);
+    applyNodeFilter();
     const showDetail = view === "node";
     byId("overview-view").hidden = showDetail;
     const selected = showDetail ? nodes.get(selectedHostname) : null;
@@ -687,7 +790,7 @@ function queueRender(renderChartsToo) {
     chartsNeedRender = false;
     if (pendingScroll !== null) {
       window.scrollTo(0, pendingScroll);
-      if (!showDetail && lastOpenedHost) cards.get(lastOpenedHost)?.focus({ preventScroll: true });
+      if (!showDetail && lastOpenedHost) cards.get(lastOpenedHost)?.querySelector(".card-open").focus({ preventScroll: true });
       pendingScroll = null;
     }
   });

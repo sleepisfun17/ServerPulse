@@ -55,7 +55,7 @@ Compared against the user's Beszel overview and detail screenshots. Build in thi
    - Overview page: machine cards only, grouped by Group, in the saved order. Clicking a card opens a detail view at its own address (`#/node/<name>`), with Back and browser back both returning to the overview, and the overview scroll position kept.
    - Detail view uses the full width: charts in a 2-column grid, then full-width tables (Drives, Physical drives / S.M.A.R.T., Services, role panels) below instead of the narrow sidebar.
    - Detail header on one line: status, IP address, uptime, OS, CPU model, total RAM, Agent version. Only facts the Agent reports; nothing invented.
-2. **Compact cards with colored bars.**
+2. **Compact cards with colored bars (built 2026-12-19, except Agent version, which waits for phase 4).**
    - Each card: CPU, Memory, fullest Disk, GPU (when present) as horizontal bars colored by level (normal / near / over the machine's own alert level, using tokens), plus Net throughput, hottest temperature, uptime and Agent version.
    - Show a row only when it has data (no empty Battery or Services rows, unlike Beszel).
    - An optional list (table) layout toggle for many machines, remembered per browser.
