@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.0.6]
+
+- Fix: the setup wizards cut the first letters off the step text ("tarting ...") and the progress bar could stall on non-English Windows. The progress file is now plain ASCII, and the wizard strips a byte order mark before any code page touches it.
+- Includes everything in 3.0.5, which was never published: the Agent and Hub update scripts wait for the service process to exit, retry file copies, restart the service even if restoring fails, and write update.log as UTF-8.
+
 ## [3.0.5]
 
 - Fix: an Agent update could fail with "the file ServerPulse.Agent.exe is in use" and leave the service stopped. Windows reports a service as stopped a moment before its process lets go of the exe. The update script (Agent and Hub) now waits for the process to exit, retries the file copies, writes update.log as UTF-8 (a localized Windows error message was unreadable) and always starts the service again, even when restoring the old files fails. The Updates tab also says when a sent update never finished.
