@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.0.3]
+
+- Fix: Agents could not be updated from the dashboard once the Hub already ran the newest release. The Update buttons and "Update all computers" now depend on each Agent's own reported version (an Agent that has not reported yet is tried anyway), computers already on the newest release are skipped, and an Agent that is up to date drops out of the queue.
+
 ## [3.0.2]
 
 - Update the Hub from the dashboard. Manage > Updates has **Update the Hub to <version>**: the Hub downloads its package, checks the SHA-256 from SHA256SUMS.txt and leaves a request for a new SYSTEM scheduled task ("ServerPulse Hub Updater", registered by the Hub setup, removed by its uninstaller) which re-checks it, swaps ServerPulse.Hub.exe, restarts the service and restores the old file if the new one does not stay running. Run the Hub setup of this version once to install the updater; later updates need no wizard.
