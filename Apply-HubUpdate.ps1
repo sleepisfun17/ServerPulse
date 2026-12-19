@@ -33,6 +33,19 @@ function Write-Result([string] $State, [string] $Version, [string] $Message) {
     Write-Log "$State $Version $Message"
 }
 
+# Windows reports the service as stopped a moment before its process lets go of the exe; copying then fails.
+function Wait-ForExit($processId) {
+    if (-not $processId) { return }
+    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($process -and -not $process.WaitForExit(30000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+}
+function Copy-WithRetry([string] $From, [string] $To) {
+    for ($attempt = 1; ; $attempt++) {
+        try { [IO.File]::Copy($From, $To, $true); return }
+        catch { if ($attempt -ge 15) { throw }; Start-Sleep -Seconds 1 }
+    }
+}
+
 $version = ''
 $running = $request + '.running'
 $backup = [IO.Path]::Combine($updates, 'hub-backup')
@@ -74,12 +87,14 @@ try {
     [IO.File]::Copy($targetExe, [IO.Path]::Combine($backup, 'ServerPulse.Hub.exe'))
 
     $service = Get-Service -Name $ServiceName
+    $servicePid = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'").ProcessId
     if ($service.Status -ne 'Stopped') {
         Stop-Service -Name $ServiceName -Force
         $stopped = $true
         $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(40))
     }
-    [IO.File]::Copy($newExe, $targetExe, $true)
+    Wait-ForExit $servicePid
+    Copy-WithRetry $newExe $targetExe
     $replaced = $true
     Start-Service -Name $ServiceName
     (Get-Service -Name $ServiceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
@@ -93,12 +108,14 @@ catch {
     if ($replaced -or $stopped) {
         try {
             try { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue } catch { }
+            Wait-ForExit $servicePid
             $previous = [IO.Path]::Combine($backup, 'ServerPulse.Hub.exe')
-            if ([IO.File]::Exists($previous)) { [IO.File]::Copy($previous, $targetExe, $true) }
+            if ([IO.File]::Exists($previous)) { Copy-WithRetry $previous $targetExe }
             Start-Service -Name $ServiceName
             Write-Result 'restored' $version "The update failed ($reason). The previous version was put back."
         } catch {
             Write-Result 'failed' $version "The update failed ($reason) and the previous version could not be restored: $($_.Exception.Message)"
+            try { Start-Service -Name $ServiceName -ErrorAction SilentlyContinue } catch { }
         }
     }
     else { Write-Result 'failed' $version "The update was not applied: $reason" }

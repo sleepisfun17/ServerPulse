@@ -106,25 +106,43 @@ internal sealed class UpdateWorker(AgentSettings settings, HubEndpoints endpoint
         $ErrorActionPreference = 'Stop'
         $log = Join-Path $env:ProgramData 'ServerPulse\update.log'
         New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
-        function Write-Log($text) { Add-Content -Path $log -Value "$(Get-Date -Format s) $text" }
+        function Write-Log($text) { Add-Content -Path $log -Value "$(Get-Date -Format s) $text" -Encoding UTF8 }
+        # Windows reports the service as stopped a moment before its process lets go of the exe; copying then fails.
+        function Wait-ForExit($processId) {
+            if (-not $processId) { return }
+            $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+            if ($process -and -not $process.WaitForExit(30000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+        }
+        function Copy-WithRetry($from, $to) {
+            for ($attempt = 1; ; $attempt++) {
+                try { Copy-Item -Path $from -Destination $to -Recurse -Force; return }
+                catch { if ($attempt -ge 15) { throw }; Start-Sleep -Seconds 1 }
+            }
+        }
         $backup = "$Staging.backup"
         try {
             Write-Log "Updating $ServiceName in $InstallDirectory"
+            $servicePid = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'").ProcessId
             Stop-Service -Name $ServiceName -Force
             (Get-Service -Name $ServiceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
+            Wait-ForExit $servicePid
             New-Item -ItemType Directory -Force $backup | Out-Null
-            Copy-Item -Path "$InstallDirectory\*" -Destination $backup -Recurse -Force
+            Copy-WithRetry "$InstallDirectory\*" $backup
             Get-ChildItem -Path $Staging -Force | Where-Object { $_.Name -ne 'appsettings.json' } |
-                Copy-Item -Destination $InstallDirectory -Recurse -Force
+                ForEach-Object { Copy-WithRetry $_.FullName $InstallDirectory }
             Start-Service -Name $ServiceName
             Start-Sleep -Seconds 20
             if ((Get-Service -Name $ServiceName).Status -ne 'Running') { throw 'The new version did not stay running.' }
             Write-Log 'Update finished.'
         } catch {
             Write-Log "Update failed: $($_.Exception.Message). Restoring the previous version."
-            try { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue } catch { }
-            if (Test-Path $backup) { Copy-Item -Path "$backup\*" -Destination $InstallDirectory -Recurse -Force }
-            Start-Service -Name $ServiceName
+            try {
+                try { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue } catch { }
+                Wait-ForExit $servicePid
+                if (Test-Path $backup) { Copy-WithRetry "$backup\*" $InstallDirectory }
+            } catch { Write-Log "Could not restore the previous files: $($_.Exception.Message)" }
+            # Whatever happened above, the Agent must not be left stopped.
+            try { Start-Service -Name $ServiceName; Write-Log 'Service started again.' } catch { Write-Log "Could not start the service: $($_.Exception.Message)" }
         }
         """;
 }
