@@ -112,7 +112,21 @@
               <p id="cpu-reading" class="chart-reading">—</p>
             </div>
             <div class="plot">
-              <canvas id="cpu-chart" role="img" aria-label="CPU usage percentage over the last hour"></canvas>
+              <canvas id="cpu-chart" role="img" aria-label="CPU usage and temperature over the selected range"></canvas>
+            </div>
+          </section>
+          <section id="gpu-panel" class="panel chart-panel" aria-labelledby="gpu-title" hidden>
+            <div class="panel-heading">
+              <h3 id="gpu-title">GPU</h3>
+              <div class="device-picker"><label for="gpu-select" class="visually-hidden">Graphics adapter</label><select id="gpu-select" disabled><option value="">No GPU</option></select></div>
+            </div>
+            <ul class="chart-legend" aria-label="Latest GPU readings">
+              <li><span class="swatch gpu-use" aria-hidden="true"></span>Usage <strong id="gpu-use">—</strong></li>
+              <li><span class="swatch gpu-memory" aria-hidden="true"></span>Memory <strong id="gpu-memory">—</strong></li>
+              <li id="gpu-temp-item" hidden><span class="swatch temp-line" aria-hidden="true"></span>Temp <strong id="gpu-temp">—</strong></li>
+            </ul>
+            <div class="plot">
+              <canvas id="gpu-chart" role="img" aria-label="GPU usage, memory and temperature over the selected range"></canvas>
             </div>
           </section>
           <section class="panel chart-panel" aria-labelledby="memory-title">
@@ -128,19 +142,6 @@
               <canvas id="memory-chart" role="img" aria-label="Memory usage percentage over the last hour"></canvas>
             </div>
           </section>
-          <section class="panel chart-panel" aria-labelledby="disk-title">
-            <div class="panel-heading">
-              <h3 id="disk-title">Disk I/O</h3>
-              <div class="device-picker"><label for="disk-select" class="visually-hidden">Drive</label><select id="disk-select" disabled><option value="">No drives</option></select></div>
-            </div>
-            <ul class="chart-legend" aria-label="Latest disk readings">
-              <li><span class="swatch disk-read" aria-hidden="true"></span>Read <strong id="disk-read">—</strong></li>
-              <li><span class="swatch disk-write" aria-hidden="true"></span>Write <strong id="disk-write">—</strong></li>
-            </ul>
-            <div class="plot">
-              <canvas id="disk-chart" role="img" aria-label="Disk read and write throughput over the last hour"></canvas>
-            </div>
-          </section>
           <section class="panel chart-panel" aria-labelledby="network-title">
             <div class="panel-heading">
               <h3 id="network-title">Network</h3>
@@ -154,32 +155,36 @@
               <canvas id="network-chart" role="img" aria-label="Network download and upload throughput over the last hour"></canvas>
             </div>
           </section>
-          <section id="gpu-panel" class="panel chart-panel" aria-labelledby="gpu-title" hidden>
-            <div class="panel-heading">
-              <h3 id="gpu-title">GPU</h3>
-              <div class="device-picker"><label for="gpu-select" class="visually-hidden">Graphics adapter</label><select id="gpu-select" disabled><option value="">No GPU</option></select></div>
-            </div>
-            <ul class="chart-legend" aria-label="Latest GPU readings">
-              <li><span class="swatch gpu-use" aria-hidden="true"></span>Usage <strong id="gpu-use">—</strong></li>
-              <li><span class="swatch gpu-memory" aria-hidden="true"></span>Memory <strong id="gpu-memory">—</strong></li>
-            </ul>
-            <div class="plot">
-              <canvas id="gpu-chart" role="img" aria-label="GPU usage and memory over the selected range"></canvas>
-            </div>
-          </section>
-          <section id="temp-panel" class="panel chart-panel" aria-labelledby="temp-title" hidden>
-            <div class="panel-heading">
-              <h3 id="temp-title">Temperature</h3>
-              <div class="device-picker"><label for="temp-select" class="visually-hidden">Sensor</label><select id="temp-select" disabled><option value="">No sensors</option></select></div>
-            </div>
-            <ul class="chart-legend" aria-label="Latest temperature reading">
-              <li><span class="swatch temp-line" aria-hidden="true"></span>Now <strong id="temp-now">—</strong></li>
-            </ul>
-            <div class="plot">
-              <canvas id="temp-chart" role="img" aria-label="Temperature of the selected sensor over the selected range"></canvas>
-            </div>
-          </section>
         </div>
+        <section id="storage-panel" class="panel storage-panel" aria-labelledby="storage-title" hidden>
+          <div class="panel-heading">
+            <h3 id="storage-title">Storage</h3>
+            <p id="storage-summary" class="muted"></p>
+          </div>
+          <div id="storage-volumes-section" hidden>
+            <h4 class="storage-subtitle">Volumes</h4>
+            <div id="storage-volumes" class="storage-grid" role="list"></div>
+          </div>
+          <div id="disk-chart-shell" class="storage-chart-shell" hidden>
+            <div class="panel-heading">
+              <h4 id="disk-title" class="storage-chart-title">Disk I/O</h4>
+              <div class="device-picker"><label for="disk-select" class="visually-hidden">Drive</label><select id="disk-select" disabled><option value="">No drives</option></select></div>
+            </div>
+            <ul class="chart-legend" aria-label="Latest disk readings">
+              <li><span class="swatch disk-read" aria-hidden="true"></span>Read <strong id="disk-read">—</strong></li>
+              <li><span class="swatch disk-write" aria-hidden="true"></span>Write <strong id="disk-write">—</strong></li>
+            </ul>
+            <div class="plot">
+              <canvas id="disk-chart" role="img" aria-label="Disk read and write throughput over the selected range"></canvas>
+            </div>
+          </div>
+          <div id="storage-drives-section" hidden>
+            <h4 class="storage-subtitle">Physical drives</h4>
+            <div id="storage-drives" class="storage-grid" role="list"></div>
+            <div id="drive-details" class="drive-details" hidden></div>
+          </div>
+          <p class="storage-hint muted">Click a volume to chart its read/write; click a drive for full S.M.A.R.T.</p>
+        </section>
         <aside class="detail-sidebar" aria-label="Role metrics and service status">
           <div id="role-panels"></div>
           <div id="hardware-panels"></div>

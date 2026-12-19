@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.1.0]
+
+- Dashboard detail layout redesign:
+  - Fixed scrollbar gutter to prevent page width shifts when panels open or close.
+  - Summary strip now shows a fixed set of 5 tiles (CPU, GPU, Memory, Network, Drives) with `—` when unavailable, removing Hottest, Fullest, Busiest, and Battery from the strip.
+  - Temperatures now live with their part: dashed `°C` overlay on the CPU and GPU charts (with GPU temperature in the GPU legend and CPU temperature in the CPU header). Removed the standalone Temperature chart and Temperatures table; remaining sensors appear in an Other sensors panel when present.
+  - Replaced the Drives and S.M.A.R.T. tables and standalone Disk I/O card with a single compact Storage panel using balanced tile rows for volumes (with `used / total GB` and R/W speed) and physical drives (model, type, size, hours, health, temperature). Clicking a volume toggles its inline Disk I/O chart; clicking a drive toggles full S.M.A.R.T. details.
+  - Overview cards drop the unlabeled Temp bar, show CPU and GPU temperatures beside their own bars, and label the disk row with the fullest drive letter.
+
 ## [3.0.6]
 
 - Fix: the setup wizards cut the first letters off the step text ("tarting ...") and the progress bar could stall on non-English Windows. The progress file is now plain ASCII, and the wizard strips a byte order mark before any code page touches it.
