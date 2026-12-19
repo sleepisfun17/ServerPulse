@@ -31,7 +31,20 @@ public sealed class HubFactory(string apiKey = HubFactory.ApiKey, IReadOnlyDicti
     protected override void Dispose(bool disposing)
     {
         base.Dispose(disposing);
-        if (disposing && _data.Exists)
-            _data.Delete(recursive: true);
+        if (!disposing)
+            return;
+        // The history database can still be closing a moment after the host stops; give it a few tries instead of failing the test.
+        for (var attempt = 1; _data.Exists; attempt++)
+        {
+            try
+            {
+                _data.Delete(recursive: true);
+            }
+            catch (IOException) when (attempt < 20)
+            {
+                Thread.Sleep(100);
+                _data.Refresh();
+            }
+        }
     }
 }
