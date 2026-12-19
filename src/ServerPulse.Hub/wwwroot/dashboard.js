@@ -347,7 +347,7 @@ function renderCard(node) {
     row.querySelector(".bar-track > span").style.width = `${Math.min(100, Math.max(0, value ?? 0))}%`;
     const tempEl = row.querySelector(".bar-temp");
     if (temp && Number.isFinite(temp.celsius)) {
-      tempEl.textContent = `${decimal.format(temp.celsius)}°`;
+      tempEl.textContent = `${decimal.format(temp.celsius)} °C`;
       tempEl.dataset.hot = String(temp.celsius >= temp.hot);
     } else {
       tempEl.textContent = "";

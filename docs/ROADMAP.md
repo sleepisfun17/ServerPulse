@@ -9,6 +9,7 @@ Start here when picking up work.
 
 - Release 2.2.0 (sign-in, approval, wizard pre-checks) was tested with the automated tests and a console Hub plus the real Agent `--check`, but the dashboard sign-in and Manage panels were never opened in a browser, and the new wizard pages (Change page, pre-check, retry on failure) were only compiled. Run both wizards over 2.1.3: create the administrator, approve a computer, add a viewer, switch on "Require a sign-in", sign out and in, enter a wrong install code and fix it on the same page, and check the setup-code and dashboard options on the last Hub page. Also check uninstall and the SmartScreen text.
 - Open the dashboard in light and dark at phone and desktop width. Check node card selection, badges, chart colors, the header buttons and the Manage panel.
+- Look at the 24 h and 7 d charts (CPU, GPU, Memory, Network, volume I/O) on a machine with a day or more of history: the dashed CPU and GPU temperature lines on the °C axis, the day labels on the 7 d axis, and the 12/24-hour setting on both. Only the 1 h range was checked in a browser (3.1.1).
 - Give one Agent its own `Hub:NodeKeys` key and confirm it reports while the shared key is rejected for that node.
 - Run the Agent with each role enabled (Hyper-V, SQL, file server, thermal) on the matching machine.
 - (Optional) Send a real alert to a Discord webhook and a recovery message.

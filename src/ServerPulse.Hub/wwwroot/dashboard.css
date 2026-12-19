@@ -444,9 +444,10 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
 .card-open { display: block; width: 100%; padding: 1rem 1.15rem .85rem; color: inherit; background: none; border: 0; border-radius: 10px; text-align: left; font: inherit; cursor: pointer; }
 .card-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .card-bars { display: grid; gap: .5rem; margin: .95rem 0 .7rem; }
-.card-bar { display: grid; grid-template-columns: 2.5rem minmax(0, 1fr) 3.6rem 2.6rem; align-items: center; gap: .5rem; font-size: .8rem; }
-.bar-temp { text-align: right; color: var(--quiet); font-size: .75rem; font-variant-numeric: tabular-nums; }
-.bar-temp[data-hot="true"] { color: var(--amber); font-weight: 600; }
+.card-bar { display: grid; min-height: 20px; grid-template-columns: 2.5rem minmax(0, 1fr) 3.6rem 3.4rem; align-items: center; gap: .5rem; font-size: .8rem; }
+.bar-temp { justify-self: end; box-sizing: border-box; min-width: 3.4rem; padding: .05rem .4rem; text-align: center; color: var(--text); background: var(--chip-bg); border: 1px solid var(--border); border-radius: 6px; font-size: .74rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bar-temp:empty { visibility: hidden; }
+.bar-temp[data-hot="true"] { color: var(--amber); background: var(--warn-bg); border-color: var(--warn-border); }
 .node-grid[data-layout="list"] .bar-temp:empty { display: none; }
 .update-badge { justify-self: start; margin-top: .3rem; padding: .12rem .5rem; color: var(--amber); background: var(--warn-bg); border: 1px solid var(--warn-border); border-radius: 8px; font-size: .74rem; font-weight: 600; }
 .update-badge[hidden] { display: none; }

@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.1.2]
+
+- Overview cards: the CPU and GPU temperatures are now a labeled chip ("49 °C", amber when hot) in a fixed column, so bars and percentages line up on every row and the temperature matches the text beside it.
+
 ## [3.1.1]
 
 - New time format button in the header: browser default, 12-hour or 24-hour. It applies to chart axes and tooltips, "Last seen", alerts and ping checks, and is remembered per browser.
