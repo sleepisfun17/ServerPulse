@@ -219,7 +219,9 @@ function updateState(machine) {
   if (reported && versionAtLeast(reported, update.latestVersion)) return { text: `Up to date (${reported})` };
   if (update.queued?.some((name) => sameName(name, machine.name))) return { text: "Update queued: the Agent picks it up within a minute or two" };
   if (update.installing?.some((name) => sameName(name, machine.name))) return { text: "Installing: the Agent is restarting" };
-  return { text: reported ? `Agent ${reported}` : "", canUpdate: update.available };
+  // The newest release is for this Agent when it reports an older version, whatever version the Hub runs.
+  if (!reported) return { text: "Waiting for this computer's first report" };
+  return { text: `Agent ${reported}`, canUpdate: true };
 }
 
 function updateControl(machine) {
@@ -431,7 +433,7 @@ function updatesTab() {
   parts.push(...hubUpdateBlock());
   const actions = element("div", "inline-form");
   if (update?.enabled) actions.append(button("Check now", "", () => act("POST", "/api/admin/updates/check")));
-  if (update?.available && manage.machines.length) {
+  if (update?.latestVersion && manage.machines.some((machine) => updateState(machine).canUpdate)) {
     actions.append(button("Update all computers", "primary", async () => {
       if (await askConfirm("Restart every Agent service to install the new version?", "Update all")) act("POST", "/api/admin/machines/all/update");
     }));

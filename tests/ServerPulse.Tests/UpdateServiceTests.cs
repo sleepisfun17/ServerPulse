@@ -66,7 +66,6 @@ public sealed class UpdateServiceTests : IDisposable
     }
 
     [Theory]
-    [InlineData("v2.3.0", false, false, "github.com")]
     [InlineData("v3.0.0", true, false, "github.com")]
     [InlineData("v3.0.0", false, true, "github.com")]
     [InlineData("v3.0.0", false, false, "evil.example")]
@@ -76,6 +75,20 @@ public sealed class UpdateServiceTests : IDisposable
         await service.CheckAsync(CancellationToken.None);
         Assert.False(service.Info.Available);
         Assert.False(service.Queue("PC-1"));
+    }
+
+    [Fact]
+    public async Task AgentsCanBeUpdatedEvenWhenTheHubIsAlreadyOnTheLatestRelease()
+    {
+        var service = Create(Release(), current: "3.0.0");
+        await service.CheckAsync(CancellationToken.None);
+        Assert.True(service.Queue("PC-1"));
+        Assert.NotNull(await service.GetOfferAsync("PC-1", CancellationToken.None));
+
+        var latest = Create(Release(), current: "3.0.0");
+        await latest.CheckAsync(CancellationToken.None);
+        Assert.Equal("3.0.0", latest.LatestVersion);
+        Assert.False(UpdateService.IsNewer("3.0.0", "3.0.0"));
     }
 
     [Fact]

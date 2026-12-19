@@ -163,14 +163,16 @@ internal static class AdminApi
         });
 
         // Queues one computer, or every approved computer when name is "all". Agents fetch the package on their next poll.
-        admin.MapPost("/machines/{name}/update", (string name, MachineRegistry machines, UpdateService updates) =>
+        admin.MapPost("/machines/{name}/update", (string name, MachineRegistry machines, UpdateService updates, NodeStore store) =>
         {
             var targets = name.Equals("all", StringComparison.OrdinalIgnoreCase)
                 ? machines.Machines.Select(machine => machine.Name).ToArray()
                 : machines.IsApproved(name) ? [ComputerNames.Normalize(name)] : [];
             if (targets.Length == 0)
                 return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
-            return targets.Count(updates.Queue) > 0 ? Results.NoContent() : Error("No newer version is available.", StatusCodes.Status409Conflict);
+            // Computers that already run the newest release are left alone; one that has not reported a version is tried anyway.
+            var needing = targets.Where(target => updates.LatestVersion is { } latest && (store.AgentVersion(target) is not { } running || UpdateService.IsNewer(latest, running))).ToArray();
+            return needing.Count(updates.Queue) > 0 ? Results.NoContent() : Error("Every computer already runs the newest version, or no release has been found.", StatusCodes.Status409Conflict);
         });
 
         admin.MapPost("/ping", async (HttpContext context, PingTargets targets, PingOptions pingOptions) =>

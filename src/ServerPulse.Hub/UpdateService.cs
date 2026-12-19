@@ -51,6 +51,11 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     public string CurrentVersion { get; } = currentVersion;
     public bool Enabled => options.Enabled;
 
+    public string? LatestVersion
+    {
+        get { lock (_gate) return _latest?.Version; }
+    }
+
     public UpdateInfo Info
     {
         get
@@ -69,7 +74,8 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     {
         lock (_gate)
         {
-            if (_latest is null || !IsNewer(_latest.Version, CurrentVersion))
+            // Whether a computer needs the release depends on that Agent's own version (the caller checks it), not on this Hub's.
+            if (_latest is null)
                 return false;
             _queued.Add(hostname);
             return true;
@@ -144,7 +150,7 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         Release release;
         lock (_gate)
         {
-            if (!_queued.Contains(hostname) || _latest is null || !IsNewer(_latest.Version, CurrentVersion))
+            if (!_queued.Contains(hostname) || _latest is null)
                 return null;
             release = _latest;
         }

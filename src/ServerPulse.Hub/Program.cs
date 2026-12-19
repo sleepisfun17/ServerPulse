@@ -206,11 +206,17 @@ app.Lifetime.ApplicationStarted.Register(() =>
 });
 app.MapPost("/api/ingest", IngestAsync);
 app.MapPost("/api/agent/check", CheckAgentAsync);
-app.MapGet("/api/agent/update", async (string? hostname, HttpRequest request, UpdateService updates, CancellationToken cancellationToken) =>
+app.MapGet("/api/agent/update", async (string? hostname, HttpRequest request, UpdateService updates, NodeStore store, CancellationToken cancellationToken) =>
 {
     if (string.IsNullOrWhiteSpace(hostname) || hostname.Length > 255 || !apiKeys.Authorizes(hostname, SuppliedKey(request)))
         return Results.Unauthorized();
     hostname = ComputerNames.Normalize(hostname);
+    // An Agent that already runs the newest release has nothing to fetch: drop it from the queue.
+    if (updates.LatestVersion is { } latest && store.AgentVersion(hostname) is { } running && !UpdateService.IsNewer(latest, running))
+    {
+        updates.Unqueue(hostname);
+        return Results.NoContent();
+    }
     return await updates.GetOfferAsync(hostname, cancellationToken) is { } offer
         ? Results.Json(offer.Offer, HubJson.Context.AgentUpdateOffer)
         : Results.NoContent();

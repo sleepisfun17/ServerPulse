@@ -24,6 +24,13 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
 
     public DashboardThresholds DefaultThresholds => new(_options.Cpu.RaisePercent, _options.Memory.RaisePercent, _options.Drive.RaisePercent);
 
+    /// <summary>The Agent version a computer last reported, or null when it has not reported one.</summary>
+    public string? AgentVersion(string hostname)
+    {
+        lock (_gate)
+            return _nodes.TryGetValue(hostname, out var node) ? node.History.Latest?.Sample.System?.AgentVersion : null;
+    }
+
     public bool IsKnownNode(string hostname)
     {
         lock (_gate)
