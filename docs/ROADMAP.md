@@ -4,6 +4,8 @@ Start here when picking up work.
 
 ## Waiting for a person
 
+- **Release 3.0.0:** run [TEST-CHECKLIST-3.0.md](TEST-CHECKLIST-3.0.md) on the home server and your PC before tagging. The CHANGELOG, README and AGENTS.md are written; the version is already 3.0.0.
+
 - Release 2.2.0 (sign-in, approval, wizard pre-checks) was tested with the automated tests and a console Hub plus the real Agent `--check`, but the dashboard sign-in and Manage panels were never opened in a browser, and the new wizard pages (Change page, pre-check, retry on failure) were only compiled. Run both wizards over 2.1.3: create the administrator, approve a computer, add a viewer, switch on "Require a sign-in", sign out and in, enter a wrong install code and fix it on the same page, and check the setup-code and dashboard options on the last Hub page. Also check uninstall and the SmartScreen text.
 - Open the dashboard in light and dark at phone and desktop width. Check node card selection, badges, chart colors, the header buttons and the Manage panel.
 - Give one Agent its own `Hub:NodeKeys` key and confirm it reports while the shared key is rejected for that node.

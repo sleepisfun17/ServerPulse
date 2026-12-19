@@ -109,12 +109,15 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 
 | Endpoint | Behavior |
 |---|---|
-| `POST /api/ingest` | Accepts version 1 or 2 JSON with `X-Api-Key`. A successful write returns `204`. |
+| `POST /api/ingest` | Accepts version 1 to 4 JSON with `X-Api-Key`. A successful write returns `204`. |
 | `POST /api/agent/check` | Checks a JSON `hostname` and `X-Api-Key`. A successful check returns `204` without recording a sample. |
 | `GET /api/nodes` | Returns the approved roster (needs a sign-in when viewing is restricted), each node's last Hub receipt time, its online status, and its latest retained sample. |
 | `GET /api/nodes/{hostname}/hourly-peaks` | Returns seven days of completed hourly usage summaries and the current partial hour when available. |
 | `GET /api/nodes/{hostname}/role-history` | Returns the last hour of distinct Hyper-V, SQL, and SMB observations available for the node. |
 | `GET /api/nodes/{hostname}/history` | `range=24h`, `7d` or `30d` and `keys=cpu,mem,disk:C::read,net:<id>:down` (at most 16). Returns `[time, average, peak]` points for each key from the history database, downsampled to about 600 points. `503` when the database is unavailable. |
+| `GET /api/ping`, `GET /api/ping/{id}/history` | Network check results (last hour live) and their history; see Network checks. |
+| `GET /api/version` | The Hub's version and the newest published release, used for the "Update available" badge. |
+| `GET /api/agent/update`, `GET /api/agent/update/package` | Agents only (`X-Api-Key`, `hostname` query): the update an administrator queued for this computer and its verified zip. |
 | `GET /api/stream` | Streams the initial chart history and active alerts, followed by sample, status, and alert events. |
 | `/api/auth/*`, `/api/admin/*` | Sign-in, first-time setup, accounts and machine approval; see below. |
 | `GET /` | Serves the dashboard with live charts, an Hourly Peaks tab, role charts, alerts, and collector diagnostics. |
@@ -122,6 +125,18 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 ### Sign-in and accounts
 
 The first visit to the dashboard shows **Set up sign-in**. Creating the first administrator needs the one-time setup code the Hub writes to `data\setup-code.txt` (readable only by Administrators of the Hub computer; the Hub wizard can show it), so nobody else on the network can claim the Hub first. Administrators can approve, rename and remove computers, add accounts and choose who can view. Viewing is open to the LAN by default; tick **Require a sign-in to view the dashboard** under Manage to make every visitor sign in. Viewer accounts only see dashboards. Passwords are stored as salted PBKDF2 hashes in `data\users.json`, sign-in is rate-limited (5 failures in 5 minutes lock the address and the account for a while), sessions last 8 hours and every change request needs the `X-ServerPulse-Request` header. Agents keep using the API key. If the administrator password is lost, run `ServerPulse.Hub.exe reset-admin` in an elevated console on the Hub computer, restart the service and use the new setup code.
+
+### Updates from the Hub
+
+Once a day the Hub asks GitHub for the newest published release of `Hub:Updates:Repository` (default this project; turn the check off with `Hub:Updates:Enabled=false`). **Manage > Updates** shows the result and **Check now** repeats it; each computer under Manage > Computers gets an **Update** button, or use **Update all computers**. The Hub downloads the Agent package once, checks its SHA-256 against the release's `SHA256SUMS.txt` (releases from 3.0 on carry it) and serves it only to the queued Agent over the pinned HTTPS connection. The Agent verifies the hash again, copies the new files over the old ones (never `appsettings.json`), restarts its service and restores the previous files if the service is not running 20 seconds later; the outcome is written to `C:\ProgramData\ServerPulse\update.log`. The Agent needs to run as LocalSystem (the default) to restart itself. Update the Hub first with its setup wizard: it is not replaced from the dashboard, and Agents of a newer schema are rejected by an older Hub. Computers older than the Hub get an "Update available" badge.
+
+### Network checks
+
+**Manage > Network checks** lists addresses the Hub pings every 30 seconds (three pings each): your router, a NAS, a public resolver. The overview shows up or down, latency and loss with a chart for the selected range, and the Hub keeps the history in `data\serverpulse.db`. A target that fails three checks in a row raises one alert (Discord, if configured, and the Windows Application log) and one when it answers again. Targets are limited to your own network (10.x, 172.16-31.x, 192.168.x), Tailscale (100.64-127.x), IPv6 unique-local addresses and the resolvers 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9 and 149.112.112.112, so the Hub cannot be used to probe the internet; `Hub:Ping:AllowAnyAddress=true` lifts that (loopback stays blocked). Host names are looked up again on every check. Change the interval with `Hub:Ping:IntervalSeconds` or turn the feature off with `Hub:Ping:Enabled=false`.
+
+### Hub port and Tailscale
+
+The Hub wizard asks for the HTTPS port (default 7043; `Hub:Tls:Port`, or `-HubPort` for the script) and offers a Windows Firewall rule for Tailscale (`-AllowTailscale`, 100.64.0.0/10, all profiles) next to the usual local-subnet rule, so the dashboard also opens at `https://<tailscale address>:<port>/` from a phone. After changing the port, give every Agent the new install code from `data\install-code.txt` (rerun its wizard with **Connect to a different Hub**).
 
 ### Chart history
 
