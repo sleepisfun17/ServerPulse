@@ -158,6 +158,7 @@ internal sealed class DiscordNotifier(Uri webhook, HttpMessageHandler handler, T
             "highMemory" => "High memory",
             "driveCapacity" => "Drive capacity",
             "serviceStopped" => "Service stopped",
+            "pingDown" => "Ping target down",
             _ => alert.Type
         };
         var title = $"{alert.Hostname}: {name} {transition.Action}";

@@ -16,8 +16,9 @@ internal sealed record ApproveRequest(string? DisplayName);
 internal sealed record RenameRequest(string? DisplayName, string? Group = null);
 internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
-    long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null);
+    long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null);
 internal sealed record ErrorMessage(string Error);
+internal sealed record PingRequest(string? Name, string? Address);
 internal sealed record VersionInfo(string HubVersion, string? LatestVersion);
 
 /// <summary>Sign-in, account and machine management endpoints. Everything that changes state needs the custom request header.</summary>
@@ -105,7 +106,7 @@ internal static class AdminApi
         {
             response.Headers.CacheControl = "no-store";
             return Results.Json(new ManageState([.. machines.Machines], [.. machines.Pending], [.. users.List()], users.RequireViewerLogin,
-                    services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds),
+                    services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds, [.. services.GetRequiredService<PingTargets>().All]),
                 HubJson.Context.ManageState);
         });
 
@@ -162,6 +163,22 @@ internal static class AdminApi
                 return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
             return targets.Count(updates.Queue) > 0 ? Results.NoContent() : Error("No newer version is available.", StatusCodes.Status409Conflict);
         });
+
+        admin.MapPost("/ping", async (HttpContext context, PingTargets targets, PingOptions pingOptions) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.PingRequest);
+            if (request is null)
+                return Error("Enter a name and an address.");
+            var address = request.Address?.Trim();
+            if (System.Net.IPAddress.TryParse(address, out var literal) && !PingPolicy.IsAllowed(literal, pingOptions.AllowAnyAddress))
+                return Error("Only addresses on your own network (10.x, 172.16-31.x, 192.168.x), Tailscale (100.64-127.x) and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9 can be monitored.");
+            if (targets.Add(request.Name?.Trim(), address, out var created) is { } problem)
+                return Error(problem);
+            return Results.Json(created, HubJson.Context.PingTarget, statusCode: StatusCodes.Status201Created);
+        });
+
+        admin.MapDelete("/ping/{id}", (string id, PingTargets targets) =>
+            targets.Remove(id) ? Results.NoContent() : Error("That target is not on the list.", StatusCodes.Status404NotFound));
 
         admin.MapPut("/machines/{name}/alerts", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
         {

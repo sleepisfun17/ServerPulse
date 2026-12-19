@@ -1,6 +1,7 @@
 import { createOperations } from "./operations.js";
 import { startAccess, sessionStillValid, isAdminSession, openAlertLevels } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
+import { startPing } from "./ping.js";
 
 const historyWindowMs = 60 * 60 * 1000;
 const gapMs = 15 * 1000;
@@ -23,6 +24,7 @@ let range = Object.hasOwn(rangeMs, getPref("range")) ? getPref("range") : "1h";
 let seriesMode = ["both", "avg", "max"].includes(getPref("seriesMode")) ? getPref("seriesMode") : "both";
 let memoryUnit = getPref("memoryUnit") === "gb" ? "gb" : "percent";
 let memoryTotalGb = null;
+let ping = null;
 let newestVersion = null;   // the newer of this Hub and the latest published release; Agents below it get an "Update" badge
 let chartStartTime;
 let chartStartTick;
@@ -1131,6 +1133,7 @@ function setRange(next) {
   setPref("range", next);
   for (const button of document.querySelectorAll("#range-picker button")) button.setAttribute("aria-pressed", String(button.dataset.range === next));
   byId("series-picker").hidden = next === "1h";
+  ping?.redraw();
   queueRender(true);
 }
 
@@ -1223,6 +1226,7 @@ function connect() {
 
 const access = await startAccess();
 applyRoute();
+ping = startPing({ getRange: () => range });
 refreshVersions();
 setInterval(refreshVersions, 10 * 60 * 1000);
 if (!access.locked) connect();

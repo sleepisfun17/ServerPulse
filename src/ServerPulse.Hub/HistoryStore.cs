@@ -138,6 +138,21 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
         }
     }
 
+    /// <summary>Records readings that are not part of a computer's report (for example ping results) under a pseudo host name.</summary>
+    public void RecordValues(string host, DateTimeOffset at, IEnumerable<(string Key, double? Value)> values)
+    {
+        if (!_available)
+            return;
+        var minute = at.ToUnixTimeSeconds() / 60 * 60;
+        lock (_pendingGate)
+        {
+            if (!_pending.TryGetValue((host, minute), out var keys))
+                _pending[(host, minute)] = keys = [];
+            foreach (var (key, value) in values)
+                Add(keys, key, value);
+        }
+    }
+
     /// <summary>Writes finished minutes (or every minute, at shutdown) to the database.</summary>
     public void Flush(bool everything = false)
     {

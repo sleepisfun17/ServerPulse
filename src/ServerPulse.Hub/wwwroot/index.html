@@ -58,6 +58,17 @@
       </details>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
+    <section id="ping-panel" class="panel ping-panel" aria-labelledby="ping-title" hidden>
+      <div class="panel-heading">
+        <h2 id="ping-title">Network checks</h2>
+        <p id="ping-summary" class="muted"></p>
+      </div>
+      <ul id="ping-list" class="ping-list"></ul>
+      <div id="ping-chart-shell" hidden>
+        <h3 id="ping-chart-title" class="ping-chart-title"></h3>
+        <div class="plot"><canvas id="ping-chart" role="img" aria-label="Latency of the selected network check over the selected range"></canvas></div>
+      </div>
+    </section>
     </div>
 
     <section id="node-detail" class="node-detail" aria-labelledby="detail-name" hidden>

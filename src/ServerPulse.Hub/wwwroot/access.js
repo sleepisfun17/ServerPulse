@@ -154,7 +154,7 @@ function section(title) {
   return { heading, list };
 }
 
-const manageTabs = [["computers", "Computers"], ["accounts", "Accounts"], ["updates", "Updates"], ["settings", "Settings"]];
+const manageTabs = [["computers", "Computers"], ["checks", "Network checks"], ["accounts", "Accounts"], ["updates", "Updates"], ["settings", "Settings"]];
 let manageTab = "computers";
 const openAlertEditors = new Set();
 
@@ -330,6 +330,47 @@ function computersTab() {
   return parts;
 }
 
+function checksTab() {
+  const list = section("Network checks");
+  const targets = manage.ping ?? [];
+  if (targets.length) {
+    for (const target of targets) {
+      const row = element("li", "manage-row");
+      row.append(rowHead(target.name, target.address), button("Remove", "danger", async () => {
+        if (await askConfirm(`Stop checking ${target.name}? Its history is kept for 30 days.`, "Remove")) {
+          await act("DELETE", `/api/admin/ping/${encodeURIComponent(target.id)}`);
+          window.dispatchEvent(new Event("ping-changed"));
+        }
+      }));
+      list.list.append(row);
+    }
+  } else {
+    list.list.append(element("li", "muted", "Nothing is being checked yet. Add your router, a NAS or a public DNS server to see when the network drops."));
+  }
+  const form = element("form", "inline-form");
+  const make = (label, placeholder, max) => {
+    const field = element("label", null, label);
+    const input = element("input");
+    input.type = "text";
+    input.placeholder = placeholder;
+    input.maxLength = max;
+    field.append(input);
+    return [field, input];
+  };
+  const [nameField, name] = make("Name", "Router", 40);
+  const [addressField, address] = make("Address", "192.168.1.1", 253);
+  const submit = button("Add check", "primary", () => {});
+  submit.type = "submit";
+  form.append(nameField, addressField, submit);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await act("POST", "/api/admin/ping", { name: name.value.trim(), address: address.value.trim() });
+    window.dispatchEvent(new Event("ping-changed"));
+  });
+  return [list.heading, list.list, element("h3", null, "Add a check"), form,
+    element("p", "muted quiet-detail", "The Hub sends three pings every 30 seconds. It only checks addresses on your network (10.x, 172.16-31.x, 192.168.x), Tailscale (100.64-127.x) and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9. A target that does not answer three checks in a row raises one alert.")];
+}
+
 function accountsTab() {
   const accounts = section("Accounts");
   accounts.list.append(...manage.users.map(userRow));
@@ -393,7 +434,7 @@ function renderManage() {
   }
   const panel = element("div", "manage-panel");
   panel.setAttribute("role", "tabpanel");
-  panel.append(...{ computers: computersTab, accounts: accountsTab, updates: updatesTab, settings: settingsTab }[manageTab]());
+  panel.append(...{ computers: computersTab, checks: checksTab, accounts: accountsTab, updates: updatesTab, settings: settingsTab }[manageTab]());
   byId("manage-body").replaceChildren(tabs, panel);
 }
 

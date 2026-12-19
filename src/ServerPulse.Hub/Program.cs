@@ -162,6 +162,14 @@ builder.Services.AddSingleton(provider =>
     return new UpdateService(client, updateOptions, dataPath, provider.GetRequiredService<TimeProvider>(), version);
 });
 builder.Services.AddHostedService<UpdateCheckWorker>();
+var pingOptions = builder.Configuration.GetSection("Hub:Ping").Get<PingOptions>() ?? new PingOptions();
+pingOptions.Validate();
+builder.Services.AddSingleton(pingOptions);
+builder.Services.AddSingleton(new PingTargets(Path.Combine(dataPath, "ping-targets.json")));
+builder.Services.AddSingleton<PingWorker>(provider => new PingWorker(provider.GetRequiredService<PingTargets>(), pingOptions,
+    provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<IAlertNotifier>(), provider.GetRequiredService<ILogger<PingWorker>>(),
+    provider.GetService<HistoryStore>()));
+builder.Services.AddHostedService(provider => provider.GetRequiredService<PingWorker>());
 
 var app = builder.Build();
 if (!userStore.HasAdmin)
@@ -222,6 +230,22 @@ app.MapGet("/api/version", (UpdateService updates, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";
     return Results.Json(new VersionInfo(updates.CurrentVersion, updates.Info.LatestVersion), HubJson.Context.VersionInfo);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/ping", (PingWorker ping, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    return Results.Json(ping.States().ToArray(), HubJson.Context.PingStateArray);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/ping/{id}/history", (string id, string? range, PingTargets targets, IServiceProvider services, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    if (targets.All.All(target => target.Id != id))
+        return Results.NotFound();
+    if (services.GetService<HistoryStore>() is not { Available: true } store)
+        return Results.Json(new ErrorMessage("History is not available on this Hub."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status503ServiceUnavailable);
+    return store.Query("ping", range ?? "", [$"ping:{id}:ms", $"ping:{id}:loss"]) is { } result
+        ? Results.Json(result, HubJson.Context.HistoryResponse)
+        : Results.Json(new ErrorMessage("Use range 24h, 7d or 30d."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status400BadRequest);
 }).RequireAuthorization("Viewer");
 app.MapGet("/api/nodes", (NodeStore store, HttpResponse response) =>
 {
