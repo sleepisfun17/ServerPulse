@@ -647,20 +647,18 @@ function hottestTemperature(latest) {
 
 function temperaturesPanel(latest) {
   const rows = temperaturesOf(latest);
-  const panel = element("section", "panel side-panel");
-  panel.append(element("h3", null, "Temperatures"));
-  for (const entry of rows) {
-    const row = element("div", "hardware-row");
-    const head = element("div", "hardware-head");
-    const reading = element("span", "temp-value", `${decimal.format(entry.celsius)} °C`);
-    reading.dataset.hot = String(entry.celsius >= entry.hot);
-    head.append(element("strong", null, entry.name), reading);
-    row.append(head, element("span", "hardware-sub", entry.kind));
-    panel.append(row);
-  }
   if (!rows.length) {
+    const panel = element("section", "panel side-panel");
+    panel.append(element("h3", null, "Temperatures"));
     panel.append(element("p", "empty-message", "No sensor reports a temperature. The CPU temperature needs the PawnIO driver (tick \"Install PawnIO\" when you run the Agent setup again) and the Agent service running as LocalSystem; drive temperatures need LocalSystem too."));
+    return panel;
   }
+  // A table like Drives, so any number of sensors lines up instead of making a tall, ragged card.
+  const panel = element("section", "panel side-panel wide-panel");
+  panel.append(element("h3", null, "Temperatures"));
+  panel.append(table([["Sensor"], ["Type"], ["Temperature", "number"]], rows.map((entry) => [
+    [entry.name], [entry.kind], [`${decimal.format(entry.celsius)} °C`, `number${entry.celsius >= entry.hot ? " metric-high" : ""}`]
+  ])));
   return panel;
 }
 
@@ -670,10 +668,11 @@ function renderHardware(node) {
   if (key === lastHardwareKey) return;
   lastHardwareKey = key;
   const panels = [];
+  // Full-width tables first, then the small cards side by side.
   if (latest?.disks?.length) panels.push(drivesPanel(latest));
+  if (latest) panels.push(temperaturesPanel(latest));
   if (latest?.physicalDisks?.length) panels.push(physicalDrivesPanel(latest.physicalDisks));
   if (latest?.gpus?.length) panels.push(gpuPanel(latest.gpus));
-  if (latest) panels.push(temperaturesPanel(latest));
   if (latest?.extras) {
     const panel = element("section", "panel side-panel");
     panel.append(element("h3", null, "System"));

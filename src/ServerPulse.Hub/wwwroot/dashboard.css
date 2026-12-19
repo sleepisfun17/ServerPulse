@@ -251,7 +251,8 @@ select { width: 100%; max-width: 12rem; color: var(--text); background: var(--co
 select:disabled { color: var(--quiet); }
 
 /* Below the charts: panels flow into as many columns as fit; tables take the full row. */
-.detail-sidebar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: start; gap: 1rem; }
+.detail-sidebar { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); align-items: stretch; gap: 1rem; }
+.temp-value { white-space: nowrap; }
 #role-panels, #collector-details, #hardware-panels { display: contents; }
 .wide-panel { grid-column: 1 / -1; }
 .wide-panel th.number, .wide-panel td.number { padding-inline: .6rem; }
