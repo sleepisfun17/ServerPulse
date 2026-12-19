@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.0.4]
 
 - Themed controls everywhere. Dropdowns are now a themed button with a themed, keyboard-accessible option list (arrow keys, Home/End, type-ahead, Escape) instead of the browser's own popup; checkboxes, number and search fields, scrollbars, text selection, expand/collapse markers and dialogs (soft blur, short entrance, a pressed state on buttons) follow the light and dark theme too. All motion is off under "reduce motion".
 
