@@ -590,28 +590,29 @@ function drivesPanel(latest) {
 
 function physicalDrivesPanel(physical) {
   const panel = element("section", "panel side-panel wide-panel");
-  panel.append(element("h3", null, "Physical drives"));
-  const rows = physical.map((disk) => {
-    const badge = healthBadge(disk.health);
-    const cell = element("span");
-    cell.append(badge);
-    return [
-      [disk.name],
-      [disk.mediaType ?? "—"],
-      [Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : "—", "number"],
-      [disk.health ?? "Unknown", "health"],
-      [Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—", "number"],
-      [Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h` : "—", "number"],
-      [Number.isFinite(disk.wearPercent) ? percent(disk.wearPercent) : "—", "number"],
-      [disk.readErrors || disk.writeErrors ? `${count(disk.readErrors ?? 0)} / ${count(disk.writeErrors ?? 0)}` : "0", "number"]
-    ];
-  });
-  const grid = table([["Drive"], ["Type"], ["Size", "number"], ["Health"], ["Temp", "number"], ["Powered on", "number"], ["Wear", "number"], ["Errors r/w", "number"]], rows);
+  panel.append(element("h3", null, "Physical drives (S.M.A.R.T.)"));
+  const hot = (disk) => (disk.temperatureCelsius >= 60 ? " metric-high" : "");
+  const worn = (disk) => (disk.wearPercent >= 80 ? " metric-high" : "");
+  const rows = physical.map((disk) => [
+    [disk.name],
+    [[disk.mediaType, disk.interface].filter(Boolean).join(" · ") || "—"],
+    [Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : "—", "number"],
+    [disk.health ?? "Unknown", "health"],
+    [Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—", `number${hot(disk)}`],
+    [Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h` : "—", "number"],
+    [Number.isFinite(disk.startStopCycles) ? count(disk.startStopCycles) : "—", "number"],
+    [Number.isFinite(disk.wearPercent) ? percent(disk.wearPercent) : "—", `number${worn(disk)}`],
+    [disk.readErrors || disk.writeErrors ? `${count(disk.readErrors ?? 0)} / ${count(disk.writeErrors ?? 0)}` : "0", `number${disk.readErrors || disk.writeErrors ? " metric-high" : ""}`]
+  ]);
+  const grid = table([["Drive"], ["Type"], ["Size", "number"], ["Health"], ["Temp", "number"], ["Powered on", "number"], ["Start/stop", "number"], ["Wear", "number"], ["Errors r/w", "number"]], rows);
   [...grid.querySelectorAll("tbody tr")].forEach((row, index) => {
-    const cell = row.cells[3];
-    cell.replaceChildren(healthBadge(physical[index].health));
+    row.cells[3].replaceChildren(healthBadge(physical[index].health));
+    if (physical[index].firmware) row.cells[0].append(element("span", "quiet-detail muted", `Firmware ${physical[index].firmware}`));
   });
   panel.append(grid);
+  if (!physical.some((disk) => Number.isFinite(disk.temperatureCelsius) || Number.isFinite(disk.powerOnHours))) {
+    panel.append(element("p", "empty-message", "Temperature, hours and wear are hidden from non-administrators by Windows: run the Agent service as LocalSystem (the default) to see them."));
+  }
   return panel;
 }
 

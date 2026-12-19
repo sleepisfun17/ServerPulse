@@ -55,7 +55,11 @@ public sealed record PhysicalDiskMetrics(
     long? PowerOnHours,
     long? ReadErrors,
     long? WriteErrors,
-    double? SizeGb);
+    double? SizeGb,
+    // Schema version 4.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Interface = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Firmware = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? StartStopCycles = null);
 
 /// <summary>Small extras: page file use, processor queue length (the Windows stand-in for load average) and the CPU model.</summary>
 /// <summary>What the Agent knows about its computer that does not change from second to second.</summary>

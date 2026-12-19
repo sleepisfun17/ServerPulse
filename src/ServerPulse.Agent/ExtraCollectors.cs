@@ -188,7 +188,10 @@ internal static class PhysicalDiskReader
                         disk["MediaType"] is ushort media ? media switch { 3 => "HDD", 4 => "SSD", 5 => "SCM", _ => null } : null,
                         disk["HealthStatus"] is ushort health ? health switch { 0 => "Healthy", 1 => "Warning", 2 => "Unhealthy", _ => null } : null,
                         counters.Temperature, counters.Wear, counters.Hours, counters.ReadErrors, counters.WriteErrors,
-                        disk["Size"] is ulong size ? Math.Round(size / (1024.0 * 1024 * 1024), 1) : null));
+                        disk["Size"] is ulong size ? Math.Round(size / (1024.0 * 1024 * 1024), 1) : null,
+                        disk["BusType"] is ushort bus ? BusName(bus) : null,
+                        (disk["FirmwareVersion"] as string)?.Trim() is { Length: > 0 and <= 32 } firmware ? firmware : null,
+                        counters.StartStopCycles));
                 }
                 if (result.Count >= 64)
                     break;
@@ -202,7 +205,12 @@ internal static class PhysicalDiskReader
         return result.Count == 0 ? null : result.ToArray();
     }
 
-    private static (double? Temperature, double? Wear, long? Hours, long? ReadErrors, long? WriteErrors) ReadCounters(
+    private static string? BusName(ushort bus) => bus switch
+    {
+        17 => "NVMe", 11 => "SATA", 3 => "ATA", 7 => "USB", 8 => "RAID", 10 => "SAS", 9 => "iSCSI", 1 => "SCSI", _ => null
+    };
+
+    private static (double? Temperature, double? Wear, long? Hours, long? ReadErrors, long? WriteErrors, long? StartStopCycles) ReadCounters(
         ManagementScope scope, ManagementObject disk, string id, CollectionDiagnostics diagnostics, DateTimeOffset now)
     {
         var found = false;
@@ -215,7 +223,7 @@ internal static class PhysicalDiskReader
                 {
                     found = true;
                     return (Positive(counter["Temperature"], 255), Positive(counter["Wear"], 100), Whole(counter["PowerOnHours"]),
-                        Whole(counter["ReadErrorsTotal"]), Whole(counter["WriteErrorsTotal"]));
+                        Whole(counter["ReadErrorsTotal"]), Whole(counter["WriteErrorsTotal"]), Whole(counter["StartStopCycleCount"]));
                 }
             }
         }
@@ -305,7 +313,7 @@ internal static class Probe
         Console.WriteLine(disks is null ? "Physical disks: none reported" : "Physical disks:");
         foreach (var disk in disks ?? [])
         {
-            Console.WriteLine($"  {disk.Name} ({disk.MediaType ?? "?"}, {disk.SizeGb} GB) health {disk.Health ?? "?"} temp {disk.TemperatureCelsius} C wear {disk.WearPercent}% hours {disk.PowerOnHours} read errors {disk.ReadErrors} write errors {disk.WriteErrors}");
+            Console.WriteLine($"  {disk.Name} ({disk.MediaType ?? "?"}, {disk.SizeGb} GB) {disk.Interface ?? "?"} fw {disk.Firmware ?? "?"} health {disk.Health ?? "?"} cycles {disk.StartStopCycles} temp {disk.TemperatureCelsius} C wear {disk.WearPercent}% hours {disk.PowerOnHours} read errors {disk.ReadErrors} write errors {disk.WriteErrors}");
         }
         foreach (var item in diagnostics.ToArray())
             Console.WriteLine($"  note: {item.Metric} {item.Subject} {item.Reason}");

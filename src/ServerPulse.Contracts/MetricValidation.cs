@@ -14,7 +14,8 @@ public static class MetricValidation
             return "GPU, physical disk and extra metrics require schemaVersion 3.";
         }
 
-        if (sample.SchemaVersion < 4 && sample.System is not null)
+        if (sample.SchemaVersion < 4 && (sample.System is not null
+            || sample.PhysicalDisks?.Any(disk => disk.Interface is not null || disk.Firmware is not null || disk.StartStopCycles is not null) == true))
         {
             return "System facts require schemaVersion 4.";
         }
@@ -133,7 +134,8 @@ public static class MetricValidation
     private static bool IsPhysicalDisk(PhysicalDiskMetrics disk) =>
         HasText(disk.Id, 128) && HasText(disk.Name, 256) && (disk.MediaType is null || HasText(disk.MediaType, 32)) &&
         (disk.Health is null || HasText(disk.Health, 32)) && IsTemperature(disk.TemperatureCelsius) && IsPercent(disk.WearPercent) &&
-        disk.PowerOnHours is null or >= 0 && disk.ReadErrors is null or >= 0 && disk.WriteErrors is null or >= 0 && AreNonnegative(disk.SizeGb);
+        disk.PowerOnHours is null or >= 0 && disk.ReadErrors is null or >= 0 && disk.WriteErrors is null or >= 0 && AreNonnegative(disk.SizeGb) &&
+        (disk.Interface is null || HasText(disk.Interface, 16)) && (disk.Firmware is null || HasText(disk.Firmware, 32)) && disk.StartStopCycles is null or >= 0;
 
     private static bool IsTemperature(double? value) => value is null or > -100 and <= 300;
 

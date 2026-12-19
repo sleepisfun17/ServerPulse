@@ -257,6 +257,8 @@ select:disabled { color: var(--quiet); }
 .used-line .usage-bar { flex: 1 1 auto; min-width: 5rem; }
 .used-line span { flex: 0 0 3.6rem; text-align: right; font-variant-numeric: tabular-nums; }
 .wide-panel td:first-child, .wide-panel th:first-child { white-space: nowrap; padding-right: 1rem; }
+.wide-panel .quiet-detail { display: block; font-size: .72rem; }
+.wide-panel td.metric-high { color: var(--amber); font-weight: 600; }
 .wide-panel .table-shell { margin-top: .35rem; }
 .side-panel { padding: .95rem 1rem 1rem; }
 .side-panel .section-heading { align-items: baseline; margin-bottom: .35rem; }

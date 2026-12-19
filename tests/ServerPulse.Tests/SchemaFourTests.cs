@@ -34,6 +34,17 @@ public sealed class SchemaFourTests
     }
 
     [Fact]
+    public void DriveDetailsNeedSchemaFourAndStayInBounds()
+    {
+        var drive = new PhysicalDiskMetrics("0", "Test SSD", "SSD", "Healthy", 40, 2, 100, 0, 0, 500, "NVMe", "FW1.2", 321);
+        var sample = Version4() with { PhysicalDisks = [drive] };
+        Assert.Null(MetricValidation.Validate(sample));
+        Assert.NotNull(MetricValidation.Validate(sample with { SchemaVersion = 3 }));
+        Assert.NotNull(MetricValidation.Validate(sample with { PhysicalDisks = [drive with { StartStopCycles = -1 }] }));
+        Assert.NotNull(MetricValidation.Validate(sample with { PhysicalDisks = [drive with { Interface = new string('x', 40) }] }));
+    }
+
+    [Fact]
     public void BadSystemFactsAreRejected()
     {
         var valid = Version4();

@@ -67,7 +67,7 @@ Compared against the user's Beszel overview and detail screenshots. Build in thi
 4. **Agent system facts (schema 4, optional fields): built 2026-12-19.** The Agent sends one optional `system` object (version, addresses, boot time, battery). The battery reading and the Update badge were not seen on a real laptop or an outdated Agent: this PC has no battery and every component is 3.0.0.
    - Primary IPv4 address(es), total RAM, Agent version, boot time; battery percent and charging state on laptops.
    - Hub shows the Agent version per machine and an "update available" badge when it is older than the latest release.
-5. **Full S.M.A.R.T. table.**
+5. **Full S.M.A.R.T. table: built 2026-12-19.** Interface (NVMe/SATA/USB), firmware and start/stop cycles are new. Temperature, hours, wear, errors and cycles come from Windows reliability counters, which need an administrator or LocalSystem, so they have not been seen on real drives yet: run ServerPulse.Agent.exe --probe as administrator to check. Windows does not expose a true power-cycle count; start/stop cycles is the closest counter.
    - Per physical drive: model, interface (NVMe / SATA / USB), capacity, health, temperature, power-on hours, power cycles, wear, read/write errors. Power cycles is new in the Agent; the rest is already collected (temperature and wear need the Agent running as LocalSystem).
 6. **Ping monitors (Hub side).**
    - Administrators add targets (router, 1.1.1.1, a NAS); the Hub pings each every 30 s and records latency and packet loss in the history database, with a chart and an optional alert when a target is down. LAN/known targets only; no scanning.
