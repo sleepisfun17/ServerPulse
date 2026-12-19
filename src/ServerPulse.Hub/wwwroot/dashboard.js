@@ -2,6 +2,7 @@ import { createOperations } from "./operations.js";
 import { startAccess, sessionStillValid, isAdminSession, openAlertLevels } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 import { startPing } from "./ping.js";
+import "./ui.js";
 
 const historyWindowMs = 60 * 60 * 1000;
 const gapMs = 15 * 1000;

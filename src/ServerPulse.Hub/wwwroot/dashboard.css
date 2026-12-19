@@ -25,6 +25,7 @@
   --brand-bg: #aabaff;
   --brand-ink: #192138;
   --border-hover: #627293;
+  --shadow: 0 10px 30px rgb(0 0 0 / .5);
   --surface-selected: #1b2335;
   --border-selected: #8094e8;
   --danger-border: #5b3946;
@@ -77,6 +78,7 @@
     --brand-bg: #3b4fd6;
     --brand-ink: #ffffff;
     --border-hover: #8a96b0;
+    --shadow: 0 10px 30px rgb(15 23 42 / .16);
     --surface-selected: #eef1ff;
     --border-selected: #3b4fd6;
     --danger-border: #e6b3b0;
@@ -124,6 +126,7 @@
   --brand-bg: #3b4fd6;
   --brand-ink: #ffffff;
   --border-hover: #8a96b0;
+  --shadow: 0 10px 30px rgb(15 23 42 / .16);
   --surface-selected: #eef1ff;
   --border-selected: #3b4fd6;
   --danger-border: #e6b3b0;
@@ -500,3 +503,51 @@ select:disabled { cursor: default; opacity: .7; }
 select:hover:not(:disabled) { border-color: var(--border-hover); }
 select option { color: var(--text); background: var(--surface); }
 .dialog select, .hourly-toolbar select, .manage-row select { padding-inline-end: 1.7rem; }
+
+/* ---- Themed controls (see ui.js): the browser's own select popup, checkboxes, scrollbars and markers do not follow the theme. ---- */
+* { scrollbar-width: thin; scrollbar-color: var(--border-hover) transparent; }
+::selection { background: color-mix(in srgb, var(--primary) 35%, transparent); }
+
+.ui-select { position: relative; width: 100%; max-width: 12rem; }
+.dialog .ui-select, .manage-row .ui-select, .inline-form .ui-select { max-width: none; }
+.hourly-toolbar .ui-select { width: auto; max-width: 100%; }
+.ui-select-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; clip-path: inset(50%); }
+.ui-select-button { display: flex; align-items: center; justify-content: space-between; gap: .5rem; width: 100%; min-height: var(--tap-size); padding: .25rem .6rem; color: var(--text); background: var(--control-bg); border: 1px solid var(--control-border); border-radius: 6px; font: inherit; font-size: .85rem; text-align: left; cursor: pointer; }
+.ui-select-button:hover:not(:disabled) { border-color: var(--border-hover); }
+.ui-select-button:focus-visible, .ui-select-button[aria-expanded="true"] { outline: 2px solid var(--focus); outline-offset: 2px; }
+.ui-select-button:disabled { color: var(--quiet); cursor: default; opacity: .7; }
+.ui-select-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select-button::after { content: ""; flex: none; width: .42rem; height: .42rem; margin-top: -.2rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); opacity: .75; transition: transform 160ms cubic-bezier(.22, 1, .36, 1); }
+.ui-select-button[aria-expanded="true"]::after { transform: rotate(-135deg); margin-top: .2rem; }
+.ui-listbox { position: fixed; z-index: 2000; box-sizing: border-box; overflow-y: auto; padding: .25rem; color: var(--text); background: var(--surface-raised); border: 1px solid var(--border-hover); border-radius: 8px; box-shadow: var(--shadow); opacity: 0; transform: translateY(-4px) scale(.98); transform-origin: top; transition: opacity 110ms ease-in, transform 110ms ease-in; outline: none; }
+.ui-listbox.open { opacity: 1; transform: none; transition: opacity 160ms cubic-bezier(.22, 1, .36, 1), transform 160ms cubic-bezier(.22, 1, .36, 1); }
+.ui-option { position: relative; padding: .45rem 1.6rem .45rem .65rem; border-radius: 6px; font-size: .85rem; cursor: pointer; overflow-wrap: anywhere; }
+.ui-option.active { background: var(--surface-selected); }
+.ui-option[aria-selected="true"] { color: var(--primary); font-weight: 650; }
+.ui-option[aria-selected="true"]::after { content: ""; position: absolute; right: .65rem; top: 50%; width: .3rem; height: .6rem; margin-top: -.45rem; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ui-option[aria-disabled="true"] { color: var(--quiet); cursor: default; }
+
+input[type="checkbox"] { appearance: none; display: inline-grid; place-content: center; flex: none; width: 1.15rem; height: 1.15rem; margin: 0; background: var(--control-bg); border: 1px solid var(--control-border); border-radius: 5px; cursor: pointer; transition: background-color 120ms, border-color 120ms; }
+input[type="checkbox"]::after { content: ""; width: .3rem; height: .6rem; margin-top: -2px; border: solid var(--brand-ink); border-width: 0 2px 2px 0; transform: rotate(45deg) scale(0); transition: transform 120ms cubic-bezier(.22, 1, .36, 1); }
+input[type="checkbox"]:checked { background: var(--brand-bg); border-color: var(--brand-bg); }
+input[type="checkbox"]:checked::after { transform: rotate(45deg) scale(1); }
+input[type="checkbox"]:hover:not(:checked) { border-color: var(--border-hover); }
+input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+input[type="search"]::-webkit-search-cancel-button { appearance: none; }
+input::placeholder { color: var(--quiet); opacity: .85; }
+
+details > summary { list-style: none; }
+details > summary::-webkit-details-marker { display: none; }
+details > summary::before { content: ""; display: inline-block; flex: none; width: .4rem; height: .4rem; margin-inline-end: .55rem; border-right: 2px solid currentColor; border-top: 2px solid currentColor; transform: rotate(45deg); transition: transform 160ms cubic-bezier(.22, 1, .36, 1); }
+details[open] > summary::before { transform: rotate(135deg); }
+
+.header-button:active, .theme-toggle:active, .range-picker button:active, .manage-tabs button:active, .card-bell:active { transform: translateY(1px); }
+.dialog::backdrop { backdrop-filter: blur(3px); }
+.dialog[open] { animation: ui-pop 200ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes ui-pop { from { opacity: 0; transform: scale(.97); } }
+@media (prefers-reduced-motion: reduce) {
+  .dialog[open] { animation: none; }
+  .ui-listbox, .ui-listbox.open, .ui-select-button::after, input[type="checkbox"], input[type="checkbox"]::after, details > summary::before { transition: none; }
+}

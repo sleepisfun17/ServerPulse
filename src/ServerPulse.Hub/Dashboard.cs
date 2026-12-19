@@ -19,6 +19,7 @@ internal static class Dashboard
         MapAsset(app, "/access.js", "access.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/prefs.js", "prefs.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/ping.js", "ping.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/ui.js", "ui.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
         MapAsset(app, "/chartjs-color-LICENSE.md", "chartjs-color-LICENSE.md", "text/plain; charset=utf-8");

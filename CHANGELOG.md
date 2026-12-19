@@ -1,5 +1,9 @@
 # Changelog
 
+## [Unreleased]
+
+- Themed controls everywhere. Dropdowns are now a themed button with a themed, keyboard-accessible option list (arrow keys, Home/End, type-ahead, Escape) instead of the browser's own popup; checkboxes, number and search fields, scrollbars, text selection, expand/collapse markers and dialogs (soft blur, short entrance, a pressed state on buttons) follow the light and dark theme too. All motion is off under "reduce motion".
+
 ## [3.0.3]
 
 - Fix: Agents could not be updated from the dashboard once the Hub already ran the newest release. The Update buttons and "Update all computers" now depend on each Agent's own reported version (an Agent that has not reported yet is tried anyway), computers already on the newest release are skipped, and an Agent that is up to date drops out of the queue.
