@@ -219,6 +219,11 @@ function updateState(machine) {
   if (reported && versionAtLeast(reported, update.latestVersion)) return { text: `Up to date (${reported})` };
   if (update.queued?.some((name) => sameName(name, machine.name))) return { text: "Update queued: the Agent picks it up within a minute or two" };
   if (update.installing?.some((name) => sameName(name, machine.name))) return { text: "Installing: the Agent is restarting" };
+  const stalled = Object.entries(update.stalled ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
+  if (stalled && reported) {
+    const when = new Date(stalled).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    return { text: `The update sent at ${when} did not finish (still ${reported}). See C:\\ProgramData\\ServerPulse\\update.log on that computer.`, canUpdate: true };
+  }
   // The newest release is for this Agent when it reports an older version, whatever version the Hub runs.
   if (!reported) return { text: "Waiting for this computer's first report" };
   return { text: `Agent ${reported}`, canUpdate: true };

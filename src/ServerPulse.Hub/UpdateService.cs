@@ -23,7 +23,7 @@ internal sealed class UpdateOptions
 }
 
 internal sealed record UpdateInfo(string CurrentVersion, string? LatestVersion, bool Available, DateTimeOffset? CheckedUtc, string? Error,
-    string[] Queued, bool Enabled, string[]? Installing = null);
+    string[] Queued, bool Enabled, string[]? Installing = null, Dictionary<string, string>? Stalled = null);
 
 internal sealed record AgentUpdateOffer(string Version, string Sha256);
 
@@ -65,7 +65,10 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
                 var available = _latest is not null && IsNewer(_latest.Version, CurrentVersion);
                 return new UpdateInfo(CurrentVersion, _latest?.Version, available, _checkedUtc, _error,
                     [.. _queued.Order(StringComparer.OrdinalIgnoreCase)], options.Enabled,
-                    [.. _delivered.Where(pair => clock.GetUtcNow() - pair.Value < TimeSpan.FromMinutes(10)).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)]);
+                    [.. _delivered.Where(pair => clock.GetUtcNow() - pair.Value < TimeSpan.FromMinutes(10)).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)],
+                    // Sent more than ten minutes ago: if the Agent still reports an older version the update did not finish.
+                    _delivered.Where(pair => clock.GetUtcNow() - pair.Value >= TimeSpan.FromMinutes(10) && clock.GetUtcNow() - pair.Value < TimeSpan.FromDays(1))
+                        .ToDictionary(pair => pair.Key, pair => pair.Value.ToString("o"), StringComparer.OrdinalIgnoreCase));
             }
         }
     }
