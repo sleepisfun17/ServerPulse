@@ -36,7 +36,10 @@ function Write-ProgressStep([int] $Percent, [string] $Message) {
     try {
         $dir = [IO.Path]::GetDirectoryName($ProgressFile)
         if ($dir -and ![IO.Directory]::Exists($dir)) { $null = [IO.Directory]::CreateDirectory($dir) }
-        [IO.File]::WriteAllText($ProgressFile, "$Percent|$Message", [Text.Encoding]::UTF8)
+        # Plain ASCII without a byte order mark: the wizard reads this file with the computer's own code page, where the three BOM bytes
+        # became stray characters and shifted the text (the first letters of each step went missing).
+        $text = ($Message -replace '[^\x20-\x7E]', '-')
+        [IO.File]::WriteAllText($ProgressFile, "$Percent|$text", [Text.Encoding]::ASCII)
     }
     catch { }
 }

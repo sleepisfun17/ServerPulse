@@ -205,10 +205,10 @@ var
 begin
   if not FileExists(ProgressFile) then Exit;
   if not LoadStringFromFile(ProgressFile, Raw) then Exit;
+  // Strip a UTF-8 byte order mark on the raw bytes, before any code page turns it into stray characters.
+  if (Length(Raw) >= 3) and (Ord(Raw[1]) = $EF) and (Ord(Raw[2]) = $BB) and (Ord(Raw[3]) = $BF) then
+    Delete(Raw, 1, 3);
   Line := Trim(String(Raw));
-  // Strip UTF-8 BOM if present.
-  if (Length(Line) >= 3) and (Ord(Line[1]) = $EF) and (Ord(Line[2]) = $BB) and (Ord(Line[3]) = $BF) then
-    Delete(Line, 1, 3);
   Sep := Pos('|', Line);
   if Sep = 0 then Exit;
   Pct := StrToIntDef(Copy(Line, 1, Sep - 1), LastPercent);
