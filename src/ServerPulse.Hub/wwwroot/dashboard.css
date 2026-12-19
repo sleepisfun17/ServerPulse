@@ -479,3 +479,6 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
   .node-grid[data-layout="list"] .card-bell { bottom: 50%; transform: translateY(50%); }
 }
 @media (max-width: 47.99rem) { #layout-toggle { display: none; } }
+/* Long values (a CPU model name) wrap on their own instead of squeezing the label into one letter per line. */
+.kv-row dt { flex: 0 0 auto; white-space: nowrap; }
+.kv-row dd { flex: 1 1 0; min-width: 0; text-align: right; overflow-wrap: anywhere; }
