@@ -1,3 +1,4 @@
+import { timeFormat, getHourCycle, setHourCycle } from "./clock.js";
 import { createOperations } from "./operations.js";
 import { startAccess, sessionStillValid, isAdminSession, openAlertLevels } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
@@ -34,10 +35,10 @@ let chartsNeedRender = true;
 let lastRoleInputs;
 
 const byId = (id) => document.getElementById(id);
-const timeShort = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const timeLong = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const dayOnly = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const dateAndTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const timeShort = timeFormat({ hour: "2-digit", minute: "2-digit" });
+const timeLong = timeFormat({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const dayOnly = timeFormat({ month: "short", day: "numeric" });
+const dateAndTime = timeFormat({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const precise = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const integer = new Intl.NumberFormat();
@@ -844,8 +845,11 @@ function renderDetail(node) {
   memoryTotalGb = latest?.memory?.totalGb ?? memoryTotalGb;
   const currentDisk = latest?.disks?.find((sample) => sample.drive === disk);
   const currentNetwork = latest?.network?.find((sample) => sample.id === network);
-  const cpuSupporting = [latest?.cpu.logicalCoreCount ? `${count(latest.cpu.logicalCoreCount)} logical cores` : null, cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : null].filter(Boolean).join(" · ");
-  elementReading("cpu-reading", percent(latest?.cpu.usagePercent), cpuSupporting || null);
+  const cpuSupporting = latest?.cpu.logicalCoreCount ? `${count(latest.cpu.logicalCoreCount)} logical cores` : null;
+  byId("cpu-use").textContent = percent(latest?.cpu.usagePercent);
+  byId("cpu-temp-item").hidden = !cpuTemp;
+  byId("cpu-temp").textContent = cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : "—";
+  byId("cpu-reading").textContent = cpuSupporting ?? "";
   byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius >= cpuTemp?.hot);
   elementReading("memory-reading", percent(latest?.memory.usedPercent), Number.isFinite(latest?.memory.usedGb) ? `${gigabytes(latest.memory.usedGb)} / ${gigabytes(latest.memory.totalGb)}` : null);
   byId("disk-read").textContent = throughput(currentDisk?.readMbPerSecond);
@@ -1300,3 +1304,14 @@ function refreshView() {
 
 setInterval(refreshView, 5000);
 document.addEventListener("visibilitychange", refreshView);
+
+// Time format button: Auto (browser) -> 12-hour -> 24-hour. Reloading redraws every chart axis and label.
+const hoursToggle = byId("hours-toggle");
+const hourLabels = { auto: "Time: auto", 12: "Time: 12 h", 24: "Time: 24 h" };
+hoursToggle.textContent = hourLabels[getHourCycle()];
+hoursToggle.setAttribute("aria-label", "Time format. Click to change between browser default, 12-hour and 24-hour.");
+hoursToggle.addEventListener("click", () => {
+  const order = ["auto", "12", "24"];
+  setHourCycle(order[(order.indexOf(getHourCycle()) + 1) % order.length]);
+  location.reload();
+});

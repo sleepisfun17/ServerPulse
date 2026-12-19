@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.1.1]
+
+- New time format button in the header: browser default, 12-hour or 24-hour. It applies to chart axes and tooltips, "Last seen", alerts and ping checks, and is remembered per browser.
+- Header buttons sit closer together (one small gap, less padding).
+- Fix: overview card bars lined up wrongly when only some rows had a temperature; the temperature column is now always reserved.
+- Fix: the CPU and GPU charts sat a few pixels apart. The CPU card now has a Usage / Temp legend row like the GPU card, and chart card headers share one height.
+
 ## [3.1.0]
 
 - Dashboard detail layout redesign:

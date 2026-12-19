@@ -1,3 +1,4 @@
+import { timeFormat } from "./clock.js";
 // Sign-in, first-time setup and the Manage panel. Everything here talks to /api/auth and /api/admin.
 const byId = (id) => document.getElementById(id);
 const requestHeaders = { "Content-Type": "application/json", "X-ServerPulse-Request": "1" };
@@ -221,7 +222,7 @@ function updateState(machine) {
   if (update.installing?.some((name) => sameName(name, machine.name))) return { text: "Installing: the Agent is restarting" };
   const stalled = Object.entries(update.stalled ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
   if (stalled && reported) {
-    const when = new Date(stalled).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const when = timeFormat({ hour: "2-digit", minute: "2-digit" }).format(new Date(stalled));
     return { text: `The update sent at ${when} did not finish (still ${reported}). See C:\\ProgramData\\ServerPulse\\update.log on that computer.`, canUpdate: true };
   }
   // The newest release is for this Agent when it reports an older version, whatever version the Hub runs.

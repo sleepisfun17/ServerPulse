@@ -1,12 +1,13 @@
+import { timeFormat } from "./clock.js";
 const byId = (id) => document.getElementById(id);
 
 const hourMs = 60 * 60 * 1000;
 const slowSampleGapMs = 60 * 1000;
-const dayLabel = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const minuteLabel = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const offsetLabel = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" });
-const secondLabel = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const alertTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const dayLabel = timeFormat({ month: "short", day: "numeric" });
+const minuteLabel = timeFormat({ hour: "2-digit", minute: "2-digit" });
+const offsetLabel = timeFormat({ hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" });
+const secondLabel = timeFormat({ hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const alertTime = timeFormat({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 

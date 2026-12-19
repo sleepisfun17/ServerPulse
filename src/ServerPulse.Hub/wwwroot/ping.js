@@ -1,10 +1,11 @@
+import { timeFormat } from "./clock.js";
 // "Network checks": the Hub pings targets the administrator chose (router, NAS, 1.1.1.1) and this panel shows the result.
 import { getPref, setPref } from "./prefs.js";
 
 const byId = (id) => document.getElementById(id);
-const timeShort = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const dayOnly = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
-const dateAndTime = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+const timeShort = timeFormat({ hour: "2-digit", minute: "2-digit" });
+const dayOnly = timeFormat({ month: "short", day: "numeric" });
+const dateAndTime = timeFormat({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const rangeSeconds = { "1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
 
 let states = [];

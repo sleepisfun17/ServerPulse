@@ -18,6 +18,7 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>ServerPulse</span>
       </a>
+      <button id="hours-toggle" class="theme-toggle" type="button">Time: auto</button>
       <button id="theme-toggle" class="theme-toggle" type="button">Light theme</button>
       <button id="pending-button" class="header-button attention" type="button" hidden></button>
       <button id="manage-button" class="header-button" type="button" hidden>Manage</button>
@@ -111,6 +112,10 @@
               <h3 id="cpu-title">CPU usage</h3>
               <p id="cpu-reading" class="chart-reading">—</p>
             </div>
+            <ul class="chart-legend" aria-label="Latest CPU readings">
+              <li><span class="swatch cpu-use" aria-hidden="true"></span>Usage <strong id="cpu-use">—</strong></li>
+              <li id="cpu-temp-item" hidden><span class="swatch temp-line" aria-hidden="true"></span>Temp <strong id="cpu-temp">—</strong></li>
+            </ul>
             <div class="plot">
               <canvas id="cpu-chart" role="img" aria-label="CPU usage and temperature over the selected range"></canvas>
             </div>
