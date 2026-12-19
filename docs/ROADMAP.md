@@ -61,7 +61,7 @@ Compared against the user's Beszel overview and detail screenshots. Build in thi
    - An optional list (table) layout toggle for many machines, remembered per browser.
    - Filter box on the overview (name, display name, group), with Ctrl+K to focus it; keyboard shortcuts ignore typing in inputs.
    - Bell button on each card (administrators only) opens that machine's alert levels directly.
-3. **Chart polish.**
+3. **Chart polish (built 2026-12-19; the long-range lines were only checked against two minutes of history, so look at a real 24 h and 7 d chart).**
    - Average / Max toggle on 24 h, 7 d and 30 d (history already stores both).
    - Memory chart can show GB as well as %; light area fill under lines; consistent hover tooltips across charts.
 4. **Agent system facts (schema 4, optional fields).**

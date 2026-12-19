@@ -402,6 +402,10 @@ body[data-locked] main { display: none; }
 .range-picker[hidden], .window-label[hidden] { display: none; }
 .range-picker button { padding: 0 .8rem; color: var(--quiet); background: var(--control-bg); border: 0; border-inline-start: 1px solid var(--control-border); cursor: pointer; font-size: .82rem; min-height: var(--tap-size); }
 .range-picker button:first-child { border-inline-start: 0; }
+.range-wrap { gap: .6rem; flex-wrap: wrap; justify-content: flex-end; }
+.series-picker button { padding: 0 .6rem; font-size: .8rem; }
+.unit-picker { margin-inline-start: auto; }
+.unit-picker button { padding: 0 .55rem; min-height: 1.7rem; font-size: .76rem; }
 .range-picker button:hover { color: var(--text); }
 .range-picker button[aria-pressed="true"] { color: var(--brand-ink); background: var(--brand-bg); font-weight: 600; }
 

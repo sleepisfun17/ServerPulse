@@ -77,6 +77,11 @@
             <button type="button" data-range="7d" aria-pressed="false">7 d</button>
             <button type="button" data-range="30d" aria-pressed="false">30 d</button>
           </div>
+          <div id="series-picker" class="range-picker series-picker" role="group" aria-label="Line shown on longer ranges" hidden>
+            <button type="button" data-series="both" aria-pressed="true">Avg + max</button>
+            <button type="button" data-series="avg" aria-pressed="false">Average</button>
+            <button type="button" data-series="max" aria-pressed="false">Max</button>
+          </div>
           <p id="detail-window" class="window-label" hidden>Last 7 days</p>
         </div>
       </div>
@@ -102,6 +107,10 @@
           <section class="panel chart-panel" aria-labelledby="memory-title">
             <div class="panel-heading">
               <h3 id="memory-title">Memory usage</h3>
+              <div id="memory-unit" class="range-picker unit-picker" role="group" aria-label="Memory chart unit">
+                <button type="button" data-unit="percent" aria-pressed="true">%</button>
+                <button type="button" data-unit="gb" aria-pressed="false">GB</button>
+              </div>
               <p id="memory-reading" class="chart-reading">—</p>
             </div>
             <div class="plot">

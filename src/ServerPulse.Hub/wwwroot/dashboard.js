@@ -20,6 +20,9 @@ let pendingScroll = null;
 let overviewScroll = 0;
 const rangeMs = { "1h": 60 * 60 * 1000, "24h": 24 * 60 * 60 * 1000, "7d": 7 * 24 * 60 * 60 * 1000, "30d": 30 * 24 * 60 * 60 * 1000 };
 let range = Object.hasOwn(rangeMs, getPref("range")) ? getPref("range") : "1h";
+let seriesMode = ["both", "avg", "max"].includes(getPref("seriesMode")) ? getPref("seriesMode") : "both";
+let memoryUnit = getPref("memoryUnit") === "gb" ? "gb" : "percent";
+let memoryTotalGb = null;
 let chartStartTime;
 let chartStartTick;
 let pendingRender = false;
@@ -755,6 +758,7 @@ function renderDetail(node) {
   byId("gpu-use").textContent = percent(currentGpu?.usagePercent);
   byId("gpu-memory").textContent = Number.isFinite(currentGpu?.memoryUsedGb)
     ? `${gigabytes(currentGpu.memoryUsedGb)}${Number.isFinite(currentGpu.memoryTotalGb) ? ` / ${gigabytes(currentGpu.memoryTotalGb)}` : ""}` : "—";
+  memoryTotalGb = latest?.memory?.totalGb ?? memoryTotalGb;
   const currentDisk = latest?.disks?.find((sample) => sample.drive === disk);
   const currentNetwork = latest?.network?.find((sample) => sample.id === network);
   elementReading("cpu-reading", percent(latest?.cpu.usagePercent), latest?.cpu.logicalCoreCount ? `${count(latest.cpu.logicalCoreCount)} logical cores` : null);
@@ -818,6 +822,48 @@ const chartSpecs = [
 
 const liveCharts = new Map();
 
+// Chart.js needs rgba() for a see-through fill, so the theme's hex token is read and given an alpha.
+function tint(color, alpha) {
+  const match = /^#([0-9a-f]{6})$/i.exec(color);
+  if (!match) return color;
+  const value = parseInt(match[1], 16);
+  return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
+}
+
+// How a chart's numbers are scaled and written: memory can switch between percent and gigabytes.
+function scaleOf(spec) {
+  if (spec.id === "memory" && memoryUnit === "gb" && Number.isFinite(memoryTotalGb) && memoryTotalGb > 0) {
+    // The top edge is the exact installed memory (34.13 GB); labelling it would sit on top of the 30 GB label.
+    const total = memoryTotalGb;
+    return { factor: total / 100, max: total, tick: (value) => (Math.abs(value - total) < 1e-6 ? "" : `${decimal.format(value)} GB`), tip: (value) => gigabytes(value) };
+  }
+  if (spec.percent) return { factor: 1, max: 100, tick: (value) => `${value}%`, tip: percent };
+  return { factor: 1, max: undefined, tick: (value) => precise.format(value), tip: spec.formatValue ?? throughput };
+}
+
+function applyScale(spec) {
+  const scale = scaleOf(spec);
+  const y = spec.chart.options.scales.y;
+  y.max = scale.max;
+  y.suggestedMax = scale.max === undefined ? spec.suggestedMax ?? 1 : undefined;
+  spec.currentScale = scale;
+  return scale;
+}
+
+// Averages and peaks: on longer ranges the viewer can look at either line or both.
+function applySeriesMode(spec) {
+  const longRange = range !== "1h";
+  spec.series.forEach((_, index) => {
+    const average = spec.chart.data.datasets[index];
+    const peak = spec.chart.data.datasets[spec.series.length + index];
+    average.hidden = longRange && seriesMode === "max";
+    peak.hidden = !longRange || seriesMode === "avg";
+    const solid = longRange && seriesMode === "max";
+    peak.borderDash = solid ? [] : [4, 3];
+    peak.borderWidth = solid ? 2 : 1;
+  });
+}
+
 function chartColors() {
   const theme = getComputedStyle(document.documentElement);
   const read = (name) => theme.getPropertyValue(name).trim();
@@ -834,6 +880,7 @@ function applyChartTheme(chart, spec) {
   }
   spec.series.forEach(({ color }, index) => {
     chart.data.datasets[index].borderColor = read(color);
+    chart.data.datasets[index].backgroundColor = tint(read(color), spec.series.length === 1 ? 0.14 : 0.07);
     chart.data.datasets[index + spec.series.length].borderColor = read(color);
   });
   chart.update("none");
@@ -855,6 +902,8 @@ function newChart(spec) {
           label,
           data: [],
           borderColor: read(color),
+          backgroundColor: tint(read(color), spec.series.length === 1 ? 0.14 : 0.07),
+          fill: "origin",
           borderWidth: 2,
           pointRadius: ({ dataset, dataIndex }) => {
             const previous = dataset.data[dataIndex - 1];
@@ -883,13 +932,16 @@ function newChart(spec) {
       parsing: false,
       normalized: true,
       color: text,
-      interaction: { mode: "nearest", axis: "x", intersect: false },
+      interaction: { mode: "index", axis: "x", intersect: false },
       plugins: {
         legend: { display: false },
-        tooltip: { callbacks: {
-          title: (items) => (spec.range ?? "1h") === "1h" ? timeLong.format(items[0].parsed.x) : dateAndTime.format(items[0].parsed.x),
-          label: (item) => `${item.dataset.label} ${formatValue(item.parsed.y)}`
-        } }
+        tooltip: {
+          filter: (item) => item.parsed.y != null && !item.dataset.hidden,
+          callbacks: {
+            title: (items) => (spec.range ?? "1h") === "1h" ? timeLong.format(items[0].parsed.x) : dateAndTime.format(items[0].parsed.x),
+            label: (item) => `${item.dataset.label} ${(spec.currentScale?.tip ?? formatValue)(item.parsed.y)}`
+          }
+        }
       },
       scales: {
         x: {
@@ -906,7 +958,7 @@ function newChart(spec) {
           max: spec.percent ? 100 : undefined,
           suggestedMax: spec.percent ? undefined : spec.suggestedMax ?? 1,
           grid: { color: grid },
-          ticks: { color: text, maxTicksLimit: 5, callback: spec.percent ? (value) => `${value}%` : (value) => precise.format(value), font: { size: 11 } }
+          ticks: { color: text, maxTicksLimit: 5, callback: (value) => (spec.currentScale?.tick ?? ((v) => (spec.percent ? `${v}%` : precise.format(v))))(value), font: { size: 11 } }
         }
       }
     }
@@ -934,8 +986,10 @@ function drawChart(spec, points, device, maximumGap = gapMs) {
   spec.chart ??= newChart(spec);
   spec.range = "1h";
   spec.signature = null;
+  const { factor } = applyScale(spec);
+  applySeriesMode(spec);
   for (const [i, series] of spec.series.entries()) {
-    spec.chart.data.datasets[i].data = seriesData(points, series.read, device, start, maximumGap);
+    spec.chart.data.datasets[i].data = seriesData(points, series.read, device, start, maximumGap).map((p) => (p.y == null ? p : { x: p.x, y: p.y * factor }));
     spec.chart.data.datasets[spec.series.length + i].data = [];
   }
   spec.chart.options.scales.x.min = start;
@@ -974,10 +1028,12 @@ function loadHistory(host, keys) {
 
 function drawHistoryChart(spec, data, device) {
   spec.chart ??= newChart(spec);
-  const signature = `${selectedHostname}|${range}|${device}|${historyView.fetchedAt}|${data ? "data" : "none"}`;
+  const signature = `${selectedHostname}|${range}|${device}|${historyView.fetchedAt}|${data ? "data" : "none"}|${seriesMode}|${memoryUnit}`;
   if (spec.signature === signature) return;
   spec.signature = signature;
   spec.range = range;
+  const { factor } = applyScale(spec);
+  applySeriesMode(spec);
   const maximumGap = (data?.stepSeconds ?? 60) * 1000 * 2.5;
   for (const [i, series] of spec.series.entries()) {
     const average = [];
@@ -989,8 +1045,8 @@ function drawHistoryChart(spec, data, device) {
         average.push({ x: last + 1, y: null });
         peak.push({ x: last + 1, y: null });
       }
-      average.push({ x, y: mean });
-      peak.push({ x, y: high });
+      average.push({ x, y: mean * factor });
+      peak.push({ x, y: high * factor });
       last = x;
     }
     spec.chart.data.datasets[i].data = average;
@@ -1037,8 +1093,28 @@ function setRange(next) {
   range = next;
   setPref("range", next);
   for (const button of document.querySelectorAll("#range-picker button")) button.setAttribute("aria-pressed", String(button.dataset.range === next));
+  byId("series-picker").hidden = next === "1h";
   queueRender(true);
 }
+
+function setSeriesMode(next) {
+  seriesMode = next;
+  setPref("seriesMode", next);
+  for (const button of document.querySelectorAll("#series-picker button")) button.setAttribute("aria-pressed", String(button.dataset.series === next));
+  queueRender(true);
+}
+
+function setMemoryUnit(next) {
+  memoryUnit = next;
+  setPref("memoryUnit", next);
+  for (const button of document.querySelectorAll("#memory-unit button")) button.setAttribute("aria-pressed", String(button.dataset.unit === next));
+  queueRender(true);
+}
+
+for (const button of document.querySelectorAll("#series-picker button")) button.addEventListener("click", () => setSeriesMode(button.dataset.series));
+for (const button of document.querySelectorAll("#memory-unit button")) button.addEventListener("click", () => setMemoryUnit(button.dataset.unit));
+setSeriesMode(seriesMode);
+setMemoryUnit(memoryUnit);
 
 for (const button of document.querySelectorAll("#range-picker button")) {
   button.addEventListener("click", () => setRange(button.dataset.range));
