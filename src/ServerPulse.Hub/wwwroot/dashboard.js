@@ -1,4 +1,8 @@
 import { timeFormat, getHourCycle, setHourCycle } from "./clock.js";
+import { applyDocumentLang, applyTranslations, getLanguageSetting, setLanguageSetting, t } from "./i18n.js";
+
+applyDocumentLang();
+applyTranslations();
 import { createOperations } from "./operations.js";
 import { startAccess, sessionStillValid, isAdminSession, openAlertLevels } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
@@ -109,14 +113,22 @@ function setConnection(state, label) {
 function setBadge(badge, status) {
   if (badge.dataset.status === status) return;
   badge.dataset.status = status;
-  const label = { ONLINE: "Online", OFFLINE: "Offline", unknown: "Unknown" }[status] ?? status.replace(/Pending$/, " pending");
+  const labels = {
+    ONLINE: t("status.online"),
+    OFFLINE: t("status.offline"),
+    unknown: t("status.unknown"),
+    Running: t("status.running"),
+    Stopped: t("status.stopped"),
+    Paused: t("status.paused")
+  };
+  const label = labels[status] ?? status.replace(/Pending$/, " pending");
   const dot = element("span", "status-dot");
   dot.setAttribute("aria-hidden", "true");
   badge.replaceChildren(dot, document.createTextNode(label));
 }
 
 function lastSeen(node) {
-  return node.lastSeenUtc ? `Last seen ${localTimestamp(node.lastSeenUtc)}` : "Awaiting first report";
+  return node.lastSeenUtc ? t("overview.lastSeen", { time: localTimestamp(node.lastSeenUtc) }) : t("overview.awaitingReport");
 }
 
 // The address decides what is shown: "#/" is the overview, "#/node/<name>" one computer. Back and forward work as in any site.
@@ -204,13 +216,13 @@ function applyNodeFilter() {
   }
   closeHeading();
   byId("overview-tools").hidden = nodes.size < 3 && !nodeFilter;
-  byId("filter-status").textContent = nodeFilter ? `${shown} of ${nodes.size} shown` : "";
+  byId("filter-status").textContent = nodeFilter ? t("overview.filterCount", { shown, total: nodes.size }) : "";
 }
 
 function applyNodeLayout() {
   byId("node-cards").dataset.layout = nodeLayout;
   const toggle = byId("layout-toggle");
-  toggle.textContent = nodeLayout === "list" ? "Card view" : "List view";
+  toggle.textContent = nodeLayout === "list" ? t("overview.layout.cards") : t("overview.layout.list");
   toggle.setAttribute("aria-pressed", String(nodeLayout === "list"));
 }
 
@@ -574,7 +586,8 @@ function hardwareRow(title, valueText, bar, details) {
 }
 
 function healthBadge(health) {
-  const badge = element("span", "badge", health ?? "Unknown");
+  const label = { Healthy: t("status.healthy"), Warning: t("status.warning"), Unhealthy: t("status.unhealthy") }[health] ?? t("status.unknown");
+  const badge = element("span", "badge", label);
   badge.dataset.status = { Healthy: "ONLINE", Warning: "Paused", Unhealthy: "Stopped" }[health] ?? "unknown";
   return badge;
 }
@@ -585,7 +598,7 @@ let diskChartOpen = false;
 function volumeIoText(disk) {
   const r = Number.isFinite(disk.readMbPerSecond) ? disk.readMbPerSecond : 0;
   const w = Number.isFinite(disk.writeMbPerSecond) ? disk.writeMbPerSecond : 0;
-  if (r < 0.01 && w < 0.01) return "idle";
+  if (r < 0.01 && w < 0.01) return t("storage.idle");
   const parts = [];
   if (r >= 0.01) parts.push(`R ${precise.format(r)}`);
   if (w >= 0.01) parts.push(`W ${precise.format(w)}`);
@@ -795,11 +808,11 @@ function renderSummary(latest) {
   const totalDiskIo = (latest?.disks ?? []).reduce((sum, entry) => sum + (entry.readMbPerSecond ?? 0) + (entry.writeMbPerSecond ?? 0), 0);
 
   const items = [
-    ["CPU", latest ? [percent(latest.cpu.usagePercent), cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : null].filter(Boolean).join(" · ") : "—", latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius >= cpuTemp?.hot],
-    ["GPU", gpu ? [percent(gpu.usagePercent), Number.isFinite(gpu.temperatureCelsius) ? `${decimal.format(gpu.temperatureCelsius)} °C` : null].filter(Boolean).join(" · ") : "—", gpu?.temperatureCelsius >= 85],
-    ["Memory", latest && Number.isFinite(latest.memory?.usedGb) && Number.isFinite(latest.memory?.totalGb) ? `${integer.format(Math.round(latest.memory.usedGb))} / ${integer.format(Math.round(latest.memory.totalGb))} GB` : "—", latest?.memory.usedPercent > thresholds.memoryPercent],
-    ["Network", net ? `↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)}` : "—", false],
-    ["Drives", physical.length || latest?.disks?.length ? `${physical.length ? `${healthyCount} healthy` : `${latest.disks.length} vol`} · ${precise.format(totalDiskIo)} MB/s` : "—", physical.length > 0 && healthyCount < physical.length]
+    [t("detail.summary.cpu"), latest ? [percent(latest.cpu.usagePercent), cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : null].filter(Boolean).join(" · ") : "—", latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius >= cpuTemp?.hot],
+    [t("detail.summary.gpu"), gpu ? [percent(gpu.usagePercent), Number.isFinite(gpu.temperatureCelsius) ? `${decimal.format(gpu.temperatureCelsius)} °C` : null].filter(Boolean).join(" · ") : "—", gpu?.temperatureCelsius >= 85],
+    [t("detail.summary.memory"), latest && Number.isFinite(latest.memory?.usedGb) && Number.isFinite(latest.memory?.totalGb) ? `${integer.format(Math.round(latest.memory.usedGb))} / ${integer.format(Math.round(latest.memory.totalGb))} GB` : "—", latest?.memory.usedPercent > thresholds.memoryPercent],
+    [t("detail.summary.network"), net ? `↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)}` : "—", false],
+    [t("detail.summary.drives"), physical.length || latest?.disks?.length ? `${physical.length ? t("detail.summary.healthy", { count: healthyCount }) : t("detail.summary.volumes", { count: latest.disks.length })} · ${precise.format(totalDiskIo)} MB/s` : "—", physical.length > 0 && healthyCount < physical.length]
   ];
   strip.replaceChildren(...items.map(([label, value, warning]) => {
     const item = element("div", "summary-item");
@@ -866,7 +879,7 @@ function queueRender(renderChartsToo) {
   requestAnimationFrame(() => {
     pendingRender = false;
     const online = [...nodes.values()].filter((node) => node.status === "ONLINE").length;
-    byId("node-summary").textContent = nodes.size ? `${online} online · ${nodes.size - online} offline` : "";
+    byId("node-summary").textContent = nodes.size ? t("overview.summary", { online, offline: nodes.size - online }) : "";
     const ordered = sortedNodes();
     for (const node of ordered) renderCard(node);
     layoutNodeCards(ordered);
@@ -941,15 +954,17 @@ function applyScale(spec) {
 
 // Averages and peaks: on longer ranges the viewer can look at either line or both.
 function applySeriesMode(spec) {
+  const { read } = chartColors();
   const longRange = range !== "1h";
-  spec.series.forEach((_, index) => {
+  spec.series.forEach(({ color }, index) => {
     const average = spec.chart.data.datasets[index];
     const peak = spec.chart.data.datasets[spec.series.length + index];
     average.hidden = longRange && seriesMode === "max";
     peak.hidden = !longRange || seriesMode === "avg";
     const solid = longRange && seriesMode === "max";
-    peak.borderDash = solid ? [] : [4, 3];
+    peak.borderDash = [];
     peak.borderWidth = solid ? 2 : 1;
+    peak.borderColor = solid ? read(color) : tint(read(color), 0.42);
   });
 }
 
@@ -967,10 +982,12 @@ function applyChartTheme(chart, spec) {
     axis.grid.color = grid;
     axis.ticks.color = text;
   }
-  spec.series.forEach(({ color }, index) => {
-    chart.data.datasets[index].borderColor = read(color);
-    chart.data.datasets[index].backgroundColor = tint(read(color), spec.series.length === 1 ? 0.14 : 0.07);
-    chart.data.datasets[index + spec.series.length].borderColor = read(color);
+  spec.series.forEach(({ color, temp }, index) => {
+    const lineColor = read(color);
+    chart.data.datasets[index].borderColor = lineColor;
+    chart.data.datasets[index].backgroundColor = temp ? "transparent" : tint(lineColor, spec.series.length === 1 ? 0.14 : 0.07);
+    const solidPeak = range !== "1h" && seriesMode === "max";
+    chart.data.datasets[index + spec.series.length].borderColor = solidPeak ? lineColor : tint(lineColor, 0.42);
   });
   chart.update("none");
 }
@@ -994,8 +1011,8 @@ function newChart(spec) {
           borderColor: read(color),
           backgroundColor: temp ? "transparent" : tint(read(color), spec.series.length === 1 ? 0.14 : 0.07),
           fill: temp ? false : "origin",
-          borderWidth: temp ? 1.5 : 2,
-          borderDash: temp ? [4, 3] : [],
+          borderWidth: 2,
+          borderDash: [],
           pointRadius: ({ dataset, dataIndex }) => {
             const previous = dataset.data[dataIndex - 1];
             const next = dataset.data[dataIndex + 1];
@@ -1008,9 +1025,9 @@ function newChart(spec) {
           label: `${label} peak`,
           data: [],
           yAxisID: yAxisID ?? "y",
-          borderColor: read(color),
+          borderColor: tint(read(color), 0.42),
           borderWidth: 1,
-          borderDash: [4, 3],
+          borderDash: [],
           pointRadius: 0,
           pointHoverRadius: 0,
           spanGaps: false
@@ -1033,7 +1050,11 @@ function newChart(spec) {
             title: (items) => (spec.range ?? "1h") === "1h" ? timeLong.format(items[0].parsed.x) : dateAndTime.format(items[0].parsed.x),
             label: (item) => item.dataset.yAxisID === "yTemp"
               ? `${item.dataset.label} ${numberWith(item.parsed.y, " °C")}`
-              : `${item.dataset.label} ${(spec.currentScale?.tip ?? formatValue)(item.parsed.y)}`
+              : `${item.dataset.label} ${(spec.currentScale?.tip ?? formatValue)(item.parsed.y)}`,
+            labelColor: (item) => {
+              const color = item.dataset.borderColor;
+              return { borderColor: color, backgroundColor: color };
+            }
           }
         }
       },
@@ -1255,7 +1276,7 @@ function connect() {
     }
     operations.setSnapshot(data.activeAlerts);
     trimHistory();
-    setConnection("live", "Live connection");
+    setConnection("live", t("header.live"));
     queueRender(true);
   });
   stream.addEventListener("sample", (event) => {
@@ -1280,7 +1301,7 @@ function connect() {
   stream.addEventListener("alert", (event) => operations.handleAlert(JSON.parse(event.data)));
   stream.addEventListener("roster", connect);
   stream.addEventListener("error", async () => {
-    setConnection("reconnecting", "Reconnecting…");
+    setConnection("reconnecting", t("header.reconnecting"));
     // The browser stops retrying when the Hub refuses the stream, for example after the session expired.
     if (stream.readyState !== EventSource.CLOSED) return;
     if (await sessionStillValid()) setTimeout(connect, 3000);
@@ -1305,13 +1326,28 @@ function refreshView() {
 setInterval(refreshView, 5000);
 document.addEventListener("visibilitychange", refreshView);
 
-// Time format button: Auto (browser) -> 12-hour -> 24-hour. Reloading redraws every chart axis and label.
-const hoursToggle = byId("hours-toggle");
-const hourLabels = { auto: "Time: auto", 12: "Time: 12 h", 24: "Time: 24 h" };
-hoursToggle.textContent = hourLabels[getHourCycle()];
-hoursToggle.setAttribute("aria-label", "Time format. Click to change between browser default, 12-hour and 24-hour.");
-hoursToggle.addEventListener("click", () => {
-  const order = ["auto", "12", "24"];
-  setHourCycle(order[(order.indexOf(getHourCycle()) + 1) % order.length]);
-  location.reload();
-});
+const displayMenu = byId("display-menu");
+if (displayMenu) {
+  const langSetting = getLanguageSetting();
+  for (const button of document.querySelectorAll("#lang-picker button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.lang === langSetting));
+    button.addEventListener("click", () => {
+      setLanguageSetting(button.dataset.lang);
+      location.reload();
+    });
+  }
+  const hourSetting = getHourCycle();
+  for (const button of document.querySelectorAll("#hours-picker button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.hours === hourSetting));
+    button.addEventListener("click", () => {
+      setHourCycle(button.dataset.hours);
+      location.reload();
+    });
+  }
+  document.addEventListener("click", (event) => {
+    if (displayMenu.open && !displayMenu.contains(event.target)) displayMenu.open = false;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && displayMenu.open) displayMenu.open = false;
+  });
+}

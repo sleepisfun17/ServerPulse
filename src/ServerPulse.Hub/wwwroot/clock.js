@@ -1,4 +1,5 @@
 // Time formats shared by every view. The hour cycle (browser default, 12-hour or 24-hour) is a per-browser choice.
+import { getLocale } from "./i18n.js";
 const storageKey = "serverpulse-hours";
 
 export function getHourCycle() {
@@ -25,9 +26,11 @@ export function timeFormat(options) {
   let formatter;
   const get = () => {
     const cycle = getHourCycle();
-    if (cycle !== cachedFor) {
-      cachedFor = cycle;
-      formatter = new Intl.DateTimeFormat(undefined, cycle === "auto" || !options.hour ? options : { ...options, hourCycle: cycle === "12" ? "h12" : "h23" });
+    const locale = getLocale();
+    const cacheKey = `${cycle}|${locale ?? ""}`;
+    if (cacheKey !== cachedFor) {
+      cachedFor = cacheKey;
+      formatter = new Intl.DateTimeFormat(locale, cycle === "auto" || !options.hour ? options : { ...options, hourCycle: cycle === "12" ? "h12" : "h23" });
     }
     return formatter;
   };

@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.1.3]
+
+- Japanese translation support for the dashboard (`i18n.js` with `en` / `ja` dictionaries, key parity test). Added a **Display** popover menu in the header combining Language (Auto / English / 日本語) and Time format (Auto / 12 h / 24 h).
+- Chart readability: made the main CPU/GPU temperature line solid instead of dashed, replaced dashed long-range peak lines with thin translucent solid lines, updated CPU/Temp/GPU colors for higher contrast in both dark and light themes, and fixed tooltip color swatches to match the solid line color.
+
 ## [3.1.2]
 
 - Overview cards: the CPU and GPU temperatures are now a labeled chip ("49 °C", amber when hot) in a fixed column, so bars and percentages line up on every row and the temperature matches the text beside it.

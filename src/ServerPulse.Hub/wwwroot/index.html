@@ -18,50 +18,70 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>ServerPulse</span>
       </a>
-      <button id="hours-toggle" class="theme-toggle" type="button">Time: auto</button>
+      <details id="display-menu" class="display-menu">
+        <summary class="theme-toggle" data-i18n="header.display">Display</summary>
+        <div class="display-popover panel" role="group" aria-label="Display settings">
+          <div class="display-group">
+            <span class="display-label" data-i18n="header.display.language">Language</span>
+            <div id="lang-picker" class="range-picker" role="group">
+              <button type="button" data-lang="auto" aria-pressed="true" data-i18n="header.lang.auto">Auto</button>
+              <button type="button" data-lang="en" aria-pressed="false" data-i18n="header.lang.en">English</button>
+              <button type="button" data-lang="ja" aria-pressed="false" data-i18n="header.lang.ja">日本語</button>
+            </div>
+          </div>
+          <div class="display-group">
+            <span class="display-label" data-i18n="header.display.time">Time format</span>
+            <div id="hours-picker" class="range-picker" role="group">
+              <button type="button" data-hours="auto" aria-pressed="true" data-i18n="header.time.auto">Auto</button>
+              <button type="button" data-hours="12" aria-pressed="false" data-i18n="header.time.12">12 h</button>
+              <button type="button" data-hours="24" aria-pressed="false" data-i18n="header.time.24">24 h</button>
+            </div>
+          </div>
+        </div>
+      </details>
       <button id="theme-toggle" class="theme-toggle" type="button">Light theme</button>
       <button id="pending-button" class="header-button attention" type="button" hidden></button>
-      <button id="manage-button" class="header-button" type="button" hidden>Manage</button>
+      <button id="manage-button" class="header-button" type="button" data-i18n="header.manage" hidden>Manage</button>
       <button id="account-button" class="header-button" type="button" hidden></button>
       <div id="connection" class="connection" data-state="connecting" role="status">
         <span class="status-dot" aria-hidden="true"></span>
-        <span id="connection-label">Connecting…</span>
+        <span id="connection-label" data-i18n="header.connecting">Connecting…</span>
       </div>
     </div>
   </header>
 
   <main>
-    <noscript><p class="notice">Enable JavaScript to view live server metrics.</p></noscript>
+    <noscript><p class="notice" data-i18n="header.noscript">Enable JavaScript to view live server metrics.</p></noscript>
     <div id="overview-view">
     <section aria-labelledby="overview-title">
       <div class="section-heading">
-        <h1 id="overview-title">Server overview</h1>
+        <h1 id="overview-title" data-i18n="overview.title">Server overview</h1>
         <p id="node-summary" class="muted"></p>
       </div>
       <div id="overview-tools" class="overview-tools" hidden>
-        <label class="visually-hidden" for="node-filter">Filter computers</label>
-        <input id="node-filter" type="search" placeholder="Filter computers (Ctrl+K)" autocomplete="off" maxlength="64">
+        <label class="visually-hidden" for="node-filter" data-i18n="overview.filterAria">Filter computers</label>
+        <input id="node-filter" type="search" placeholder="Filter computers (Ctrl+K)" data-i18n-placeholder="overview.filterPlaceholder" autocomplete="off" maxlength="64">
         <p id="filter-status" class="muted" role="status"></p>
-        <button id="layout-toggle" class="header-button" type="button" aria-pressed="false">List view</button>
+        <button id="layout-toggle" class="header-button" type="button" aria-pressed="false" data-i18n="overview.layout.list">List view</button>
       </div>
       <div id="node-cards" class="node-grid" aria-label="Select a server"></div>
     </section>
 
     <section id="alerts-panel" class="panel alerts-panel" aria-labelledby="alerts-title" hidden>
       <div class="panel-heading">
-        <h2 id="alerts-title">Alerts</h2>
+        <h2 id="alerts-title" data-i18n="alerts.title">Alerts</h2>
         <p id="alerts-status" class="muted"></p>
       </div>
       <ul id="active-alerts" class="alert-list" aria-label="Active alerts"></ul>
       <details id="recent-recoveries" hidden>
-        <summary>Recent recoveries</summary>
+        <summary data-i18n="alerts.recentRecoveries">Recent recoveries</summary>
         <ul id="recovered-alerts" class="alert-list" aria-label="Recent recoveries"></ul>
       </details>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
     <section id="ping-panel" class="panel ping-panel" aria-labelledby="ping-title" hidden>
       <div class="panel-heading">
-        <h2 id="ping-title">Network checks</h2>
+        <h2 id="ping-title" data-i18n="ping.title">Network checks</h2>
         <p id="ping-summary" class="muted"></p>
       </div>
       <ul id="ping-list" class="ping-list"></ul>
@@ -73,7 +93,7 @@
     </div>
 
     <section id="node-detail" class="node-detail" aria-labelledby="detail-name" hidden>
-      <a id="back-link" class="back-link" href="#/">&larr; All computers</a>
+      <a id="back-link" class="back-link" href="#/" data-i18n="detail.back">&larr; All computers</a>
       <div class="section-heading detail-heading">
         <div>
           <div class="detail-title">
@@ -84,32 +104,32 @@
         </div>
         <div class="range-wrap">
           <div id="range-picker" class="range-picker" role="group" aria-label="Chart time range">
-            <button type="button" data-range="1h" aria-pressed="true">1 h</button>
-            <button type="button" data-range="24h" aria-pressed="false">24 h</button>
-            <button type="button" data-range="7d" aria-pressed="false">7 d</button>
-            <button type="button" data-range="30d" aria-pressed="false">30 d</button>
+            <button type="button" data-range="1h" aria-pressed="true" data-i18n="detail.range.1h">1 h</button>
+            <button type="button" data-range="24h" aria-pressed="false" data-i18n="detail.range.24h">24 h</button>
+            <button type="button" data-range="7d" aria-pressed="false" data-i18n="detail.range.7d">7 d</button>
+            <button type="button" data-range="30d" aria-pressed="false" data-i18n="detail.range.30d">30 d</button>
           </div>
           <div id="series-picker" class="range-picker series-picker" role="group" aria-label="Line shown on longer ranges" hidden>
-            <button type="button" data-series="both" aria-pressed="true">Avg + max</button>
-            <button type="button" data-series="avg" aria-pressed="false">Average</button>
-            <button type="button" data-series="max" aria-pressed="false">Max</button>
+            <button type="button" data-series="both" aria-pressed="true" data-i18n="detail.series.both">Avg + max</button>
+            <button type="button" data-series="avg" aria-pressed="false" data-i18n="detail.series.avg">Average</button>
+            <button type="button" data-series="max" aria-pressed="false" data-i18n="detail.series.max">Max</button>
           </div>
           <p id="detail-window" class="window-label" hidden>Last 7 days</p>
         </div>
       </div>
       <div id="detail-summary" class="summary-strip" aria-label="Current readings"></div>
       <div class="detail-tabs" role="tablist" aria-label="Server metrics views">
-        <button id="live-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view">Live metrics</button>
-        <button id="hourly-tab" type="button" role="tab" aria-selected="false" aria-controls="hourly-view" tabindex="-1">Hourly Peaks</button>
+        <button id="live-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view" data-i18n="detail.tab.live">Live metrics</button>
+        <button id="hourly-tab" type="button" role="tab" aria-selected="false" aria-controls="hourly-view" tabindex="-1" data-i18n="detail.tab.hourly">Hourly Peaks</button>
       </div>
       <div id="live-view" role="tabpanel" aria-labelledby="live-tab" tabindex="0">
-      <p id="chart-error" class="notice" hidden>Charts could not load. Current readings are available below.</p>
+      <p id="chart-error" class="notice" data-i18n="detail.chartError" hidden>Charts could not load. Current readings are available below.</p>
       <p id="history-status" class="notice" role="status" hidden></p>
       <div class="detail-grid">
         <div class="charts">
           <section class="panel chart-panel" aria-labelledby="cpu-title">
             <div class="panel-heading">
-              <h3 id="cpu-title">CPU usage</h3>
+              <h3 id="cpu-title" data-i18n="chart.cpu">CPU usage</h3>
               <p id="cpu-reading" class="chart-reading">—</p>
             </div>
             <ul class="chart-legend" aria-label="Latest CPU readings">
@@ -122,7 +142,7 @@
           </section>
           <section id="gpu-panel" class="panel chart-panel" aria-labelledby="gpu-title" hidden>
             <div class="panel-heading">
-              <h3 id="gpu-title">GPU</h3>
+              <h3 id="gpu-title" data-i18n="chart.gpu">GPU</h3>
               <div class="device-picker"><label for="gpu-select" class="visually-hidden">Graphics adapter</label><select id="gpu-select" disabled><option value="">No GPU</option></select></div>
             </div>
             <ul class="chart-legend" aria-label="Latest GPU readings">
@@ -136,7 +156,7 @@
           </section>
           <section class="panel chart-panel" aria-labelledby="memory-title">
             <div class="panel-heading">
-              <h3 id="memory-title">Memory usage</h3>
+              <h3 id="memory-title" data-i18n="chart.memory">Memory usage</h3>
               <div id="memory-unit" class="range-picker unit-picker" role="group" aria-label="Memory chart unit">
                 <button type="button" data-unit="percent" aria-pressed="true">%</button>
                 <button type="button" data-unit="gb" aria-pressed="false">GB</button>
@@ -149,7 +169,7 @@
           </section>
           <section class="panel chart-panel" aria-labelledby="network-title">
             <div class="panel-heading">
-              <h3 id="network-title">Network</h3>
+              <h3 id="network-title" data-i18n="chart.network">Network</h3>
               <div class="device-picker"><label for="network-select" class="visually-hidden">Network interface</label><select id="network-select" disabled><option value="">No interfaces</option></select></div>
             </div>
             <ul class="chart-legend" aria-label="Latest network readings">
@@ -163,16 +183,16 @@
         </div>
         <section id="storage-panel" class="panel storage-panel" aria-labelledby="storage-title" hidden>
           <div class="panel-heading">
-            <h3 id="storage-title">Storage</h3>
+            <h3 id="storage-title" data-i18n="storage.title">Storage</h3>
             <p id="storage-summary" class="muted"></p>
           </div>
           <div id="storage-volumes-section" hidden>
-            <h4 class="storage-subtitle">Volumes</h4>
+            <h4 class="storage-subtitle" data-i18n="storage.volumes">Volumes</h4>
             <div id="storage-volumes" class="storage-grid" role="list"></div>
           </div>
           <div id="disk-chart-shell" class="storage-chart-shell" hidden>
             <div class="panel-heading">
-              <h4 id="disk-title" class="storage-chart-title">Disk I/O</h4>
+              <h4 id="disk-title" class="storage-chart-title" data-i18n="chart.diskIo">Disk I/O</h4>
               <div class="device-picker"><label for="disk-select" class="visually-hidden">Drive</label><select id="disk-select" disabled><option value="">No drives</option></select></div>
             </div>
             <ul class="chart-legend" aria-label="Latest disk readings">
@@ -184,17 +204,17 @@
             </div>
           </div>
           <div id="storage-drives-section" hidden>
-            <h4 class="storage-subtitle">Physical drives</h4>
+            <h4 class="storage-subtitle" data-i18n="storage.physicalDrives">Physical drives</h4>
             <div id="storage-drives" class="storage-grid" role="list"></div>
             <div id="drive-details" class="drive-details" hidden></div>
           </div>
-          <p class="storage-hint muted">Click a volume to chart its read/write; click a drive for full S.M.A.R.T.</p>
+          <p class="storage-hint muted" data-i18n="storage.hint">Click a volume to chart its read/write; click a drive for full S.M.A.R.T.</p>
         </section>
         <aside class="detail-sidebar" aria-label="Role metrics and service status">
           <div id="role-panels"></div>
           <div id="hardware-panels"></div>
           <section id="services-panel" class="panel side-panel" aria-labelledby="services-title">
-            <h3 id="services-title">Windows services</h3>
+            <h3 id="services-title" data-i18n="side.windowsServices">Windows services</h3>
             <div id="services"></div>
           </section>
           <div id="collector-details"></div>

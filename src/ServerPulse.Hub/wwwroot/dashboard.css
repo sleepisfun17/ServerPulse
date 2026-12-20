@@ -11,15 +11,15 @@
   --danger: #ffa0a9;
   --primary: #a3b3ff;
   --focus: #b9c5ff;
-  --cpu: #a5b5ff;
+  --cpu: #6ea8ff;
   --memory: #65d5bd;
-  --disk-read: #a5b5ff;
+  --disk-read: #6ea8ff;
   --disk-write: #6edce4;
   --network-download: #65d5bd;
   --network-upload: #f1bb80;
-  --gpu: #e6a2ff;
+  --gpu: #c77dff;
   --gpu-memory: #ffb38a;
-  --temp: #ff8a7a;
+  --temp: #ff9e44;
   --masthead-bg: #141925;
   --masthead-border: #263142;
   --brand-bg: #aabaff;
@@ -44,9 +44,10 @@
   --notice-bg: #2a231c;
   --notice-border: #64513a;
   --chart-grid: #2a3648;
-  font-family: "Segoe UI", system-ui, sans-serif;
+  font-family: "Segoe UI", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
   font-size: 15px;
   font-synthesis: none;
+  line-break: strict;
 }
 
 /* Light palette: follows the system unless the visitor picked a theme with the toggle. */
@@ -64,15 +65,15 @@
     --danger: #b3261e;
     --primary: #3b4fd6;
     --focus: #3b4fd6;
-    --cpu: #3b4fd6;
+    --cpu: #2563eb;
     --memory: #0e7c6b;
-    --disk-read: #3b4fd6;
+    --disk-read: #2563eb;
     --disk-write: #0b7a85;
     --network-download: #0e7c6b;
     --network-upload: #a9610a;
-    --gpu: #8f3bb8;
+    --gpu: #7c3aed;
     --gpu-memory: #b4501a;
-    --temp: #c2410c;
+    --temp: #d95f02;
     --masthead-bg: #ffffff;
     --masthead-border: #d5dbe8;
     --brand-bg: #3b4fd6;
@@ -112,15 +113,15 @@
   --danger: #b3261e;
   --primary: #3b4fd6;
   --focus: #3b4fd6;
-  --cpu: #3b4fd6;
+  --cpu: #2563eb;
   --memory: #0e7c6b;
-  --disk-read: #3b4fd6;
+  --disk-read: #2563eb;
   --disk-write: #0b7a85;
   --network-download: #0e7c6b;
   --network-upload: #a9610a;
-  --gpu: #8f3bb8;
+  --gpu: #7c3aed;
   --gpu-memory: #b4501a;
-  --temp: #c2410c;
+  --temp: #d95f02;
   --masthead-bg: #ffffff;
   --masthead-border: #d5dbe8;
   --brand-bg: #3b4fd6;
@@ -581,6 +582,21 @@ details[open] > summary::before { transform: rotate(135deg); }
 .drive-details { margin-top: .7rem; padding: .7rem .85rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); font-size: .82rem; }
 .drive-details-head { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .35rem; }
 .storage-hint { margin-top: .65rem; font-size: .76rem; }
+
+/* Display popover menu (Language + Time format). */
+.display-menu { position: relative; }
+.display-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: .4rem; margin-inline-start: 0; }
+.display-menu > summary::-webkit-details-marker { display: none; }
+.display-menu > summary::before { display: none; }
+.display-menu > summary::after { content: ""; width: .38rem; height: .38rem; margin-top: -.15rem; border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: rotate(45deg); opacity: .75; }
+.display-menu[open] > summary::after { transform: rotate(-135deg); margin-top: .18rem; }
+.display-popover { position: absolute; right: 0; top: calc(100% + .45rem); z-index: 1000; display: grid; gap: .7rem; min-width: 14.5rem; padding: .85rem; box-shadow: var(--shadow); }
+.display-group { display: grid; gap: .32rem; }
+.display-label { font-size: .78rem; color: var(--quiet); font-weight: 600; }
+.display-popover .range-picker { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.display-popover .range-picker button { padding-inline: .4rem; }
+
+:lang(ja) .storage-subtitle, :lang(ja) .node-group-heading { text-transform: none; letter-spacing: 0; }
 
 @media (prefers-reduced-motion: reduce) {
   .dialog[open] { animation: none; }
