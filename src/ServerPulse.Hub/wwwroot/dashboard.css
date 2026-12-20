@@ -345,7 +345,7 @@ tbody tr:last-child > * { border-bottom: 0; }
   .theme-toggle { margin-inline-start: 0; }
   .masthead-content .header-button { margin-inline-start: 0; }
   .brand { flex: 1 1 100%; }
-  #hours-toggle { margin-inline-start: 0; }
+  #display-menu { margin-inline-start: 0; }
   .masthead-content .connection { margin-inline-start: auto; }
   .device-picker { max-width: 100%; flex: 1 1 100%; }
   .detail-heading { align-items: start; }
@@ -361,7 +361,7 @@ select { font-size: .85rem; }
 .masthead-content > :last-child { margin-inline-start: 0; }
 .theme-toggle { margin-inline-start: 0; padding: 0 .65rem; color: var(--quiet); background: var(--control-bg); border: 1px solid var(--control-border); border-radius: 6px; cursor: pointer; font-size: .82rem; min-height: var(--tap-size); }
 .theme-toggle:hover { color: var(--text); border-color: var(--border-hover); }
-#hours-toggle { margin-inline-start: auto; }
+#display-menu { margin-inline-start: auto; }
 .masthead-content .connection { margin-inline-start: .65rem; }
 
 /* Sign-in and Manage panels. */

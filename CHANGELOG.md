@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.1.4]
+
+- Fix: header buttons were spread across the top bar after introducing the Display menu; `#display-menu` now aligns the button group on the right again.
+- Release workflow now publishes GitHub Releases directly instead of creating a draft.
+
 ## [3.1.3]
 
 - Japanese translation support for the dashboard (`i18n.js` with `en` / `ja` dictionaries, key parity test). Added a **Display** popover menu in the header combining Language (Auto / English / 日本語) and Time format (Auto / 12 h / 24 h).

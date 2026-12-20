@@ -1,5 +1,5 @@
-# Pushing a version tag (for example v2.0.1) builds the self-contained Hub and Agent and creates a DRAFT release
-# with one zip per component. Nothing is published automatically: review the draft on GitHub and publish it by hand.
+# Pushing a version tag (for example v2.0.1) builds the self-contained Hub and Agent and publishes a GitHub Release
+# with one zip per component and setup wizards.
 # Before tagging, bump <Version> in Directory.Build.props and add a "## [x.y.z]" section to CHANGELOG.md;
 # this workflow stops if the tag and the version differ.
 name: Release
@@ -92,7 +92,7 @@ jobs:
             dist/*.exe
           if-no-files-found: error
 
-      - name: Create the draft release
+      - name: Create the release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,4 +104,4 @@ jobs:
               Set-Content -Encoding ascii dist/SHA256SUMS.txt
           $zips = (Get-ChildItem dist -Include *.zip, *.exe, SHA256SUMS.txt -Recurse).FullName
           ./scripts/release-notes.ps1 -Version $version -Files $zips | Set-Content -Encoding utf8 release-notes.md
-          gh release create '${{ github.ref_name }}' @zips scripts/Get-ServerPulse.ps1 --draft --verify-tag --title "ServerPulse $version" --notes-file release-notes.md
+          gh release create '${{ github.ref_name }}' @zips scripts/Get-ServerPulse.ps1 --verify-tag --title "ServerPulse $version" --notes-file release-notes.md
