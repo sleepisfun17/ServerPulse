@@ -91,9 +91,29 @@ const en = {
   // Alerts
   "alerts.title": "Alerts",
   "alerts.recentRecoveries": "Recent recoveries",
+  "alerts.type.nodeOffline": "Node offline",
+  "alerts.type.highCpu": "Sustained high CPU",
+  "alerts.type.highMemory": "Sustained high memory",
+  "alerts.type.driveCapacity": "Drive capacity high",
+  "alerts.type.serviceStopped": "Windows service stopped",
+  "alerts.type.default": "Server alert",
+  "alerts.stale": "Readings are stale",
+  "alerts.viewMetrics": "View metrics for {name}",
+  "hourly.inProgress": "In progress",
+  "hourly.aboveThreshold": "above {pct}%",
+  "hourly.unavailable": "Unavailable",
+  "hourly.observed": "{duration} observed",
 
   // Network checks (Ping)
   "ping.title": "Network checks",
+  "ping.summaryOk": "{total} answering",
+  "ping.summaryDown": "{down} of {total} not answering",
+  "ping.checking": "Checking",
+  "ping.up": "Up",
+  "ping.down": "Down",
+  "ping.noLoss": "no loss",
+  "ping.loss": "{pct}% lost",
+  "ping.latency": "Latency",
 
   // Detail view
   "detail.back": "← All computers",
@@ -196,13 +216,28 @@ const en = {
 
   // Dialogs
   "dialog.signIn": "Sign in",
+  "dialog.signOut": "Sign out ({user})",
+  "dialog.setupSignIn": "Set up sign-in",
+  "dialog.createAdmin": "Create the administrator",
+  "dialog.createAccount": "Create account",
+  "dialog.authHintSetup": "Enter the setup code from data\\setup-code.txt in the Hub's install folder (the Hub setup can show it), then choose a name and a password of at least 10 characters.",
+  "dialog.authHintLocked": "Sign in to view the dashboard.",
+  "dialog.authHintAdmin": "Administrators sign in here to approve and manage computers.",
+  "dialog.pendingApproval": "{count} waiting for approval",
   "dialog.setupCode": "Setup code",
   "dialog.name": "Name",
   "dialog.password": "Password",
   "dialog.cancel": "Cancel",
   "dialog.confirm": "Confirm",
   "dialog.close": "Close",
-  "dialog.manage": "Manage"
+  "dialog.manage": "Manage",
+  "manage.tab.computers": "Computers",
+  "manage.tab.checks": "Network checks",
+  "manage.tab.accounts": "Accounts",
+  "manage.tab.updates": "Updates",
+  "manage.tab.settings": "Settings",
+  "error.tooManyAttempts": "Too many attempts. Wait a few minutes and try again.",
+  "error.http": "The Hub answered HTTP {status}."
 };
 
 const ja = {
@@ -259,9 +294,29 @@ const ja = {
   // Alerts
   "alerts.title": "アラート",
   "alerts.recentRecoveries": "最近の復旧",
+  "alerts.type.nodeOffline": "ノードオフライン",
+  "alerts.type.highCpu": "CPU 高負荷が継続",
+  "alerts.type.highMemory": "メモリ高使用率が継続",
+  "alerts.type.driveCapacity": "ドライブ空き容量低下",
+  "alerts.type.serviceStopped": "Windows サービス停止",
+  "alerts.type.default": "サーバーアラート",
+  "alerts.stale": "古いデータ",
+  "alerts.viewMetrics": "{name} の指標を表示",
+  "hourly.inProgress": "集計中",
+  "hourly.aboveThreshold": "{pct}% 超",
+  "hourly.unavailable": "取得不可",
+  "hourly.observed": "{duration} 観測",
 
   // Network checks (Ping)
   "ping.title": "ネットワークチェック",
+  "ping.summaryOk": "{total} 件応答中",
+  "ping.summaryDown": "{total} 件中 {down} 件無応答",
+  "ping.checking": "確認中",
+  "ping.up": "応答あり",
+  "ping.down": "無応答",
+  "ping.noLoss": "ロスなし",
+  "ping.loss": "ロス {pct}%",
+  "ping.latency": "レイテンシ",
 
   // Detail view
   "detail.back": "← すべてのコンピューター",
@@ -364,13 +419,28 @@ const ja = {
 
   // Dialogs
   "dialog.signIn": "サインイン",
+  "dialog.signOut": "サインアウト ({user})",
+  "dialog.setupSignIn": "サインイン設定",
+  "dialog.createAdmin": "管理者アカウントの作成",
+  "dialog.createAccount": "アカウント作成",
+  "dialog.authHintSetup": "Hub のインストールフォルダー内にある data\\setup-code.txt のセットアップコードを入力し、名前と10文字以上のパスワードを設定してください。",
+  "dialog.authHintLocked": "ダッシュボードを表示するにはサインインしてください。",
+  "dialog.authHintAdmin": "コンピューターの承認と管理を行うには管理者としてサインインしてください。",
+  "dialog.pendingApproval": "{count} 台承認待ち",
   "dialog.setupCode": "セットアップコード",
   "dialog.name": "名前",
   "dialog.password": "パスワード",
   "dialog.cancel": "キャンセル",
   "dialog.confirm": "確認",
   "dialog.close": "閉じる",
-  "dialog.manage": "管理"
+  "dialog.manage": "管理",
+  "manage.tab.computers": "コンピューター",
+  "manage.tab.checks": "ネットワークチェック",
+  "manage.tab.accounts": "アカウント",
+  "manage.tab.updates": "更新",
+  "manage.tab.settings": "設定",
+  "error.tooManyAttempts": "試行回数が多すぎます。数分待ってから再度お試しください。",
+  "error.http": "Hub が HTTP {status} を返しました。"
 };
 
 export const dictionaries = { en, ja };

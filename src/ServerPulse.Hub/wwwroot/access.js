@@ -1,4 +1,5 @@
 import { timeFormat } from "./clock.js";
+import { t, dictionaries, getLanguage } from "./i18n.js";
 // Sign-in, first-time setup and the Manage panel. Everything here talks to /api/auth and /api/admin.
 const byId = (id) => document.getElementById(id);
 const requestHeaders = { "Content-Type": "application/json", "X-ServerPulse-Request": "1" };
@@ -20,7 +21,10 @@ async function api(method, path, body) {
     try { data = await response.json(); } catch { data = null; }
   }
   if (!response.ok) {
-    const error = new Error(data?.error ?? `The Hub answered HTTP ${response.status}.`);
+    const codeKey = data?.code ? `error.${data.code}` : null;
+    const dict = dictionaries[getLanguage()];
+    const translated = codeKey && dict && Object.hasOwn(dict, codeKey) ? t(codeKey) : null;
+    const error = new Error(translated ?? data?.error ?? t("error.http", { status: response.status }));
     error.status = response.status;
     throw error;
   }
@@ -42,7 +46,7 @@ function button(label, className, handler) {
 }
 
 // A page dialog instead of window.confirm: it matches the theme, traps focus and Escape means "cancel".
-function askConfirm(message, confirmLabel = "Confirm") {
+function askConfirm(message, confirmLabel = t("dialog.confirm")) {
   const dialog = byId("confirm-dialog");
   byId("confirm-message").textContent = message;
   byId("confirm-ok").textContent = confirmLabel;
@@ -69,13 +73,13 @@ function renderHeader() {
   const manageButton = byId("manage-button");
   manageButton.hidden = !isAdmin();
   if (state.signedIn) {
-    account.textContent = `Sign out (${state.user})`;
+    account.textContent = t("dialog.signOut", { user: state.user });
     account.hidden = false;
   } else if (state.setupRequired) {
-    account.textContent = "Set up sign-in";
+    account.textContent = t("dialog.setupSignIn");
     account.hidden = false;
   } else {
-    account.textContent = "Sign in";
+    account.textContent = t("dialog.signIn");
     account.hidden = false;
   }
 }
@@ -83,12 +87,12 @@ function renderHeader() {
 function openAuth(mode) {
   authMode = mode;
   const setup = mode === "setup";
-  byId("auth-title").textContent = setup ? "Create the administrator" : "Sign in";
+  byId("auth-title").textContent = setup ? t("dialog.createAdmin") : t("dialog.signIn");
   byId("auth-hint").textContent = setup
-    ? "Enter the setup code from data\\setup-code.txt in the Hub's install folder (the Hub setup can show it), then choose a name and a password of at least 10 characters."
-    : locked() ? "Sign in to view the dashboard." : "Administrators sign in here to approve and manage computers.";
+    ? t("dialog.authHintSetup")
+    : locked() ? t("dialog.authHintLocked") : t("dialog.authHintAdmin");
   byId("auth-code-field").hidden = !setup;
-  byId("auth-submit").textContent = setup ? "Create account" : "Sign in";
+  byId("auth-submit").textContent = setup ? t("dialog.createAccount") : t("dialog.signIn");
   byId("auth-password").autocomplete = setup ? "new-password" : "current-password";
   byId("auth-cancel").hidden = locked();
   showError("auth-error", "");
@@ -129,7 +133,7 @@ async function refreshManage() {
     manage = data;
     const pending = byId("pending-button");
     pending.hidden = data.pending.length === 0;
-    pending.textContent = `${data.pending.length} waiting for approval`;
+    pending.textContent = t("dialog.pendingApproval", { count: data.pending.length });
     if (byId("manage-dialog").open && snapshot !== manageSnapshot) renderManage();
     manageSnapshot = snapshot;
   } catch (error) {
@@ -155,7 +159,13 @@ function section(title) {
   return { heading, list };
 }
 
-const manageTabs = [["computers", "Computers"], ["checks", "Network checks"], ["accounts", "Accounts"], ["updates", "Updates"], ["settings", "Settings"]];
+const manageTabs = [
+  ["computers", t("manage.tab.computers")],
+  ["checks", t("manage.tab.checks")],
+  ["accounts", t("manage.tab.accounts")],
+  ["updates", t("manage.tab.updates")],
+  ["settings", t("manage.tab.settings")]
+];
 let manageTab = "computers";
 const openAlertEditors = new Set();
 

@@ -1,4 +1,5 @@
 import { timeFormat } from "./clock.js";
+import { t } from "./i18n.js";
 const byId = (id) => document.getElementById(id);
 
 const hourMs = 60 * 60 * 1000;
@@ -12,11 +13,11 @@ const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
 const alertTypes = {
-  nodeOffline: "Node offline",
-  highCpu: "Sustained high CPU",
-  highMemory: "Sustained high memory",
-  driveCapacity: "Drive capacity high",
-  serviceStopped: "Windows service stopped"
+  nodeOffline: () => t("alerts.type.nodeOffline"),
+  highCpu: () => t("alerts.type.highCpu"),
+  highMemory: () => t("alerts.type.highMemory"),
+  driveCapacity: () => t("alerts.type.driveCapacity"),
+  serviceStopped: () => t("alerts.type.serviceStopped")
 };
 
 function textElement(tag, content, className) {
@@ -42,7 +43,7 @@ function duration(seconds) {
 }
 
 function alertLabel(alert) {
-  const title = alertTypes[alert.type] ?? "Server alert";
+  const title = alertTypes[alert.type]?.() ?? t("alerts.type.default");
   return alert.subject ? `${title} · ${alert.subject}` : title;
 }
 
@@ -53,11 +54,11 @@ function alertRow(alert, occurredAtUtc, recovered, selectNode, nodes) {
   const hostname = textElement("button", alert.hostname, "alert-node");
   hostname.type = "button";
   hostname.dataset.alertId = alert.id;
-  hostname.setAttribute("aria-label", `View metrics for ${alert.hostname}`);
+  hostname.setAttribute("aria-label", t("alerts.viewMetrics", { name: alert.hostname }));
   hostname.addEventListener("click", () => selectNode(alert.hostname));
   const stale = !recovered && alert.type !== "nodeOffline" && nodes.get(alert.hostname)?.status === "OFFLINE";
   row.append(hostname, textElement("span", alertLabel(alert), "alert-state"));
-  if (stale) row.append(textElement("span", "Readings are stale", "muted"));
+  if (stale) row.append(textElement("span", t("alerts.stale"), "muted"));
   row.append(timeElement(occurredAtUtc, alertTime));
   return row;
 }
@@ -96,7 +97,7 @@ function hourRow(hour) {
   const date = timeElement(hour.hourStartUtc, dayLabel);
   date.className = "quiet-detail";
   heading.append(date);
-  if (hour.isPartial) heading.append(textElement("span", "In progress", "quiet-detail partial-label"));
+  if (hour.isPartial) heading.append(textElement("span", t("hourly.inProgress"), "quiet-detail partial-label"));
   row.append(heading);
 
   const number = (value) => {
@@ -108,7 +109,7 @@ function hourRow(hour) {
   number(numberWith(hour.cpuAveragePercent, "%"));
   addPeak(row, hour.cpuPeakPercent, "%", hour.cpuPeakAtUtc, hour.cpuPeakPercent > hour.cpuThresholdPercent);
   const above = number(duration(hour.cpuObservedSeconds > 0 ? hour.cpuAboveThresholdSeconds : null));
-  if (hour.cpuObservedSeconds > 0) above.append(textElement("span", `above ${hour.cpuThresholdPercent}%`, "quiet-detail"));
+  if (hour.cpuObservedSeconds > 0) above.append(textElement("span", t("hourly.aboveThreshold", { pct: hour.cpuThresholdPercent }), "quiet-detail"));
   number(numberWith(hour.memoryAveragePercent, "%"));
   addPeak(row, hour.memoryPeakPercent, "%", hour.memoryPeakAtUtc);
 
@@ -116,9 +117,9 @@ function hourRow(hour) {
   coverage.append(textElement("span", `RAM ${duration(hour.memoryObservedSeconds)}`, "quiet-detail"));
   const temperature = addPeak(row, hour.temperaturePeakCelsius, " °C", hour.temperaturePeakAtUtc);
   if (hour.temperaturePeakZone) temperature.append(textElement("span", hour.temperaturePeakZone, "quiet-detail zone-label"));
-  const thermal = number(hour.thermalObservedSeconds > 0 ? duration(hour.thermalThrottledSeconds) : "Unavailable");
+  const thermal = number(hour.thermalObservedSeconds > 0 ? duration(hour.thermalThrottledSeconds) : t("hourly.unavailable"));
   if (hour.thermalObservedSeconds > 0) {
-    thermal.append(textElement("span", `${duration(hour.thermalObservedSeconds)} observed`, "quiet-detail"));
+    thermal.append(textElement("span", t("hourly.observed", { duration: duration(hour.thermalObservedSeconds) }), "quiet-detail"));
   }
   return row;
 }

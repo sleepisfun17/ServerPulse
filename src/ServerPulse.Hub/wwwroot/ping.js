@@ -1,6 +1,7 @@
 import { timeFormat } from "./clock.js";
 // "Network checks": the Hub pings targets the administrator chose (router, NAS, 1.1.1.1) and this panel shows the result.
 import { getPref, setPref } from "./prefs.js";
+import { t } from "./i18n.js";
 
 const byId = (id) => document.getElementById(id);
 const timeShort = timeFormat({ hour: "2-digit", minute: "2-digit" });
@@ -28,18 +29,18 @@ function renderRows() {
   const panel = byId("ping-panel");
   panel.hidden = states.length === 0;
   const down = states.filter((state) => state.up === false).length;
-  byId("ping-summary").textContent = states.length ? (down ? `${down} of ${states.length} not answering` : `${states.length} answering`) : "";
+  byId("ping-summary").textContent = states.length ? (down ? t("ping.summaryDown", { down, total: states.length }) : t("ping.summaryOk", { total: states.length })) : "";
   const list = byId("ping-list");
   list.replaceChildren(...states.map((state) => {
     const item = element("li", "ping-row");
     const button = element("button", "ping-open");
     button.type = "button";
     button.setAttribute("aria-pressed", String(state.id === selectedId));
-    const badge = element("span", "badge", state.up === null ? "Checking" : state.up ? "Up" : "Down");
+    const badge = element("span", "badge", state.up === null ? t("ping.checking") : state.up ? t("ping.up") : t("ping.down"));
     badge.dataset.status = state.up === null ? "unknown" : state.up ? "ONLINE" : "OFFLINE";
     const name = element("span", "ping-name");
     name.append(element("strong", null, state.name), element("span", "muted quiet-detail", ` · ${state.address}`));
-    const loss = Number.isFinite(state.lossPercent) && state.lossPercent > 0 ? `${Math.round(state.lossPercent)}% lost` : "no loss";
+    const loss = Number.isFinite(state.lossPercent) && state.lossPercent > 0 ? t("ping.loss", { pct: Math.round(state.lossPercent) }) : t("ping.noLoss");
     button.append(badge, name, element("span", "ping-latency", state.up === false ? "—" : milliseconds(state.latencyMs)), element("span", "muted quiet-detail ping-loss", state.up === null ? "" : loss));
     button.addEventListener("click", () => select(state.id));
     item.append(button);
@@ -100,13 +101,13 @@ function drawChart() {
   if (!chart) {
     chart = new Chart(byId("ping-chart"), {
       type: "line",
-      data: { datasets: [{ label: "Latency", data: [], borderWidth: 2, pointRadius: 0, fill: "origin", spanGaps: false }] },
+      data: { datasets: [{ label: t("ping.latency"), data: [], borderWidth: 2, pointRadius: 0, fill: "origin", spanGaps: false }] },
       options: {
         responsive: true, maintainAspectRatio: false, animation: false, parsing: false,
         interaction: { mode: "index", intersect: false },
         plugins: { legend: { display: false }, tooltip: { callbacks: {
           title: (items) => dateAndTime.format(items[0].parsed.x),
-          label: (item) => `Latency ${milliseconds(item.parsed.y)}`
+          label: (item) => `${t("ping.latency")} ${milliseconds(item.parsed.y)}`
         } } },
         scales: {
           x: { type: "linear", ticks: { maxTicksLimit: 5, maxRotation: 0, font: { size: 11 } } },

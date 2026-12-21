@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.1.5]
+
+- Finished Japanese translation wiring across `ping.js` (network checks), `operations.js` (alerts, recoveries, hourly peaks), and `access.js` (sign-in dialog, header buttons, pending approval badge, Manage tab labels).
+- Added optional `code` field to Hub API `ErrorMessage` responses (starting with `tooManyAttempts`) with client-side translation and fallback in `access.js`.
+
 ## [3.1.4]
 
 - Fix: header buttons were spread across the top bar after introducing the Display menu; `#display-menu` now aligns the button group on the right again.

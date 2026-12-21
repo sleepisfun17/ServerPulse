@@ -18,7 +18,8 @@ internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
     long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null,
     Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null);
-internal sealed record ErrorMessage(string Error);
+internal sealed record ErrorMessage(string Error,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 internal sealed record PingRequest(string? Name, string? Address);
 internal sealed record VersionInfo(string HubVersion, string? LatestVersion);
 
@@ -285,12 +286,12 @@ internal static class AdminApi
 
     private static string AddressOf(HttpContext context) => "ip:" + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
 
-    private static IResult Error(string message, int status = StatusCodes.Status400BadRequest) =>
-        Results.Json(new ErrorMessage(message), HubJson.Context.ErrorMessage, statusCode: status);
+    private static IResult Error(string message, int status = StatusCodes.Status400BadRequest, string? code = null) =>
+        Results.Json(new ErrorMessage(message, code), HubJson.Context.ErrorMessage, statusCode: status);
 
     private static IResult TooManyAttempts(HttpContext context)
     {
         context.Response.Headers.RetryAfter = ((int)LoginThrottle.Window.TotalSeconds).ToString();
-        return Error("Too many attempts. Wait a few minutes and try again.", StatusCodes.Status429TooManyRequests);
+        return Error("Too many attempts. Wait a few minutes and try again.", StatusCodes.Status429TooManyRequests, "tooManyAttempts");
     }
 }
