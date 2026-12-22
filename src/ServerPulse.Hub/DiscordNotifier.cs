@@ -158,6 +158,11 @@ internal sealed class DiscordNotifier(Uri webhook, HttpMessageHandler handler, T
             "highMemory" => "High memory",
             "driveCapacity" => "Drive capacity",
             "serviceStopped" => "Service stopped",
+            "cpuTemperature" => "High CPU temperature",
+            "gpuTemperature" => "High GPU temperature",
+            "driveTemperature" => "High drive temperature",
+            "driveHealth" => "Drive health problem",
+            "driveWear" => "Drive wear high",
             "pingDown" => "Ping target down",
             _ => alert.Type
         };

@@ -9,6 +9,12 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
     private const string Memory = "highMemory";
     private const string Disk = "driveCapacity";
     private const string Service = "serviceStopped";
+    private const string CpuHot = "cpuTemperature";
+    private const string GpuHot = "gpuTemperature";
+    private const string DriveHot = "driveTemperature";
+    private const string DriveHealth = "driveHealth";
+    private const string DriveWear = "driveWear";
+    private readonly Dictionary<(string Type, string? Subject), long> _hotSince = [];
 
     private AlertOptions _options = alertOptions ?? new AlertOptions();
     private readonly Dictionary<(string Type, string? Subject), ActiveAlert> _active = [];
@@ -63,6 +69,9 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
             }
         }
 
+        CheckTemperatures(sample, now, utc, transitions);
+        CheckPhysicalDisks(sample, now, utc, transitions);
+
         ClearMissing(Service, sample.Services.Select(service => service.Name), utc, transitions);
         var currentlyStopped = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         foreach (var service in sample.Services)
@@ -102,6 +111,64 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
         }
     }
 
+    // A missing reading says nothing: it neither raises nor clears an alert.
+    private void CheckTemperatures(MetricSample sample, long now, DateTimeOffset utc, List<AlertTransition> transitions)
+    {
+        var sensors = sample.System?.Sensors?.Where(sensor => sensor.Kind == "CPU").ToArray() ?? [];
+        var package = sensors.FirstOrDefault(sensor => sensor.Name.Contains("package", StringComparison.OrdinalIgnoreCase)
+            || sensor.Name.Contains("tctl", StringComparison.OrdinalIgnoreCase) || sensor.Name.Contains("tdie", StringComparison.OrdinalIgnoreCase))
+            ?? sensors.FirstOrDefault();
+        TrackTemperature(CpuHot, null, _options.CpuTemperature, package?.Celsius, now, utc, transitions);
+
+        if (sample.Gpus is not { } gpus)
+            return;
+        var names = gpus.Select((gpu, index) => gpus.Take(index).Count(other => other.Name == gpu.Name) is var earlier and > 0
+            ? $"{gpu.Name} #{earlier + 1}" : gpu.Name).ToArray();
+        ClearMissing(GpuHot, names, utc, transitions);
+        for (var index = 0; index < gpus.Length; index++)
+            TrackTemperature(GpuHot, names[index], _options.GpuTemperature, gpus[index].TemperatureCelsius, now, utc, transitions);
+    }
+
+    private void CheckPhysicalDisks(MetricSample sample, long now, DateTimeOffset utc, List<AlertTransition> transitions)
+    {
+        if (sample.PhysicalDisks is not { } disks)
+            return;
+        // Two drives of one model are told apart by their disk number.
+        static string Name(PhysicalDiskMetrics disk) => $"{disk.Name} #{disk.Id}";
+        foreach (var type in new[] { DriveHot, DriveHealth, DriveWear })
+            ClearMissing(type, disks.Select(Name), utc, transitions);
+        foreach (var disk in disks)
+        {
+            var name = Name(disk);
+            TrackTemperature(DriveHot, name, disk.MediaType == "HDD" ? _options.HddTemperature : _options.SsdTemperature,
+                disk.TemperatureCelsius, now, utc, transitions);
+            if (disk.Health is "Warning" or "Unhealthy")
+                SetActive(DriveHealth, name, true, utc, transitions);
+            else if (disk.Health == "Healthy")
+                SetActive(DriveHealth, name, false, utc, transitions);
+            if (disk.WearPercent is { } wear)
+                SetActive(DriveWear, name, wear >= _options.DriveWearPercent, utc, transitions);
+        }
+    }
+
+    private void TrackTemperature(string type, string? subject, TemperatureAlertOptions limit, double? celsius,
+        long now, DateTimeOffset utc, List<AlertTransition> transitions)
+    {
+        var key = (type, subject?.ToUpperInvariant());
+        var active = _active.ContainsKey(key);
+        if (celsius is not { } value || !(active ? value <= limit.ClearCelsius : value > limit.RaiseCelsius))
+        {
+            _hotSince.Remove(key);
+            return;
+        }
+        if (!_hotSince.TryGetValue(key, out var since))
+            _hotSince[key] = since = now;
+        if (clock.GetElapsedTime(since, now) < TimeSpan.FromSeconds(active ? limit.ClearAfterSeconds : limit.RaiseAfterSeconds))
+            return;
+        SetActive(type, subject, !active, utc, transitions);
+        _hotSince.Remove(key);
+    }
+
     // A drive or service that is no longer reported can never report recovery, so close its alert.
     private void ClearMissing(string type, IEnumerable<string> reported, DateTimeOffset utc,
         List<AlertTransition> transitions)
@@ -117,6 +184,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
         _cpuCandidateSince = null;
         _memoryCandidateSince = null;
         _stoppedReadings.Clear();
+        _hotSince.Clear();
     }
 
     private void SetActive(string type, string? subject, bool raised, DateTimeOffset utc,

@@ -194,19 +194,21 @@ function alertEditor(machine) {
   details.addEventListener("toggle", () => (details.open ? openAlertEditors.add(machine.name) : openAlertEditors.delete(machine.name)));
   details.append(element("summary", null, custom ? t("manage.alertsCustom") : t("manage.alertsDefault")));
   const grid = element("div", "alert-fields");
-  const fields = [["cpuRaisePercent", "CPU", defaults.cpuPercent], ["memoryRaisePercent", t("detail.summary.memory"), defaults.memoryPercent], ["driveRaisePercent", t("manage.drive"), defaults.drivePercent]]
-    .map(([key, name, fallback]) => {
-      const label = element("label", null, t("manage.alertAt", { name }));
+  const driveDefault = defaults.hddTemperature ? `${defaults.hddTemperature} / ${defaults.ssdTemperature}` : undefined;
+  const fields = [["cpuRaisePercent", "CPU", defaults.cpuPercent], ["memoryRaisePercent", t("detail.summary.memory"), defaults.memoryPercent], ["driveRaisePercent", t("manage.drive"), defaults.drivePercent],
+    ["cpuTemperatureCelsius", "CPU", defaults.cpuTemperature, true], ["gpuTemperatureCelsius", "GPU", defaults.gpuTemperature, true], ["driveTemperatureCelsius", t("manage.drive"), driveDefault, true]]
+    .map(([key, name, fallback, celsius]) => {
+      const label = element("label", null, t(celsius ? "manage.alertAtTemp" : "manage.alertAt", { name }));
       const input = textField("number", machine.alerts?.[key], fallback ? t("manage.defaultValue", { value: fallback }) : t("manage.default"), t("manage.alertAria", { name, machine: machine.name }), 2);
-      input.min = "10";
-      input.max = "99";
+      input.min = celsius ? "30" : "10";
+      input.max = celsius ? "120" : "99";
       label.append(input);
       grid.append(label);
       return [key, input];
     });
   grid.append(button(t("manage.saveAlerts"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
     Object.fromEntries(fields.map(([key, input]) => [key, input.value === "" ? null : Number(input.value)])))));
-  details.append(grid, element("p", "muted quiet-detail", t("manage.alertsHint")));
+  details.append(grid, element("p", "muted quiet-detail", `${t("manage.alertsHint")} ${t("manage.alertsTempHint")}`));
   return details;
 }
 

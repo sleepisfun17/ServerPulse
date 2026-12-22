@@ -22,7 +22,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     private long _historyRevision;
     private bool _storageAvailable = true;
 
-    public DashboardThresholds DefaultThresholds => new(_options.Cpu.RaisePercent, _options.Memory.RaisePercent, _options.Drive.RaisePercent);
+    public DashboardThresholds DefaultThresholds => DashboardThresholds.From(_options);
 
     /// <summary>The Agent version a computer last reported, or null when it has not reported one.</summary>
     public string? AgentVersion(string hostname)
@@ -231,7 +231,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             var history = _nodes.ToDictionary(entry => entry.Key, entry => entry.Value.History.ChartPoints());
             var alerts = _nodes.Values.SelectMany(node => node.Alerts.Active).ToArray();
             _clients.Add(events);
-            var thresholds = new DashboardThresholds(_options.Cpu.RaisePercent, _options.Memory.RaisePercent, _options.Drive.RaisePercent);
+            var thresholds = DashboardThresholds.From(_options);
             return new DashboardSubscription(new DashboardSnapshot(nodes, history, clock.GetUtcNow(), alerts, thresholds), events);
         }
     }
@@ -296,7 +296,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         var latest = node.History.Latest?.Sample;
         return new NodeStatus(node.Hostname, node.Role,
             IsOffline(node, now) ? "OFFLINE" : "ONLINE", node.LastSeenUtc, latest, node.DisplayName, node.FullName, node.Group, node.SortOrder,
-            new DashboardThresholds(node.Alerts.Options.Cpu.RaisePercent, node.Alerts.Options.Memory.RaisePercent, node.Alerts.Options.Drive.RaisePercent));
+            DashboardThresholds.From(node.Alerts.Options));
     }
 
     private bool IsOffline(Node node, long now) => node.LastSeenTimestamp is not { } lastSeen

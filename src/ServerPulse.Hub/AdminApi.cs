@@ -200,6 +200,8 @@ internal static class AdminApi
         admin.MapPut("/machines/{name}/alerts", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
         {
             var request = await ReadAsync(context.Request, HubJson.Context.AlertThresholds);
+            if (!AlertThresholds.AreValidTemperatures(request))
+                return Error("Use temperature limits between 30 and 120 degrees.");
             if (!AlertThresholds.IsValid(request))
                 return Error("Use alert levels between 10 and 99 percent.");
             if (!machines.SetAlerts(name, request))

@@ -188,6 +188,6 @@ public class NodeStoreTests
         var subscription = store.Subscribe()!;
         store.Unsubscribe(subscription);
 
-        Assert.Equal(new DashboardThresholds(70, 95, 75), subscription.Snapshot.Thresholds);
+        Assert.Equal(new DashboardThresholds(70, 95, 75, 90, 90, 55, 70), subscription.Snapshot.Thresholds);
     }
 }

@@ -21,7 +21,7 @@ const historyWindowMs = 60 * 60 * 1000;
 const gapMs = 15 * 1000;
 const roleStaleMs = 60 * 1000;
 // Replaced by the Hub's Hub:Alerts values in each snapshot; these match the Hub defaults until it arrives.
-let thresholds = { cpuPercent: 85, memoryPercent: 90, drivePercent: 85 };
+let thresholds = { cpuPercent: 85, memoryPercent: 90, drivePercent: 85, cpuTemperature: 90, gpuTemperature: 90, hddTemperature: 55, ssdTemperature: 70 };
 const thresholdKeys = { cpu: "cpuPercent", memory: "memoryPercent", disk: "drivePercent" };
 
 const nodes = new Map();
@@ -348,7 +348,7 @@ function renderCard(node) {
   const fullestDisk = (latest?.disks ?? []).reduce((best, disk) => (Number.isFinite(disk.usedPercent) && (!best || disk.usedPercent > best.usedPercent) ? disk : best), null);
   const bestGpu = (latest?.gpus ?? []).reduce((best, gpu) => (!best || (gpu.usagePercent ?? -1) > (best.usagePercent ?? -1) ? gpu : best), null);
   const cpuTemp = cpuTemperature(latest);
-  const gpuTemp = bestGpu && Number.isFinite(bestGpu.temperatureCelsius) ? { celsius: bestGpu.temperatureCelsius, hot: 85 } : null;
+  const gpuTemp = bestGpu && Number.isFinite(bestGpu.temperatureCelsius) ? { celsius: bestGpu.temperatureCelsius, hot: levels.gpuTemperature } : null;
   const readings = {
     cpu: [latest?.cpu.usagePercent, levels.cpuPercent, cpuTemp],
     memory: [latest?.memory.usedPercent, levels.memoryPercent, null],
@@ -368,7 +368,7 @@ function renderCard(node) {
     const tempEl = row.querySelector(".bar-temp");
     if (temp && Number.isFinite(temp.celsius)) {
       tempEl.textContent = `${decimal.format(temp.celsius)} °C`;
-      tempEl.dataset.hot = String(temp.celsius >= temp.hot);
+      tempEl.dataset.hot = String(temp.celsius > (metric === "cpu" ? levels.cpuTemperature : temp.hot));
     } else {
       tempEl.textContent = "";
       tempEl.dataset.hot = "false";
@@ -718,7 +718,8 @@ function renderStorage(node, activeDisk) {
       const bot = element("span", "storage-tile-bot");
       const tempText = Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—";
       const tempEl = element("span", "storage-tile-temp", tempText);
-      tempEl.dataset.hot = String(disk.temperatureCelsius >= 60);
+      const limits = node.alertLevels ?? thresholds;
+      tempEl.dataset.hot = String(disk.temperatureCelsius > (disk.mediaType === "HDD" ? limits.hddTemperature : limits.ssdTemperature));
       bot.append(healthBadge(disk.health), tempEl);
       btn.replaceChildren(element("span", "storage-tile-name", disk.name), element("span", "storage-tile-meta", subParts.join(" · ") || "—"), bot);
     });
@@ -812,7 +813,7 @@ networkSelect.addEventListener("change", saveDeviceSelection);
 gpuSelect.addEventListener("change", saveDeviceSelection);
 
 // Fixed five summary tiles so the row never jumps when readings appear or disappear.
-function renderSummary(latest) {
+function renderSummary(latest, levels) {
   const strip = byId("detail-summary");
   const cpuTemp = cpuTemperature(latest);
   const gpu = (latest?.gpus ?? []).reduce((best, entry) => (!best || (entry.usagePercent ?? 0) > (best.usagePercent ?? 0) ? entry : best), null);
@@ -822,8 +823,8 @@ function renderSummary(latest) {
   const totalDiskIo = (latest?.disks ?? []).reduce((sum, entry) => sum + (entry.readMbPerSecond ?? 0) + (entry.writeMbPerSecond ?? 0), 0);
 
   const items = [
-    [t("detail.summary.cpu"), latest ? [percent(latest.cpu.usagePercent), cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : null].filter(Boolean).join(" · ") : "—", latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius >= cpuTemp?.hot],
-    [t("detail.summary.gpu"), gpu ? [percent(gpu.usagePercent), Number.isFinite(gpu.temperatureCelsius) ? `${decimal.format(gpu.temperatureCelsius)} °C` : null].filter(Boolean).join(" · ") : "—", gpu?.temperatureCelsius >= 85],
+    [t("detail.summary.cpu"), latest ? [percent(latest.cpu.usagePercent), cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : null].filter(Boolean).join(" · ") : "—", latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius > levels.cpuTemperature],
+    [t("detail.summary.gpu"), gpu ? [percent(gpu.usagePercent), Number.isFinite(gpu.temperatureCelsius) ? `${decimal.format(gpu.temperatureCelsius)} °C` : null].filter(Boolean).join(" · ") : "—", gpu?.temperatureCelsius > levels.gpuTemperature],
     [t("detail.summary.memory"), latest && Number.isFinite(latest.memory?.usedGb) && Number.isFinite(latest.memory?.totalGb) ? `${integer.format(Math.round(latest.memory.usedGb))} / ${integer.format(Math.round(latest.memory.totalGb))} GB` : "—", latest?.memory.usedPercent > thresholds.memoryPercent],
     [t("detail.summary.network"), net ? `↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)}` : "—", false],
     [t("detail.summary.drives"), physical.length || latest?.disks?.length ? `${physical.length ? t("detail.summary.healthy", { count: healthyCount }) : t("detail.summary.volumes", { count: latest.disks.length })} · ${precise.format(totalDiskIo)} MB/s` : "—", physical.length > 0 && healthyCount < physical.length]
@@ -860,7 +861,7 @@ function renderDetail(node) {
   byId("gpu-panel").hidden = !hasGpu;
   const gpu = hasGpu ? setDeviceOptions(gpuSelect, availableDevices(latest?.gpus, points, "gpus", "id", "name"), saved?.gpu, t("chart.noGpu")) : "";
   const cpuTemp = cpuTemperature(latest);
-  renderSummary(latest);
+  renderSummary(latest, node.alertLevels ?? thresholds);
   renderStorage(node, disk);
   const currentGpu = latest?.gpus?.find((entry) => entry.id === gpu);
   byId("gpu-use").textContent = percent(currentGpu?.usagePercent);
@@ -877,7 +878,7 @@ function renderDetail(node) {
   byId("cpu-temp-item").hidden = !cpuTemp;
   byId("cpu-temp").textContent = cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : "—";
   byId("cpu-reading").textContent = cpuSupporting ?? "";
-  byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius >= cpuTemp?.hot);
+  byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius > (node.alertLevels ?? thresholds).cpuTemperature);
   elementReading("memory-reading", percent(latest?.memory.usedPercent), Number.isFinite(latest?.memory.usedGb) ? `${gigabytes(latest.memory.usedGb)} / ${gigabytes(latest.memory.totalGb)}` : null);
   byId("disk-read").textContent = throughput(currentDisk?.readMbPerSecond);
   byId("disk-write").textContent = throughput(currentDisk?.writeMbPerSecond);

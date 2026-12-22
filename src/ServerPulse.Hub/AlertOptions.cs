@@ -8,6 +8,13 @@ internal sealed class AlertOptions
     public CapacityAlertOptions Drive { get; set; } = new() { RaisePercent = 85, ClearPercent = 80 };
     public SustainedAlertOptions Memory { get; set; } = new() { RaisePercent = 90, ClearPercent = 85 };
     public int ServiceStoppedReadings { get; set; } = 2;
+    public TemperatureAlertOptions CpuTemperature { get; set; } = new() { RaiseCelsius = 90, ClearCelsius = 85, RaiseAfterSeconds = 300 };
+    public TemperatureAlertOptions GpuTemperature { get; set; } = new() { RaiseCelsius = 90, ClearCelsius = 85, RaiseAfterSeconds = 300 };
+    // Drive readings refresh every five minutes, so ten minutes means at least two hot readings.
+    public TemperatureAlertOptions HddTemperature { get; set; } = new() { RaiseCelsius = 55, ClearCelsius = 50, RaiseAfterSeconds = 600 };
+    public TemperatureAlertOptions SsdTemperature { get; set; } = new() { RaiseCelsius = 70, ClearCelsius = 65, RaiseAfterSeconds = 600 };
+    /// <summary>A drive that has used this much of its rated write life raises an alert.</summary>
+    public double DriveWearPercent { get; set; } = 90;
 
     public AlertOptions Clone() => new()
     {
@@ -17,6 +24,11 @@ internal sealed class AlertOptions
         Drive = new CapacityAlertOptions { RaisePercent = Drive.RaisePercent, ClearPercent = Drive.ClearPercent },
         Memory = new SustainedAlertOptions { RaisePercent = Memory.RaisePercent, ClearPercent = Memory.ClearPercent, RaiseAfterSeconds = Memory.RaiseAfterSeconds, ClearAfterSeconds = Memory.ClearAfterSeconds },
         ServiceStoppedReadings = ServiceStoppedReadings,
+        CpuTemperature = CpuTemperature.Clone(),
+        GpuTemperature = GpuTemperature.Clone(),
+        HddTemperature = HddTemperature.Clone(),
+        SsdTemperature = SsdTemperature.Clone(),
+        DriveWearPercent = DriveWearPercent,
     };
 
     /// <summary>Applies one machine's own raise levels on top of the Hub defaults. The clear level stays 5 points below.</summary>
@@ -28,7 +40,19 @@ internal sealed class AlertOptions
         Set(result.Cpu, thresholds.CpuRaisePercent);
         Set(result.Memory, thresholds.MemoryRaisePercent);
         Set(result.Drive, thresholds.DriveRaisePercent);
+        SetCelsius(result.CpuTemperature, thresholds.CpuTemperatureCelsius);
+        SetCelsius(result.GpuTemperature, thresholds.GpuTemperatureCelsius);
+        SetCelsius(result.HddTemperature, thresholds.DriveTemperatureCelsius);
+        SetCelsius(result.SsdTemperature, thresholds.DriveTemperatureCelsius);
         return result;
+
+        static void SetCelsius(TemperatureAlertOptions target, double? raise)
+        {
+            if (raise is not { } value)
+                return;
+            target.RaiseCelsius = value;
+            target.ClearCelsius = value - 5;
+        }
 
         static void Set(CapacityAlertOptions target, double? raise)
         {
@@ -48,8 +72,21 @@ internal sealed class AlertOptions
         ValidateSustained(Cpu, "Cpu");
         ValidatePercents(Drive, "Drive");
         ValidateSustained(Memory, "Memory");
+        ValidateTemperature(CpuTemperature, "CpuTemperature");
+        ValidateTemperature(GpuTemperature, "GpuTemperature");
+        ValidateTemperature(HddTemperature, "HddTemperature");
+        ValidateTemperature(SsdTemperature, "SsdTemperature");
+        if (DriveWearPercent is not (> 0 and <= 100))
+            throw new InvalidOperationException("Hub:Alerts:DriveWearPercent must be above 0 and at most 100.");
         if (ServiceStoppedReadings < 1)
             throw new InvalidOperationException("Hub:Alerts:ServiceStoppedReadings must be at least 1.");
+    }
+
+    private static void ValidateTemperature(TemperatureAlertOptions options, string name)
+    {
+        if (!(options.ClearCelsius >= 0 && options.ClearCelsius < options.RaiseCelsius && options.RaiseCelsius <= 150)
+            || options.RaiseAfterSeconds < 0 || options.ClearAfterSeconds < 0)
+            throw new InvalidOperationException($"Hub:Alerts:{name} requires 0 <= ClearCelsius < RaiseCelsius <= 150 and non-negative durations.");
     }
 
     private static void ValidateSustained(SustainedAlertOptions options, string name)
@@ -69,17 +106,33 @@ internal sealed class AlertOptions
     }
 }
 
-internal sealed record AlertThresholds(double? CpuRaisePercent, double? MemoryRaisePercent, double? DriveRaisePercent)
+internal sealed record AlertThresholds(double? CpuRaisePercent, double? MemoryRaisePercent, double? DriveRaisePercent,
+    double? CpuTemperatureCelsius = null, double? GpuTemperatureCelsius = null, double? DriveTemperatureCelsius = null)
 {
     public static bool IsValid(AlertThresholds? value) => value is null ||
         new[] { value.CpuRaisePercent, value.MemoryRaisePercent, value.DriveRaisePercent }
-            .All(percent => percent is null || percent is >= 10 and <= 99);
+            .All(percent => percent is null || percent is >= 10 and <= 99) &&
+        AreValidTemperatures(value);
+
+    public static bool AreValidTemperatures(AlertThresholds? value) => value is null ||
+        new[] { value.CpuTemperatureCelsius, value.GpuTemperatureCelsius, value.DriveTemperatureCelsius }
+            .All(celsius => celsius is null || celsius is >= 30 and <= 120);
 }
 
 internal class CapacityAlertOptions
 {
     public double RaisePercent { get; set; }
     public double ClearPercent { get; set; }
+}
+
+internal sealed class TemperatureAlertOptions
+{
+    public double RaiseCelsius { get; set; }
+    public double ClearCelsius { get; set; }
+    public int RaiseAfterSeconds { get; set; }
+    public int ClearAfterSeconds { get; set; } = 60;
+
+    public TemperatureAlertOptions Clone() => (TemperatureAlertOptions)MemberwiseClone();
 }
 
 internal sealed class SustainedAlertOptions : CapacityAlertOptions

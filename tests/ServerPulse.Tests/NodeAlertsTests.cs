@@ -52,6 +52,34 @@ public class NodeAlertsTests
         Assert.Equal("C:", Assert.Single(_alerts.Active).Subject);
     }
 
+    private static MetricSample Drive(double? celsius = 40, string? health = "Healthy", double? wear = 1, string media = "HDD") =>
+        TestData.Sample(schemaVersion: 3) with { PhysicalDisks = [new("0", "Disk", media, health, celsius, wear, null, null, null, 100)] };
+
+    [Fact]
+    public void DriveHealthAndWearRaiseAtOnceAndAMissingReadingChangesNothing()
+    {
+        var raised = Send(0, Drive(health: "Warning", wear: 90));
+        Assert.Equal(["driveHealth", "driveWear"], raised.Select(transition => transition.Alert.Type));
+        Assert.Equal("Disk #0", raised[0].Alert.Subject);
+        Assert.Empty(Send(5, Drive(health: null, wear: null)));
+        Assert.Empty(Send(5, TestData.Sample()));
+        Assert.Equal(2, Send(5, Drive()).Count(transition => transition.Action == "recovered"));
+    }
+
+    [Fact]
+    public void ADriveMustStayHotAndItsLimitFollowsTheMedia()
+    {
+        Assert.Empty(Send(0, Drive(celsius: 60, media: "SSD")));
+        Assert.Empty(Send(600, Drive(celsius: 60, media: "SSD")));
+        Assert.Empty(Send(5, Drive(celsius: 56)));
+        Assert.Empty(Send(599, Drive(celsius: 56)));
+        Assert.Equal("driveTemperature", Assert.Single(Send(1, Drive(celsius: 56))).Alert.Type);
+        Assert.Empty(Send(5, Drive(celsius: 51)));
+        Assert.Empty(Send(5, Drive(celsius: null)));
+        Assert.Empty(Send(5, Drive(celsius: 50)));
+        Assert.Equal("recovered", Assert.Single(Send(60, Drive(celsius: 50))).Action);
+    }
+
     [Fact]
     public void ConfiguredThresholdsAreApplied()
     {

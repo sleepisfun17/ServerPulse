@@ -1,5 +1,10 @@
 # Changelog
 
+## [3.2.0]
+
+- New alerts: a drive reporting Warning or Unhealthy, a drive that has used 90% of its write life, and high temperatures (HDD above 55 °C or SSD above 70 °C for 10 minutes, CPU or GPU above 90 °C for 5 minutes). Only the Hub needs updating.
+- Manage has per-computer CPU, GPU and drive temperature limits, and temperatures are highlighted at the same limits.
+
 ## [3.1.6]
 
 - Fix: GPU history, charts and the chosen adapter were lost at every restart, because Windows gives a graphics adapter a new ID each boot. The Agent now identifies it by its vendor and device. Update the Agents to get this; GPU history recorded under the old IDs is not carried over.

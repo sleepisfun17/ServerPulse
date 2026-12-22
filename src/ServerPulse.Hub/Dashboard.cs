@@ -113,7 +113,13 @@ internal sealed record NodeStatus(string Hostname, string NodeRole, string Statu
     string? DisplayName = null, string? FullName = null, string? Group = null, int? SortOrder = null, DashboardThresholds? AlertLevels = null);
 internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
     DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds);
-internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent);
+internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent,
+    double CpuTemperature, double GpuTemperature, double HddTemperature, double SsdTemperature)
+{
+    public static DashboardThresholds From(AlertOptions options) => new(options.Cpu.RaisePercent, options.Memory.RaisePercent,
+        options.Drive.RaisePercent, options.CpuTemperature.RaiseCelsius, options.GpuTemperature.RaiseCelsius,
+        options.HddTemperature.RaiseCelsius, options.SsdTemperature.RaiseCelsius);
+}
 internal sealed record DashboardSample(NodeStatus Node, ChartPoint Point);
 internal sealed record DashboardStatus(NodeStatus Node);
 internal sealed record DashboardSubscription(DashboardSnapshot Snapshot, Channel<DashboardEvent> Events);

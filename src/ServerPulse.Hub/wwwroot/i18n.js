@@ -449,6 +449,14 @@ const en = {
   "error.noHistory": "History is not available on this Hub.",
   "error.pingRange": "Use range 24h, 7d or 30d.",
   "error.historyRange": "Use range 24h, 7d or 30d and one to 16 keys.",
+  "alerts.type.cpuTemperature": "High CPU temperature",
+  "alerts.type.gpuTemperature": "High GPU temperature",
+  "alerts.type.driveTemperature": "High drive temperature",
+  "alerts.type.driveHealth": "Drive health problem",
+  "alerts.type.driveWear": "Drive wear high",
+  "manage.alertAtTemp": "{name} alert at (°C)",
+  "manage.alertsTempHint": "Temperature alerts clear 5 degrees below their limit.",
+  "error.temperatureRange": "Use temperature limits between 30 and 120 degrees.",
   "error.http": "The Hub answered HTTP {status}."
 };
 
@@ -864,6 +872,14 @@ const ja = {
   "error.noHistory": "この Hub では履歴を利用できません。",
   "error.pingRange": "期間は 24h、7d、30d のいずれかにしてください。",
   "error.historyRange": "期間は 24h、7d、30d のいずれかにし、キーは 1〜16 個にしてください。",
+  "alerts.type.cpuTemperature": "CPU の温度が高い",
+  "alerts.type.gpuTemperature": "GPU の温度が高い",
+  "alerts.type.driveTemperature": "ドライブの温度が高い",
+  "alerts.type.driveHealth": "ドライブの状態に異常",
+  "alerts.type.driveWear": "ドライブの消耗が大きい",
+  "manage.alertAtTemp": "{name} のしきい値 (°C)",
+  "manage.alertsTempHint": "温度のアラートはしきい値より 5 度下がると解除されます。",
+  "error.temperatureRange": "温度のしきい値は 30〜120 度にしてください。",
   "error.http": "Hub が HTTP {status} を返しました。"
 };
 

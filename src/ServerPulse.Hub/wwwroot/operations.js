@@ -17,7 +17,12 @@ const alertTypes = {
   highCpu: () => t("alerts.type.highCpu"),
   highMemory: () => t("alerts.type.highMemory"),
   driveCapacity: () => t("alerts.type.driveCapacity"),
-  serviceStopped: () => t("alerts.type.serviceStopped")
+  serviceStopped: () => t("alerts.type.serviceStopped"),
+  cpuTemperature: () => t("alerts.type.cpuTemperature"),
+  gpuTemperature: () => t("alerts.type.gpuTemperature"),
+  driveTemperature: () => t("alerts.type.driveTemperature"),
+  driveHealth: () => t("alerts.type.driveHealth"),
+  driveWear: () => t("alerts.type.driveWear")
 };
 
 function textElement(tag, content, className) {
