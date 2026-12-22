@@ -80,6 +80,20 @@ public class NodeAlertsTests
         Assert.Equal("recovered", Assert.Single(Send(60, Drive(celsius: 50))).Action);
     }
 
+    [Theory]
+    [InlineData(null, null, true)]
+    [InlineData(null, "USB", true)]
+    [InlineData(null, "NVMe", false)]
+    [InlineData("SSD", "SATA", false)]
+    public void ADriveOfUnknownTypeUsesTheHardDiskLimit(string? media, string? connection, bool alerts)
+    {
+        var sample = TestData.Sample(schemaVersion: 4) with
+        { PhysicalDisks = [new("0", "Disk", media, "Healthy", 60, null, null, null, null, 100, connection)] };
+
+        Assert.Empty(Send(0, sample));
+        Assert.Equal(alerts, Send(600, sample).Any(transition => transition.Alert.Type == "driveTemperature"));
+    }
+
     [Fact]
     public void ConfiguredThresholdsAreApplied()
     {

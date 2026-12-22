@@ -719,7 +719,7 @@ function renderStorage(node, activeDisk) {
       const tempText = Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—";
       const tempEl = element("span", "storage-tile-temp", tempText);
       const limits = node.alertLevels ?? thresholds;
-      tempEl.dataset.hot = String(disk.temperatureCelsius > (disk.mediaType === "HDD" ? limits.hddTemperature : limits.ssdTemperature));
+      tempEl.dataset.hot = String(disk.temperatureCelsius > (disk.mediaType === "SSD" || disk.mediaType === "SCM" || disk.interface === "NVMe" ? limits.ssdTemperature : limits.hddTemperature));
       bot.append(healthBadge(disk.health), tempEl);
       btn.replaceChildren(element("span", "storage-tile-name", disk.name), element("span", "storage-tile-meta", subParts.join(" · ") || "—"), bot);
     });

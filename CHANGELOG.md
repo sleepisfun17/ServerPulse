@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.2.1]
+
+- Fix: a drive that does not report whether it is an HDD or SSD (common for external drives) used the SSD temperature limit of 70 °C. It now uses the HDD limit of 55 °C unless it is NVMe. Only the Hub needs updating.
+
 ## [3.2.0]
 
 - New alerts: a drive reporting Warning or Unhealthy, a drive that has used 90% of its write life, and high temperatures (HDD above 55 °C or SSD above 70 °C for 10 minutes, CPU or GPU above 90 °C for 5 minutes). Only the Hub needs updating.

@@ -140,7 +140,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
         foreach (var disk in disks)
         {
             var name = Name(disk);
-            TrackTemperature(DriveHot, name, disk.MediaType == "HDD" ? _options.HddTemperature : _options.SsdTemperature,
+            TrackTemperature(DriveHot, name, IsSolidState(disk) ? _options.SsdTemperature : _options.HddTemperature,
                 disk.TemperatureCelsius, now, utc, transitions);
             if (disk.Health is "Warning" or "Unhealthy")
                 SetActive(DriveHealth, name, true, utc, transitions);
@@ -150,6 +150,9 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
                 SetActive(DriveWear, name, wear >= _options.DriveWearPercent, utc, transitions);
         }
     }
+
+    // External drives often report no media type and are usually hard disks, so only a known SSD or an NVMe drive gets the higher limit.
+    private static bool IsSolidState(PhysicalDiskMetrics disk) => disk.MediaType is "SSD" or "SCM" || disk.Interface == "NVMe";
 
     private void TrackTemperature(string type, string? subject, TemperatureAlertOptions limit, double? celsius,
         long now, DateTimeOffset utc, List<AlertTransition> transitions)
