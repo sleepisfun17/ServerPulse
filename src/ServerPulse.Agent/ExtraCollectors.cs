@@ -94,19 +94,22 @@ internal static class GpuReader
         var ids = adapters.Keys.Concat(engines.Keys).Concat(memory.Keys).Distinct().Where(id => adapters.TryGetValue(id, out var known) ? !known.Name.Contains("Basic Render", StringComparison.OrdinalIgnoreCase) : true);
         var result = new List<GpuMetrics>();
         var number = 0;
-        foreach (var id in ids.Order(StringComparer.Ordinal).Take(8))
+        var luids = ids.Order(StringComparer.Ordinal).Take(8).ToArray();
+        var stable = StableIds(luids, luid => adapters.TryGetValue(luid, out var known) ? known.Hardware : null,
+            luid => engines.ContainsKey(luid) || memory.ContainsKey(luid));
+        foreach (var luid in luids)
         {
             number++;
-            adapters.TryGetValue(id, out var info);
-            engines.TryGetValue(id, out var types);
-            memory.TryGetValue(id, out var used);
+            adapters.TryGetValue(luid, out var info);
+            engines.TryGetValue(luid, out var types);
+            memory.TryGetValue(luid, out var used);
             var engineRows = (types ?? []).OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase).Take(16)
                 .Select(pair => new GpuEngineMetrics(pair.Key, Math.Round(Math.Min(100, pair.Value), 1))).ToArray();
             double? usage = engineRows.Length == 0 ? null : engineRows.Max(engine => engine.UsagePercent);
-            result.Add(new GpuMetrics(id, info.Name ?? $"GPU {number}", usage,
-                memory.ContainsKey(id) ? Gb(used.Dedicated) : null,
+            result.Add(new GpuMetrics(stable[luid], info.Name ?? $"GPU {number}", usage,
+                memory.ContainsKey(luid) ? Gb(used.Dedicated) : null,
                 info.DedicatedBytes > 0 ? Gb(info.DedicatedBytes) : null,
-                memory.ContainsKey(id) ? Gb(used.Shared) : null,
+                memory.ContainsKey(luid) ? Gb(used.Shared) : null,
                 engineRows.Length == 0 ? null : engineRows));
         }
         return result.Count == 0 ? null : result.ToArray();
@@ -114,10 +117,31 @@ internal static class GpuReader
 
     private static double Gb(double bytes) => Math.Round(bytes / (1024.0 * 1024 * 1024), 2);
 
-    // The DirectX registry keys list every adapter with its LUID, the name and the dedicated memory size.
-    private static Dictionary<string, (string Name, double DedicatedBytes)> ReadAdapterNames()
+    /// <summary>
+    /// Windows gives an adapter a new LUID at every boot, so history and saved choices are keyed by the card's PCI vendor
+    /// and device instead. Identical cards are numbered, those with live counters first. An unknown adapter keeps its LUID.
+    /// </summary>
+    public static Dictionary<string, string> StableIds(IReadOnlyList<string> luids, Func<string, string?> hardware, Func<string, bool> live)
     {
-        var result = new Dictionary<string, (string, double)>(StringComparer.OrdinalIgnoreCase);
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var luid in luids.OrderByDescending(live).ThenBy(value => value, StringComparer.Ordinal))
+        {
+            if (hardware(luid) is not { } key)
+            {
+                result[luid] = luid;
+                continue;
+            }
+            var count = seen[key] = seen.GetValueOrDefault(key) + 1;
+            result[luid] = count == 1 ? key : string.Create(CultureInfo.InvariantCulture, $"{key}-{count}");
+        }
+        return result;
+    }
+
+    // The DirectX registry keys list every adapter with its LUID, the name, the PCI ids and the dedicated memory size.
+    private static Dictionary<string, (string Name, double DedicatedBytes, string? Hardware)> ReadAdapterNames()
+    {
+        var result = new Dictionary<string, (string, double, string?)>(StringComparer.OrdinalIgnoreCase);
         try
         {
             using var root = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\DirectX");
@@ -127,7 +151,10 @@ internal static class GpuReader
                 if (key?.GetValue("AdapterLuid") is not long luid || key.GetValue("Description") is not string description)
                     continue;
                 var memory = key.GetValue("DedicatedVideoMemory") is long bytes ? bytes : 0;
-                result[LuidKey((uint)(luid >> 32), (uint)(luid & 0xFFFFFFFF))] = (description.Trim(), memory);
+                result[LuidKey((uint)(luid >> 32), (uint)(luid & 0xFFFFFFFF))] = (description.Trim(), memory,
+                    key.GetValue("VendorId") is { } vendor && key.GetValue("DeviceId") is { } device
+                        ? string.Create(CultureInfo.InvariantCulture, $"pci-{Convert.ToInt64(vendor, CultureInfo.InvariantCulture):x4}-{Convert.ToInt64(device, CultureInfo.InvariantCulture):x4}")
+                        : null);
             }
         }
         catch (Exception exception) when (exception is System.Security.SecurityException or UnauthorizedAccessException or IOException)

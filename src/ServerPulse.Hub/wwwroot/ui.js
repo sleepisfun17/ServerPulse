@@ -158,3 +158,19 @@ enhanceAll(document);
 new MutationObserver((records) => {
   for (const record of records) for (const node of record.addedNodes) if (node.nodeType === 1) enhanceAll(node);
 }).observe(document.documentElement, { childList: true, subtree: true });
+
+// Keeps one element per key and only changes what is inside it, so keyboard focus and clicks survive live updates.
+export function syncKeyed(container, items, keyOf, create, update) {
+  const existing = new Map([...container.children].map((child) => [child.dataset.key, child]));
+  const wanted = items.map((item) => {
+    const key = String(keyOf(item));
+    const node = existing.get(key) ?? create(key);
+    node.dataset.key = key;
+    update(node, item);
+    return node;
+  });
+  for (const child of [...container.children]) if (!wanted.includes(child)) child.remove();
+  wanted.forEach((node, index) => {
+    if (container.children[index] !== node) container.insertBefore(node, container.children[index] ?? null);
+  });
+}

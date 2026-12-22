@@ -27,6 +27,7 @@ internal sealed record VersionInfo(string HubVersion, string? LatestVersion);
 internal static class AdminApi
 {
     public const string RequestHeader = "X-ServerPulse-Request";
+    public const string StampClaim = "serverpulse.stamp";
 
     public static void Map(WebApplication app, string dataPath)
     {
@@ -58,7 +59,7 @@ internal static class AdminApi
             if (users.Add(request.Name ?? "", request.Password ?? "", UserStore.Admin) is { } problem)
                 return Error(problem);
             setup.Consume(setupCodePath);
-            await SignInAsync(context, request.Name!, UserStore.Admin);
+            await SignInAsync(context, users, request.Name!, UserStore.Admin);
             return Results.Json(StateOf(context, users, request.Name, UserStore.Admin), HubJson.Context.AuthState);
         });
 
@@ -76,7 +77,7 @@ internal static class AdminApi
                 return Error("Wrong name or password.", StatusCodes.Status401Unauthorized);
             }
             throttle.Succeed(keys);
-            await SignInAsync(context, user.Name, user.Role);
+            await SignInAsync(context, users, user.Name, user.Role);
             return Results.Json(StateOf(context, users, user.Name, user.Role), HubJson.Context.AuthState);
         });
 
@@ -101,7 +102,11 @@ internal static class AdminApi
                 throttle.Fail(key);
                 return Error("The current password is wrong.", StatusCodes.Status401Unauthorized);
             }
-            return users.ChangePassword(name, request.NewPassword ?? "") is { } problem ? Error(problem) : Results.NoContent();
+            if (users.ChangePassword(name, request.NewPassword ?? "") is { } problem)
+                return Error(problem);
+            // This session made the change, so it stays signed in; every other one does not.
+            await SignInAsync(context, users, name, users.RoleOf(name)!);
+            return Results.NoContent();
         });
 
         admin.MapGet("/manage", (UserStore users, MachineRegistry machines, NodeStore store, HttpResponse response, IServiceProvider services) =>
@@ -225,7 +230,11 @@ internal static class AdminApi
             var request = await ReadAsync(context.Request, HubJson.Context.PasswordRequest);
             if (request is null)
                 return Error("Send the new password.");
-            return users.ChangePassword(name, request.NewPassword ?? "") is { } problem ? Error(problem) : Results.NoContent();
+            if (users.ChangePassword(name, request.NewPassword ?? "") is { } problem)
+                return Error(problem);
+            if (name.Equals(context.User.Identity?.Name, StringComparison.OrdinalIgnoreCase))
+                await SignInAsync(context, users, context.User.Identity!.Name!, UserStore.Admin);
+            return Results.NoContent();
         });
 
         admin.MapDelete("/users/{name}", (string name, UserStore users) =>
@@ -277,9 +286,9 @@ internal static class AdminApi
         return new AuthState(!users.HasAdmin, name is not null, name, role, users.RequireViewerLogin);
     }
 
-    private static Task SignInAsync(HttpContext context, string name, string role)
+    private static Task SignInAsync(HttpContext context, UserStore users, string name, string role)
     {
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, name), new Claim(ClaimTypes.Role, role)],
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.Name, name), new Claim(ClaimTypes.Role, role), new Claim(StampClaim, users.StampOf(name)!)],
             CookieAuthenticationDefaults.AuthenticationScheme);
         return context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
     }

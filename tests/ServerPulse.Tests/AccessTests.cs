@@ -42,6 +42,26 @@ public sealed class AccessTests : IDisposable
     }
 
     [Fact]
+    public async Task AChangedPasswordSignsOutEveryOtherSession()
+    {
+        using var first = await SignedInAdminAsync();
+        using var second = _factory.CookieClient();
+        using var login = await second.SendJsonAsync(HttpMethod.Post, "/api/auth/login", new { name = "boss", password = Password });
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+
+        using var change = await first.SendJsonAsync(HttpMethod.Put, "/api/admin/users/boss/password", new { newPassword = "another long password" });
+        Assert.Equal(HttpStatusCode.NoContent, change.StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/api/admin/manage")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await second.GetAsync("/api/admin/manage")).StatusCode);
+
+        using var own = await first.SendJsonAsync(HttpMethod.Post, "/api/auth/password",
+            new { currentPassword = "another long password", newPassword = Password });
+        Assert.Equal(HttpStatusCode.NoContent, own.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/api/admin/manage")).StatusCode);
+    }
+
+    [Fact]
     public async Task FirstVisitRequiresSetupAndDashboardStaysOpen()
     {
         using var client = _factory.CookieClient();

@@ -1,13 +1,21 @@
 import { timeFormat, getHourCycle, setHourCycle } from "./clock.js";
-import { applyDocumentLang, applyTranslations, getLanguageSetting, setLanguageSetting, t } from "./i18n.js";
+import { applyDocumentLang, applyTranslations, getLanguageSetting, setLanguageSetting, t, translateError } from "./i18n.js";
 
 applyDocumentLang();
 applyTranslations();
+
+// theme.js is a classic script and writes English; the button is relabelled after every theme change.
+document.addEventListener("themechange", () => {
+  const button = document.getElementById("theme-toggle");
+  const next = button.getAttribute("aria-label")?.includes("light") ? "light" : "dark";
+  button.textContent = t(`header.theme.${next}`);
+  button.setAttribute("aria-label", t(`header.theme.${next}`));
+});
 import { createOperations } from "./operations.js";
 import { startAccess, sessionStillValid, isAdminSession, openAlertLevels } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 import { startPing } from "./ping.js";
-import "./ui.js";
+import { syncKeyed } from "./ui.js";
 
 const historyWindowMs = 60 * 60 * 1000;
 const gapMs = 15 * 1000;
@@ -47,7 +55,7 @@ const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const precise = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 const integer = new Intl.NumberFormat();
 
-const roleNames = new Map([["hyperv", "Hyper-V host"], ["sql", "SQL Server"], ["fileserver", "File server"]]);
+const roleNames = new Map(["general", "hyperv", "sql", "fileserver"].map((role) => [role, t(`role.${role}`)]));
 const roleModules = new Map([["hyperv", "hyperV"], ["sql", "sql"], ["fileserver", "fileServer"]]);
 const knownModules = new Map([["SERVER-VM", "hyperV"], ["SQL-VM", "sql"], ["SERVER-FL", "fileServer"]]);
 const nodeOrder = [...roleModules.values()];
@@ -84,13 +92,13 @@ function localTimestamp(value) {
 }
 
 function uptime(seconds) {
-  if (!Number.isFinite(seconds)) return "Uptime unavailable";
+  if (!Number.isFinite(seconds)) return t("overview.uptimeUnavailable");
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor(seconds / 3600) % 24;
   const minutes = Math.floor(seconds / 60) % 60;
-  if (days) return `Up ${days}d ${hours}h`;
-  if (hours) return `Up ${hours}h ${minutes}m`;
-  return `Up ${minutes}m`;
+  if (days) return t("overview.uptimeDays", { d: days, h: hours });
+  if (hours) return t("overview.uptimeHours", { h: hours, m: minutes });
+  return t("overview.uptimeMinutes", { m: minutes });
 }
 
 function setClock(value) {
@@ -121,7 +129,7 @@ function setBadge(badge, status) {
     Stopped: t("status.stopped"),
     Paused: t("status.paused")
   };
-  const label = labels[status] ?? status.replace(/Pending$/, " pending");
+  const label = labels[status] ?? (status.endsWith("Pending") ? t("status.pending", { name: status.slice(0, -"Pending".length) }) : status);
   const dot = element("span", "status-dot");
   dot.setAttribute("aria-hidden", "true");
   badge.replaceChildren(dot, document.createTextNode(label));
@@ -163,7 +171,7 @@ window.addEventListener("hashchange", applyRoute);
 const labelOf = (node) => node.displayName || node.fullName || node.hostname;
 
 const virtualAdapter = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
-const cardBars = [["cpu", "CPU"], ["memory", "RAM"], ["disk", "Disk"], ["gpu", "GPU"]];
+const cardBars = [["cpu", "CPU"], ["memory", "RAM"], ["disk", t("overview.bar.disk")], ["gpu", "GPU"]];
 
 function makeCard(hostname) {
   const card = byId("node-card-template").content.firstElementChild.cloneNode(true);
@@ -281,7 +289,7 @@ function layoutNodeCards(ordered) {
   if (ungrouped.length) {
     const h = document.createElement("h3");
     h.className = "node-group-heading";
-    h.textContent = "Other";
+    h.textContent = t("overview.group.other");
     children.push(h, ...ungrouped.map((n) => cards.get(n.hostname)).filter(Boolean));
   }
   container.replaceChildren(...children);
@@ -350,12 +358,12 @@ function renderCard(node) {
   for (const [metric, [value, limit, temp]] of Object.entries(readings)) {
     const row = card.querySelector(`.card-bar[data-metric="${metric}"]`);
     row.hidden = metric === "gpu" && value === null;
-    if (metric === "disk") row.querySelector(".bar-label").textContent = fullestDisk ? fullestDisk.drive : "Disk";
+    if (metric === "disk") row.querySelector(".bar-label").textContent = fullestDisk ? fullestDisk.drive : t("overview.bar.disk");
     const level = barLevel(value, limit);
     row.dataset.level = level;
     const text = row.querySelector(".bar-value");
     text.textContent = percent(value);
-    if (level === "over") text.append(element("span", "visually-hidden", ` (above ${limit}%)`));
+    if (level === "over") text.append(element("span", "visually-hidden", ` ${t("overview.aboveLimit", { pct: limit })}`));
     row.querySelector(".bar-track > span").style.width = `${Math.min(100, Math.max(0, value ?? 0))}%`;
     const tempEl = row.querySelector(".bar-temp");
     if (temp && Number.isFinite(temp.celsius)) {
@@ -371,18 +379,18 @@ function renderCard(node) {
   const net = networkTotals(latest);
   if (net) facts.push(`↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)} MB/s`);
   if (latest && Number.isFinite(latest.uptimeSeconds)) facts.push(uptime(latest.uptimeSeconds));
-  if (latest?.system?.battery && Number.isFinite(latest.system.battery.percent)) facts.push(`Battery ${percent(latest.system.battery.percent)}${latest.system.battery.charging ? " charging" : ""}`);
+  if (latest?.system?.battery && Number.isFinite(latest.system.battery.percent)) facts.push(t(latest.system.battery.charging ? "overview.batteryCharging" : "overview.battery", { pct: percent(latest.system.battery.percent) }));
   if (latest?.system?.agentVersion) facts.push(`v${latest.system.agentVersion}`);
   card.querySelector(".card-facts").textContent = facts.join(" · ");
   const outdated = agentOutdated(latest);
   const badge = card.querySelector(".update-badge");
   badge.hidden = !outdated;
-  if (outdated) badge.title = `This Agent runs ${latest.system.agentVersion}; ${newestVersion} is available`;
+  if (outdated) badge.title = t("overview.agentOutdated", { current: latest.system.agentVersion, latest: newestVersion });
 
   const bell = card.querySelector(".card-bell");
   bell.hidden = !isAdminSession();
-  bell.setAttribute("aria-label", `Alert levels for ${labelOf(node)}`);
-  bell.title = "Alert levels";
+  bell.setAttribute("aria-label", t("overview.alertLevelsFor", { name: labelOf(node) }));
+  bell.title = t("overview.alertLevels");
 }
 
 function elementReading(id, primary, supporting) {
@@ -432,19 +440,19 @@ function modulePanel(title, module, node) {
   const panel = element("section", "panel side-panel");
   panel.append(element("h3", null, title));
   if (!module) {
-    panel.append(element("p", "empty-message", node.latest ? "Collection disabled." : "Awaiting a report."));
+    panel.append(element("p", "empty-message", node.latest ? t("side.collectionDisabled") : t("side.awaitingReport")));
     return panel;
   }
 
   const status = {
-    warmingUp: "Collecting first readings…",
-    ok: "Sampled",
-    partial: "Some readings unavailable",
-    unavailable: "Collection unavailable"
+    warmingUp: t("module.warmingUp"),
+    ok: t("module.ok"),
+    partial: t("module.partial"),
+    unavailable: t("module.unavailable")
   }[module.status];
   const stale = module.sampledAtUtc && hubNow() - Date.parse(module.sampledAtUtc) > roleStaleMs;
   const time = module.sampledAtUtc ? localTimestamp(module.sampledAtUtc) : null;
-  const meta = element("p", "side-meta", [status, time, stale ? "Stale" : null].filter(Boolean).join(" · "));
+  const meta = element("p", "side-meta", [status, time, stale ? t("module.stale") : null].filter(Boolean).join(" · "));
   meta.dataset.warning = String(Boolean(stale) || module.status === "unavailable" || module.status === "partial");
   panel.append(meta);
   return panel;
@@ -452,79 +460,83 @@ function modulePanel(title, module, node) {
 
 const rolePanels = {
   hyperV(module, node) {
-    const panel = modulePanel("Hyper-V virtual machines", module, node);
+    const panel = modulePanel(t("side.hyperv"), module, node);
     if (module?.vms?.length) {
       const rows = module.vms.map((vm) => [
-        [vm.name], [vm.state, vm.state === "Running" ? "vm-running" : vm.state === "Off" ? "vm-off" : null],
+        [vm.name], [vm.state === "Running" ? t("status.running") : vm.state === "Off" ? t("side.vmOff") : vm.state, vm.state === "Running" ? "vm-running" : vm.state === "Off" ? "vm-off" : null],
         [gigabytes(vm.assignedRamGb), "number"], [percent(vm.cpuPercent), "number"]
       ]);
-      panel.append(table([["VM"], ["State"], ["Assigned", "number"], ["CPU", "number"]], rows));
+      panel.append(table([[t("side.vm")], [t("side.state")], [t("side.assigned"), "number"], [t("side.cpu"), "number"]], rows));
     } else if (module?.vms) {
-      panel.append(element("p", "empty-message", "No virtual machines found."));
+      panel.append(element("p", "empty-message", t("side.noVmsFound")));
     }
     return panel;
   },
   sql(module, node) {
-    const panel = modulePanel("SQL Server", module, node);
+    const panel = modulePanel(t("role.sql"), module, node);
     if (module) {
       panel.append(statistics([
-        ["Instance", module.instanceName],
-        ["User connections", count(module.userConnections)],
-        ["Total server memory", numberWith(module.totalServerMemoryKb, " KB", integer)],
-        ["Buffer cache hit ratio", percent(module.bufferCacheHitRatioPercent)]
+        [t("side.instance"), module.instanceName],
+        [t("side.userConnections"), count(module.userConnections)],
+        [t("side.serverMemory"), numberWith(module.totalServerMemoryKb, " KB", integer)],
+        [t("side.bufferCache"), percent(module.bufferCacheHitRatioPercent)]
       ]));
     }
     return panel;
   },
   fileServer(module, node) {
-    const panel = modulePanel("File server", module, node);
-    if (module) panel.append(statistics([["Active SMB sessions", count(module.smbSessions)]]));
+    const panel = modulePanel(t("role.fileserver"), module, node);
+    if (module) panel.append(statistics([[t("side.activeSmb"), count(module.smbSessions)]]));
     if (node.latest?.disks?.length) {
-      panel.append(element("h4", "disk-title", "Drive capacity"));
+      panel.append(element("h4", "disk-title", t("side.driveCapacity")));
       const rows = node.latest.disks.map((disk) => [
         [disk.drive], [gigabytes(disk.freeGb), "number"], [gigabytes(disk.totalGb), "number"],
         [percent(disk.usedPercent), disk.usedPercent > thresholds.drivePercent ? "number drive-warning" : "number"]
       ]);
-      panel.append(table([["Drive"], ["Free", "number"], ["Total", "number"], ["Used", "number"]], rows));
+      panel.append(table([[t("side.drive")], [t("side.free"), "number"], [t("side.total"), "number"], [t("side.used"), "number"]], rows));
     } else if (node.latest) {
-      panel.append(element("p", "empty-message", "Drive capacity unavailable."));
+      panel.append(element("p", "empty-message", t("side.driveUnavailable")));
     }
     return panel;
   }
 };
 
 function thermalPanel(thermal, node) {
-  const panel = modulePanel("Windows thermal zones", thermal, node);
-  const reasons = { none: "Clear", thermal: "Thermal", electrical: "Electrical" };
+  const panel = modulePanel(t("side.thermal"), thermal, node);
+  const reasons = { none: t("side.limit.none"), thermal: t("side.limit.thermal"), electrical: t("side.limit.electrical") };
   if (thermal.zones?.length) {
     const rows = thermal.zones.map((zone) => [
       [zone.name], [numberWith(zone.temperatureCelsius, " °C"), "number"],
       [percent(zone.passiveLimitPercent), "number"],
       [reasons[zone.throttleReason] ?? "—", zone.throttleReason === "thermal" ? "drive-warning" : null]
     ]);
-    panel.append(table([["Zone"], ["Temp", "number"], ["Passive limit", "number"], ["Limiting"]], rows));
+    panel.append(table([[t("side.zone")], [t("side.temp"), "number"], [t("side.passiveLimit"), "number"], [t("side.limiting")]], rows));
   }
   return panel;
 }
 
 const diagnosticReasons = {
-  warmingUp: "Collecting first readings",
-  providerMissing: "Provider or counter unavailable",
-  accessDenied: "Access denied",
-  readFailed: "Read failed"
+  warmingUp: t("diagnostics.warmingUp"),
+  providerMissing: t("diagnostics.providerMissing"),
+  accessDenied: t("diagnostics.accessDenied"),
+  readFailed: t("diagnostics.readFailed")
 };
+
+let diagnosticsOpen = false;
 
 function diagnosticsPanel(diagnostics) {
   const panel = element("section", "panel side-panel");
   // Readings that could not be taken; folded away because they explain gaps rather than show data.
   const details = element("details", "diagnostics-details");
-  details.append(element("summary", null, `Collector diagnostics · ${count(diagnostics.length)} ${diagnostics.length === 1 ? "reading" : "readings"} unavailable`));
+  details.open = diagnosticsOpen;
+  details.addEventListener("toggle", () => { diagnosticsOpen = details.open; });
+  details.append(element("summary", null, t("side.diagnosticsTitle", { count: count(diagnostics.length) })));
   const list = element("ul", "diagnostics-list");
   for (const diagnostic of diagnostics) {
     const row = element("li");
     const metric = diagnostic.metric.replace(/([a-z])([A-Z])/g, "$1 $2").replaceAll(".", " · ");
     const name = diagnostic.subject ? `${metric} · ${diagnostic.subject}` : metric;
-    const reason = diagnosticReasons[diagnostic.reason] ?? "Reading unavailable";
+    const reason = diagnosticReasons[diagnostic.reason] ?? t("diagnostics.unknown");
     const time = diagnostic.observedAtUtc ? localTimestamp(diagnostic.observedAtUtc) : null;
     row.append(element("strong", null, name), element("span", "muted quiet-detail", [reason, time].filter(Boolean).join(" · ")));
     list.append(row);
@@ -547,7 +559,7 @@ function renderRoles(node, roles) {
 
   const services = byId("services");
   if (!node.latest?.services.length) {
-    services.replaceChildren(element("p", "empty-message", "Awaiting a report."));
+    services.replaceChildren(element("p", "empty-message", t("side.awaitingReport")));
     byId("services-panel").hidden = Boolean(node.latest);
     return;
   }
@@ -617,16 +629,44 @@ function renderDriveDetails(physical) {
   const head = element("div", "drive-details-head");
   head.append(element("strong", null, disk.name), healthBadge(disk.health));
   const rows = [
-    [disk.mediaType || disk.interface ? "Type" : null, [disk.mediaType, disk.interface].filter(Boolean).join(" · ")],
-    ["Size", Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : "—"],
-    ["Temperature", Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—"],
-    ["Powered on", Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h` : "—"],
-    ["Start/stop cycles", Number.isFinite(disk.startStopCycles) ? count(disk.startStopCycles) : "—"],
-    ["Wear", Number.isFinite(disk.wearPercent) ? percent(disk.wearPercent) : "—"],
-    ["Errors (r/w)", disk.readErrors || disk.writeErrors ? `${count(disk.readErrors ?? 0)} / ${count(disk.writeErrors ?? 0)}` : "0"],
-    [disk.firmware ? "Firmware" : null, disk.firmware ?? ""]
+    [disk.mediaType || disk.interface ? t("storage.type") : null, [disk.mediaType, disk.interface].filter(Boolean).join(" · ")],
+    [t("storage.size"), Number.isFinite(disk.sizeGb) ? gigabytes(disk.sizeGb) : "—"],
+    [t("storage.temperature"), Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—"],
+    [t("storage.poweredOn"), Number.isFinite(disk.powerOnHours) ? `${count(disk.powerOnHours)} h` : "—"],
+    [t("storage.startStop"), Number.isFinite(disk.startStopCycles) ? count(disk.startStopCycles) : "—"],
+    [t("storage.wear"), Number.isFinite(disk.wearPercent) ? percent(disk.wearPercent) : "—"],
+    [t("storage.errors"), disk.readErrors || disk.writeErrors ? `${count(disk.readErrors ?? 0)} / ${count(disk.writeErrors ?? 0)}` : "0"],
+    [disk.firmware ? t("storage.firmware") : null, disk.firmware ?? ""]
   ].filter(([label]) => Boolean(label));
   box.replaceChildren(head, statistics(rows));
+}
+
+function tileButton(onClick) {
+  const btn = element("button", "storage-tile");
+  btn.type = "button";
+  btn.addEventListener("click", onClick);
+  return btn;
+}
+
+function createVolumeTile(drive) {
+  return tileButton(() => {
+    if (diskChartOpen && diskSelect.value === drive) {
+      diskChartOpen = false;
+    } else {
+      diskChartOpen = true;
+      diskSelect.value = drive;
+      saveDeviceSelection();
+    }
+    queueRender(true);
+  });
+}
+
+function createDriveTile(id) {
+  return tileButton(() => {
+    selectedDriveId = selectedDriveId === id ? null : id;
+    renderDriveDetails(nodes.get(selectedHostname)?.latest?.physicalDisks ?? []);
+    for (const tile of byId("storage-drives").children) tile.setAttribute("aria-pressed", String(tile.dataset.key === selectedDriveId));
+  });
 }
 
 function renderStorage(node, activeDisk) {
@@ -641,18 +681,14 @@ function renderStorage(node, activeDisk) {
   panel.hidden = false;
   const healthyCount = physical.filter((d) => d.health === "Healthy").length;
   const summaryParts = [];
-  if (disks.length) summaryParts.push(`${disks.length} ${disks.length === 1 ? "volume" : "volumes"}`);
-  if (physical.length) summaryParts.push(`${healthyCount} of ${physical.length} ${physical.length === 1 ? "drive" : "drives"} healthy`);
+  if (disks.length) summaryParts.push(disks.length === 1 ? t("storage.summaryVolumeOne") : t("storage.summaryVolumes", { count: disks.length }));
+  if (physical.length) summaryParts.push(t(physical.length === 1 ? "storage.summaryDriveOne" : "storage.summaryDrives", { healthy: healthyCount, total: physical.length }));
   byId("storage-summary").textContent = summaryParts.join(" · ");
 
   const volSection = byId("storage-volumes-section");
   volSection.hidden = !disks.length;
   if (disks.length) {
-    const volGrid = byId("storage-volumes");
-    volGrid.replaceChildren(...disks.map((disk) => {
-      const btn = element("button", "storage-tile");
-      btn.type = "button";
-      btn.setAttribute("role", "listitem");
+    syncKeyed(byId("storage-volumes"), disks, (disk) => disk.drive, createVolumeTile, (btn, disk) => {
       btn.setAttribute("aria-pressed", String(diskChartOpen && disk.drive === activeDisk));
       const top = element("span", "storage-tile-top");
       const pct = element("span", "storage-tile-pct", percent(disk.usedPercent));
@@ -662,19 +698,8 @@ function renderStorage(node, activeDisk) {
       const space = Number.isFinite(usedGb) && Number.isFinite(disk.totalGb)
         ? `${integer.format(Math.round(usedGb))} / ${integer.format(Math.round(disk.totalGb))} GB`
         : "—";
-      btn.append(top, usageBar(disk.usedPercent, thresholds.drivePercent), element("span", "storage-tile-meta", space), element("span", "storage-tile-io", volumeIoText(disk)));
-      btn.addEventListener("click", () => {
-        if (diskChartOpen && diskSelect.value === disk.drive) {
-          diskChartOpen = false;
-        } else {
-          diskChartOpen = true;
-          diskSelect.value = disk.drive;
-          saveDeviceSelection();
-        }
-        queueRender(true);
-      });
-      return btn;
-    }));
+      btn.replaceChildren(top, usageBar(disk.usedPercent, thresholds.drivePercent), element("span", "storage-tile-meta", space), element("span", "storage-tile-io", volumeIoText(disk)));
+    });
   }
   byId("disk-chart-shell").hidden = !diskChartOpen || !disks.length;
 
@@ -682,11 +707,7 @@ function renderStorage(node, activeDisk) {
   driveSection.hidden = !physical.length;
   if (physical.length) {
     if (selectedDriveId && !physical.some((d) => d.id === selectedDriveId)) selectedDriveId = null;
-    const driveGrid = byId("storage-drives");
-    driveGrid.replaceChildren(...physical.map((disk) => {
-      const btn = element("button", "storage-tile");
-      btn.type = "button";
-      btn.setAttribute("role", "listitem");
+    syncKeyed(byId("storage-drives"), physical, (disk) => disk.id, createDriveTile, (btn, disk) => {
       btn.setAttribute("aria-pressed", String(selectedDriveId === disk.id));
       btn.title = disk.name;
       const subParts = [
@@ -699,15 +720,8 @@ function renderStorage(node, activeDisk) {
       const tempEl = element("span", "storage-tile-temp", tempText);
       tempEl.dataset.hot = String(disk.temperatureCelsius >= 60);
       bot.append(healthBadge(disk.health), tempEl);
-      btn.append(element("span", "storage-tile-name", disk.name), element("span", "storage-tile-meta", subParts.join(" · ") || "—"), bot);
-      btn.addEventListener("click", () => {
-        selectedDriveId = selectedDriveId === disk.id ? null : disk.id;
-        renderDriveDetails(physical);
-        for (const el of driveGrid.querySelectorAll(".storage-tile")) el.setAttribute("aria-pressed", "false");
-        btn.setAttribute("aria-pressed", String(selectedDriveId === disk.id));
-      });
-      return btn;
-    }));
+      btn.replaceChildren(element("span", "storage-tile-name", disk.name), element("span", "storage-tile-meta", subParts.join(" · ") || "—"), bot);
+    });
     renderDriveDetails(physical);
   }
 }
@@ -733,7 +747,7 @@ function otherSensorsPanel(latest) {
   const rows = temperaturesOf(latest).filter((entry) => entry.kind !== "CPU" && entry.kind !== "GPU" && !entry.id.startsWith("disk:"));
   if (!rows.length) return null;
   const panel = element("section", "panel side-panel");
-  panel.append(element("h3", null, "Other sensors"));
+  panel.append(element("h3", null, t("side.otherSensors")));
   panel.append(statistics(rows.map((entry) => [entry.name, `${decimal.format(entry.celsius)} °C`])));
   return panel;
 }
@@ -748,11 +762,11 @@ function renderHardware(node) {
   if (otherSensors) panels.push(otherSensors);
   if (latest?.extras) {
     const panel = element("section", "panel side-panel");
-    panel.append(element("h3", null, "System"));
+    panel.append(element("h3", null, t("side.system")));
     panel.append(statistics([
-      latest.extras.cpuModel ? ["Processor", latest.extras.cpuModel] : null,
-      Number.isFinite(latest.extras.pageFileUsedPercent) ? ["Page file in use", percent(latest.extras.pageFileUsedPercent)] : null,
-      Number.isFinite(latest.extras.processorQueueLength) ? ["Processor queue", count(latest.extras.processorQueueLength)] : null
+      latest.extras.cpuModel ? [t("side.processor"), latest.extras.cpuModel] : null,
+      Number.isFinite(latest.extras.pageFileUsedPercent) ? [t("side.pageFile"), percent(latest.extras.pageFileUsedPercent)] : null,
+      Number.isFinite(latest.extras.processorQueueLength) ? [t("side.processorQueue"), count(latest.extras.processorQueueLength)] : null
     ].filter(Boolean)));
     panels.push(panel);
   }
@@ -829,8 +843,8 @@ function renderDetail(node) {
   setBadge(byId("detail-status"), node.status);
   byId("detail-meta").textContent = latest ? [
     latest.system?.ipAddresses?.join(", "), latest.osVersion, latest.extras?.cpuModel,
-    Number.isFinite(latest.memory?.totalGb) ? `${gigabytes(latest.memory.totalGb)} RAM` : null,
-    uptime(latest.uptimeSeconds), latest.system?.agentVersion ? `Agent ${latest.system.agentVersion}${agentOutdated(latest) ? " (update available)" : ""}` : null,
+    Number.isFinite(latest.memory?.totalGb) ? t("detail.ram", { size: gigabytes(latest.memory.totalGb) }) : null,
+    uptime(latest.uptimeSeconds), latest.system?.agentVersion ? `${t("manage.agentVersion", { version: latest.system.agentVersion })}${agentOutdated(latest) ? ` ${t("detail.updateAvailable")}` : ""}` : null,
     lastSeen(node)].filter(Boolean).join(" · ") : lastSeen(node);
   byId("detail-name").title = node.fullName && node.fullName !== node.hostname ? `${node.fullName} (reports as ${node.hostname})` : node.hostname;
   const roles = rolesFor(node);
@@ -840,11 +854,11 @@ function renderDetail(node) {
   renderHardware(node);
 
   const saved = deviceChoices.get(node.hostname);
-  const disk = setDeviceOptions(diskSelect, availableDevices(latest?.disks, points, "disks", "drive", "drive"), saved?.disk, "No drives");
-  const network = setDeviceOptions(networkSelect, availableDevices(latest?.network, points, "network", "id", "name"), saved?.network, "No interfaces");
+  const disk = setDeviceOptions(diskSelect, availableDevices(latest?.disks, points, "disks", "drive", "drive"), saved?.disk, t("chart.noDrives"));
+  const network = setDeviceOptions(networkSelect, availableDevices(latest?.network, points, "network", "id", "name"), saved?.network, t("chart.noInterfaces"));
   const hasGpu = Boolean(latest?.gpus?.length) || points.some((point) => point.gpus?.length);
   byId("gpu-panel").hidden = !hasGpu;
-  const gpu = hasGpu ? setDeviceOptions(gpuSelect, availableDevices(latest?.gpus, points, "gpus", "id", "name"), saved?.gpu, "No GPU") : "";
+  const gpu = hasGpu ? setDeviceOptions(gpuSelect, availableDevices(latest?.gpus, points, "gpus", "id", "name"), saved?.gpu, t("chart.noGpu")) : "";
   const cpuTemp = cpuTemperature(latest);
   renderSummary(latest);
   renderStorage(node, disk);
@@ -858,7 +872,7 @@ function renderDetail(node) {
   memoryTotalGb = latest?.memory?.totalGb ?? memoryTotalGb;
   const currentDisk = latest?.disks?.find((sample) => sample.drive === disk);
   const currentNetwork = latest?.network?.find((sample) => sample.id === network);
-  const cpuSupporting = latest?.cpu.logicalCoreCount ? `${count(latest.cpu.logicalCoreCount)} logical cores` : null;
+  const cpuSupporting = latest?.cpu.logicalCoreCount ? t("chart.logicalCores", { count: count(latest.cpu.logicalCoreCount) }) : null;
   byId("cpu-use").textContent = percent(latest?.cpu.usagePercent);
   byId("cpu-temp-item").hidden = !cpuTemp;
   byId("cpu-temp").textContent = cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : "—";
@@ -904,21 +918,21 @@ function queueRender(renderChartsToo) {
 const chartSpecs = [
   { id: "cpu", percent: true, hasTemp: true, series: [
     { label: "CPU", color: "--cpu", key: () => "cpu", read: (point) => point.cpuUsagePercent },
-    { label: "Temp", color: "--temp", yAxisID: "yTemp", temp: true, key: (cpuTempId) => (cpuTempId ? `temp:${cpuTempId}` : ""), read: (point, cpuTempId) => (cpuTempId ? point.temperatures?.find((entry) => entry.id === cpuTempId)?.celsius : null) }
+    { label: t("chart.temp"), color: "--temp", yAxisID: "yTemp", temp: true, key: (cpuTempId) => (cpuTempId ? `temp:${cpuTempId}` : ""), read: (point, cpuTempId) => (cpuTempId ? point.temperatures?.find((entry) => entry.id === cpuTempId)?.celsius : null) }
   ] },
   { id: "gpu", percent: true, hasTemp: true, series: [
-    { label: "Usage", color: "--gpu", key: (gpu) => `gpu:${gpu}:use`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.usagePercent },
-    { label: "Memory", color: "--gpu-memory", key: (gpu) => `gpu:${gpu}:mem`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.memoryUsedPercent },
-    { label: "Temp", color: "--temp", yAxisID: "yTemp", temp: true, key: (gpu) => (gpu ? `temp:gpu:${gpu}` : ""), read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.temperatureCelsius }
+    { label: t("chart.usage"), color: "--gpu", key: (gpu) => `gpu:${gpu}:use`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.usagePercent },
+    { label: t("chart.memoryLegend"), color: "--gpu-memory", key: (gpu) => `gpu:${gpu}:mem`, read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.memoryUsedPercent },
+    { label: t("chart.temp"), color: "--temp", yAxisID: "yTemp", temp: true, key: (gpu) => (gpu ? `temp:gpu:${gpu}` : ""), read: (point, gpu) => point.gpus?.find((entry) => entry.id === gpu)?.temperatureCelsius }
   ] },
-  { id: "memory", percent: true, series: [{ label: "Memory", color: "--memory", key: () => "mem", read: (point) => point.memoryUsedPercent }] },
+  { id: "memory", percent: true, series: [{ label: t("chart.memoryLegend"), color: "--memory", key: () => "mem", read: (point) => point.memoryUsedPercent }] },
   { id: "network", series: [
-    { label: "Download", color: "--network-download", key: (nic) => `net:${nic}:down`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
-    { label: "Upload", color: "--network-upload", key: (nic) => `net:${nic}:up`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.uploadMbPerSecond }
+    { label: t("chart.download"), color: "--network-download", key: (nic) => `net:${nic}:down`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
+    { label: t("chart.upload"), color: "--network-upload", key: (nic) => `net:${nic}:up`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.uploadMbPerSecond }
   ] },
   { id: "disk", series: [
-    { label: "Read", color: "--disk-read", key: (disk) => `disk:${disk}:read`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.readMbPerSecond },
-    { label: "Write", color: "--disk-write", key: (disk) => `disk:${disk}:write`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.writeMbPerSecond }
+    { label: t("chart.read"), color: "--disk-read", key: (disk) => `disk:${disk}:read`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.readMbPerSecond },
+    { label: t("chart.write"), color: "--disk-write", key: (disk) => `disk:${disk}:write`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.writeMbPerSecond }
   ] }
 ];
 
@@ -1022,7 +1036,7 @@ function newChart(spec) {
           spanGaps: false
         })),
         ...spec.series.map(({ label, color, yAxisID }) => ({
-          label: `${label} peak`,
+          label: t("chart.peak", { label }),
           data: [],
           yAxisID: yAxisID ?? "y",
           borderColor: tint(read(color), 0.42),
@@ -1137,7 +1151,7 @@ function loadHistory(host, keys) {
     .then(async (response) => {
       if (response.ok) return response.json();
       const body = await response.json().catch(() => null);
-      throw new Error(response.status === 503 ? "History is not available on this Hub." : body?.error ?? `The Hub answered HTTP ${response.status}.`);
+      throw new Error(translateError(body?.error) ?? t("detail.hubHttp", { status: response.status }));
     })
     .then((data) => {
       Object.assign(historyView, { data, loading: false, failed: null, fetchedAt: Date.now() });
@@ -1205,9 +1219,9 @@ function renderCharts(points, disk, network, gpu, cpuTempId) {
   const current = historyView.host === selectedHostname && historyView.range === range ? historyView.data : null;
   for (const spec of specs) drawHistoryChart(spec, current, devices[spec.id]);
   let message = "";
-  if (historyView.failed) message = current ? `Could not refresh history (${historyView.failed}). Showing the last update.` : historyView.failed;
-  else if (!current) message = "Loading history…";
-  else if (Object.values(current.series).every((rows) => rows.length === 0)) message = "No history is recorded for this range yet. It builds up while the Hub keeps running.";
+  if (historyView.failed) message = current ? t("detail.historyRefreshFailed", { error: historyView.failed }) : historyView.failed;
+  else if (!current) message = t("detail.historyLoading");
+  else if (Object.values(current.series).every((rows) => rows.length === 0)) message = t("detail.historyEmpty");
   status.textContent = message;
   status.hidden = !message;
 }

@@ -1,5 +1,14 @@
 # Changelog
 
+## [3.1.6]
+
+- Fix: GPU history, charts and the chosen adapter were lost at every restart, because Windows gives a graphics adapter a new ID each boot. The Agent now identifies it by its vendor and device. Update the Agents to get this; GPU history recorded under the old IDs is not carried over.
+- Fix: a storage tile or network check lost keyboard focus at every live update.
+- Changing a password now signs out that account's other sessions. Everyone has to sign in once again after this update.
+- Japanese: the rest of the dashboard is translated, including charts, panels, Manage and the Hub's error messages. Tests now fail on untranslated page text.
+- The GPU memory line is teal, so it no longer looks like the temperature line.
+- "Last checked" under Manage > Updates follows the chosen language and time format.
+
 ## [3.1.5]
 
 - Finished Japanese translation wiring across `ping.js` (network checks), `operations.js` (alerts, recoveries, hourly peaks), and `access.js` (sign-in dialog, header buttons, pending approval badge, Manage tab labels).

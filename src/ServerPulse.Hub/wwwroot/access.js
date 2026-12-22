@@ -1,5 +1,5 @@
 import { timeFormat } from "./clock.js";
-import { t, dictionaries, getLanguage } from "./i18n.js";
+import { t, dictionaries, getLanguage, translateError } from "./i18n.js";
 // Sign-in, first-time setup and the Manage panel. Everything here talks to /api/auth and /api/admin.
 const byId = (id) => document.getElementById(id);
 const requestHeaders = { "Content-Type": "application/json", "X-ServerPulse-Request": "1" };
@@ -24,7 +24,7 @@ async function api(method, path, body) {
     const codeKey = data?.code ? `error.${data.code}` : null;
     const dict = dictionaries[getLanguage()];
     const translated = codeKey && dict && Object.hasOwn(dict, codeKey) ? t(codeKey) : null;
-    const error = new Error(translated ?? data?.error ?? t("error.http", { status: response.status }));
+    const error = new Error(translated ?? translateError(data?.error) ?? t("error.http", { status: response.status }));
     error.status = response.status;
     throw error;
   }
@@ -192,21 +192,21 @@ function alertEditor(machine) {
   const details = element("details", "alert-editor");
   details.open = openAlertEditors.has(machine.name);
   details.addEventListener("toggle", () => (details.open ? openAlertEditors.add(machine.name) : openAlertEditors.delete(machine.name)));
-  details.append(element("summary", null, custom ? "Alert levels: custom" : "Alert levels: Hub defaults"));
+  details.append(element("summary", null, custom ? t("manage.alertsCustom") : t("manage.alertsDefault")));
   const grid = element("div", "alert-fields");
-  const fields = [["cpuRaisePercent", "CPU", defaults.cpuPercent], ["memoryRaisePercent", "Memory", defaults.memoryPercent], ["driveRaisePercent", "Drive", defaults.drivePercent]]
+  const fields = [["cpuRaisePercent", "CPU", defaults.cpuPercent], ["memoryRaisePercent", t("detail.summary.memory"), defaults.memoryPercent], ["driveRaisePercent", t("manage.drive"), defaults.drivePercent]]
     .map(([key, name, fallback]) => {
-      const label = element("label", null, `${name} alert at (%)`);
-      const input = textField("number", machine.alerts?.[key], fallback ? `${fallback} (default)` : "Default", `${name} alert level for ${machine.name}`, 2);
+      const label = element("label", null, t("manage.alertAt", { name }));
+      const input = textField("number", machine.alerts?.[key], fallback ? t("manage.defaultValue", { value: fallback }) : t("manage.default"), t("manage.alertAria", { name, machine: machine.name }), 2);
       input.min = "10";
       input.max = "99";
       label.append(input);
       grid.append(label);
       return [key, input];
     });
-  grid.append(button("Save alert levels", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
+  grid.append(button(t("manage.saveAlerts"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
     Object.fromEntries(fields.map(([key, input]) => [key, input.value === "" ? null : Number(input.value)])))));
-  details.append(grid, element("p", "muted quiet-detail", "Leave a box empty to use the Hub default. An alert clears 5 points below its level."));
+  details.append(grid, element("p", "muted quiet-detail", t("manage.alertsHint")));
   return details;
 }
 
@@ -226,23 +226,23 @@ function versionAtLeast(version, target) {
 function updateState(machine) {
   const update = manage.update;
   const reported = Object.entries(manage.agentVersions ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
-  if (!update?.latestVersion) return { text: reported ? `Agent ${reported}` : "" };
-  if (reported && versionAtLeast(reported, update.latestVersion)) return { text: `Up to date (${reported})` };
-  if (update.queued?.some((name) => sameName(name, machine.name))) return { text: "Update queued: the Agent picks it up within a minute or two" };
-  if (update.installing?.some((name) => sameName(name, machine.name))) return { text: "Installing: the Agent is restarting" };
+  if (!update?.latestVersion) return { text: reported ? t("manage.agentVersion", { version: reported }) : "" };
+  if (reported && versionAtLeast(reported, update.latestVersion)) return { text: t("manage.upToDate", { version: reported }) };
+  if (update.queued?.some((name) => sameName(name, machine.name))) return { text: t("manage.queued") };
+  if (update.installing?.some((name) => sameName(name, machine.name))) return { text: t("manage.installing") };
   const stalled = Object.entries(update.stalled ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
   if (stalled && reported) {
     const when = timeFormat({ hour: "2-digit", minute: "2-digit" }).format(new Date(stalled));
-    return { text: `The update sent at ${when} did not finish (still ${reported}). See C:\\ProgramData\\ServerPulse\\update.log on that computer.`, canUpdate: true };
+    return { text: t("manage.stalled", { time: when, version: reported }), canUpdate: true };
   }
   // The newest release is for this Agent when it reports an older version, whatever version the Hub runs.
-  if (!reported) return { text: "Waiting for this computer's first report" };
-  return { text: `Agent ${reported}`, canUpdate: true };
+  if (!reported) return { text: t("manage.waitingReport") };
+  return { text: t("manage.agentVersion", { version: reported }), canUpdate: true };
 }
 
 function updateControl(machine) {
   const state = updateState(machine);
-  if (state.canUpdate) return button("Update", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`));
+  if (state.canUpdate) return button(t("manage.update"), "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`));
   return state.text ? element("span", "muted quiet-detail", state.text) : null;
 }
 
@@ -275,47 +275,47 @@ function machineRow(machine) {
   const list = manage.machines ?? [];
   const index = list.findIndex((m) => m.name === machine.name);
   const row = element("li", "manage-row");
-  const input = textField("text", machine.displayName, "Display name", `Display name for ${machine.name}`, 64);
-  const groupInput = textField("text", machine.group, "Group (optional)", `Group for ${machine.name}`, 40);
+  const input = textField("text", machine.displayName, t("manage.displayName"), t("manage.displayNameFor", { name: machine.name }), 64);
+  const groupInput = textField("text", machine.group, t("manage.groupOptional"), t("manage.groupFor", { name: machine.name }), 40);
   groupInput.setAttribute("list", "manage-groups-list");
   const orderWrap = element("span", "order-buttons");
   const up = button("↑", "", () => moveMachine(index, -1));
-  up.setAttribute("aria-label", `Move ${machine.name} up`);
+  up.setAttribute("aria-label", t("manage.moveUp", { name: machine.name }));
   up.disabled = index <= 0;
   const down = button("↓", "", () => moveMachine(index, 1));
-  down.setAttribute("aria-label", `Move ${machine.name} down`);
+  down.setAttribute("aria-label", t("manage.moveDown", { name: machine.name }));
   down.disabled = index < 0 || index >= list.length - 1;
   orderWrap.append(up, down);
   row.append(rowHead(machine.name, machine.role), input, groupInput,
-    button("Save", "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value, group: groupInput.value })),
+    button(t("manage.save"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value, group: groupInput.value })),
     orderWrap);
   const update = updateControl(machine);
   if (update) row.append(update);
-  row.append(button("Remove", "danger", async () => {
-    if (await askConfirm(`Remove ${machine.name}? Its charts disappear until it is approved again.`, "Remove")) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
+  row.append(button(t("manage.remove"), "danger", async () => {
+    if (await askConfirm(t("manage.removeMachine", { name: machine.name }), t("manage.remove"))) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
   }), alertEditor(machine));
   return row;
 }
 
 function pendingRow(pending) {
   const row = element("li", "manage-row");
-  const input = textField("text", pending.fullName, "Display name (optional)", `Display name for ${pending.name}`, 64);
-  row.append(rowHead(pending.fullName ?? pending.name, pending.fullName ? `reports as ${pending.name}` : null), input,
-    button("Approve", "primary", () => act("POST", `/api/admin/machines/${encodeURIComponent(pending.name)}/approve`, { displayName: input.value })),
-    button("Reject", "", () => act("POST", `/api/admin/machines/${encodeURIComponent(pending.name)}/reject`)));
+  const input = textField("text", pending.fullName, t("manage.displayNameOptional"), t("manage.displayNameFor", { name: pending.name }), 64);
+  row.append(rowHead(pending.fullName ?? pending.name, pending.fullName ? t("manage.reportsAs", { name: pending.name }) : null), input,
+    button(t("manage.approve"), "primary", () => act("POST", `/api/admin/machines/${encodeURIComponent(pending.name)}/approve`, { displayName: input.value })),
+    button(t("manage.reject"), "", () => act("POST", `/api/admin/machines/${encodeURIComponent(pending.name)}/reject`)));
   return row;
 }
 
 function userRow(user) {
   const row = element("li", "manage-row");
-  const password = textField("password", "", "New password", `New password for ${user.name}`, 128);
+  const password = textField("password", "", t("manage.newPassword"), t("manage.newPasswordFor", { name: user.name }), 128);
   password.autocomplete = "new-password";
-  row.append(rowHead(user.name, user.role === "admin" ? "administrator" : "read-only viewer"), password,
-    button("Set password", "", () => {
+  row.append(rowHead(user.name, user.role === "admin" ? t("manage.roleAdmin") : t("manage.roleViewer")), password,
+    button(t("manage.setPassword"), "", () => {
       if (password.value) act("PUT", `/api/admin/users/${encodeURIComponent(user.name)}/password`, { newPassword: password.value });
     }),
-    button("Remove", "danger", async () => {
-      if (await askConfirm(`Remove the account ${user.name}?`, "Remove")) act("DELETE", `/api/admin/users/${encodeURIComponent(user.name)}`);
+    button(t("manage.remove"), "danger", async () => {
+      if (await askConfirm(t("manage.removeAccount", { name: user.name }), t("manage.remove"))) act("DELETE", `/api/admin/users/${encodeURIComponent(user.name)}`);
     }));
   return row;
 }
@@ -331,13 +331,13 @@ function addUserForm() {
     field.append(input);
     return [field, input];
   };
-  const [nameField, name] = make("Name", "text", "off");
-  const [passwordField, password] = make("Password (10+ characters)", "password", "new-password");
-  const roleField = element("label", null, "Can");
+  const [nameField, name] = make(t("dialog.name"), "text", "off");
+  const [passwordField, password] = make(t("manage.passwordHint"), "password", "new-password");
+  const roleField = element("label", null, t("manage.can"));
   const role = element("select");
-  role.append(new Option("Only view", "viewer"), new Option("Manage everything", "admin"));
+  role.append(new Option(t("manage.onlyView"), "viewer"), new Option(t("manage.everything"), "admin"));
   roleField.append(role);
-  const submit = button("Add account", "primary", () => {});
+  const submit = button(t("manage.addAccount"), "primary", () => {});
   submit.type = "submit";
   form.append(nameField, passwordField, roleField, submit);
   form.addEventListener("submit", (event) => {
@@ -348,36 +348,36 @@ function addUserForm() {
 }
 
 function updateStatus(update) {
-  if (!update?.enabled) return "Update checks are turned off (Hub:Updates:Enabled in the Hub settings).";
-  if (update.error) return update.error;
-  if (update.available) return `Version ${update.latestVersion} is available. This Hub runs ${update.currentVersion}. Update the Hub first, then the computers below.`;
-  if (update.latestVersion) return `Up to date: this Hub runs ${update.currentVersion}, the latest release.`;
-  return "Not checked yet. The Hub checks GitHub once a day.";
+  if (!update?.enabled) return t("manage.updatesOff");
+  if (update.error) return translateError(update.error);
+  if (update.available) return t("manage.available", { latest: update.latestVersion, current: update.currentVersion });
+  if (update.latestVersion) return t("manage.latest", { current: update.currentVersion });
+  return t("manage.notChecked");
 }
 
 function computersTab() {
   const parts = [];
   if (manage.pending.length) {
-    const waiting = section("Waiting for approval");
+    const waiting = section(t("manage.waitingApproval"));
     waiting.list.append(...manage.pending.map(pendingRow));
     parts.push(waiting.heading, waiting.list);
   }
-  const machines = section("Computers");
+  const machines = section(t("manage.computers"));
   if (manage.machines.length) machines.list.append(...manage.machines.map(machineRow));
-  else machines.list.append(element("li", "muted", "No computers yet. Install the Agent on a computer with the install code, then approve it here."));
+  else machines.list.append(element("li", "muted", t("manage.noComputers")));
   parts.push(machines.heading, machines.list);
-  if (!manage.pending.length) parts.push(element("p", "muted quiet-detail", "New computers appear here for approval after their Agent is installed with the install code."));
+  if (!manage.pending.length) parts.push(element("p", "muted quiet-detail", t("manage.newComputersHint")));
   return parts;
 }
 
 function checksTab() {
-  const list = section("Network checks");
+  const list = section(t("manage.checks"));
   const targets = manage.ping ?? [];
   if (targets.length) {
     for (const target of targets) {
       const row = element("li", "manage-row");
-      row.append(rowHead(target.name, target.address), button("Remove", "danger", async () => {
-        if (await askConfirm(`Stop checking ${target.name}? Its history is kept for 30 days.`, "Remove")) {
+      row.append(rowHead(target.name, target.address), button(t("manage.remove"), "danger", async () => {
+        if (await askConfirm(t("manage.stopChecking", { name: target.name }), t("manage.remove"))) {
           await act("DELETE", `/api/admin/ping/${encodeURIComponent(target.id)}`);
           window.dispatchEvent(new Event("ping-changed"));
         }
@@ -385,7 +385,7 @@ function checksTab() {
       list.list.append(row);
     }
   } else {
-    list.list.append(element("li", "muted", "Nothing is being checked yet. Add your router, a NAS or a public DNS server to see when the network drops."));
+    list.list.append(element("li", "muted", t("manage.noChecks")));
   }
   const form = element("form", "inline-form");
   const make = (label, placeholder, max) => {
@@ -397,9 +397,9 @@ function checksTab() {
     field.append(input);
     return [field, input];
   };
-  const [nameField, name] = make("Name", "Router", 40);
-  const [addressField, address] = make("Address", "192.168.1.1", 253);
-  const submit = button("Add check", "primary", () => {});
+  const [nameField, name] = make(t("dialog.name"), t("manage.router"), 40);
+  const [addressField, address] = make(t("manage.address"), "192.168.1.1", 253);
+  const submit = button(t("manage.addCheckButton"), "primary", () => {});
   submit.type = "submit";
   form.append(nameField, addressField, submit);
   form.addEventListener("submit", async (event) => {
@@ -407,14 +407,14 @@ function checksTab() {
     await act("POST", "/api/admin/ping", { name: name.value.trim(), address: address.value.trim() });
     window.dispatchEvent(new Event("ping-changed"));
   });
-  return [list.heading, list.list, element("h3", null, "Add a check"), form,
-    element("p", "muted quiet-detail", "The Hub sends three pings every 30 seconds. It only checks addresses on your network (10.x, 172.16-31.x, 192.168.x), Tailscale (100.64-127.x) and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9. A target that does not answer three checks in a row raises one alert.")];
+  return [list.heading, list.list, element("h3", null, t("manage.addCheck")), form,
+    element("p", "muted quiet-detail", t("manage.checksHint"))];
 }
 
 function accountsTab() {
-  const accounts = section("Accounts");
+  const accounts = section(t("manage.accounts"));
   accounts.list.append(...manage.users.map(userRow));
-  return [accounts.heading, accounts.list, element("h3", null, "Add an account"), addUserForm()];
+  return [accounts.heading, accounts.list, element("h3", null, t("manage.addAccountTitle")), addUserForm()];
 }
 
 // Updating the Hub itself: the Hub prepares a verified package and a SYSTEM task installed by the Hub setup swaps the files.
@@ -423,40 +423,40 @@ function hubUpdateBlock() {
   const hub = manage.hubUpdate;
   const parts = [];
   if (hub?.resultState && hub.resultState !== "ok") {
-    parts.push(element("p", "form-error", hub.message ?? "The last Hub update did not finish."));
+    parts.push(element("p", "form-error", hub.message ?? t("manage.hubUpdateFailed")));
   } else if (hub?.resultState === "ok") {
-    parts.push(element("p", "update-status", `The Hub was updated to ${hub.resultVersion}.`));
+    parts.push(element("p", "update-status", t("manage.hubUpdated", { version: hub.resultVersion })));
   }
   if (!update?.available) return parts;
   if (hub?.pending) {
-    parts.push(element("p", "update-status", "The Hub update is ready. It is applied within a minute: the Hub restarts and this page reconnects. If the new version does not stay running, the old one is put back."));
+    parts.push(element("p", "update-status", t("manage.hubPending")));
   } else if (hub?.updaterInstalled) {
     const actions = element("div", "inline-form");
-    actions.append(button(`Update the Hub to ${update.latestVersion}`, "primary", async () => {
-      if (await askConfirm("The Hub restarts for about half a minute. Agents keep collecting and reconnect on their own.", "Update the Hub")) act("POST", "/api/admin/hub/update");
+    actions.append(button(t("manage.updateHubTo", { version: update.latestVersion }), "primary", async () => {
+      if (await askConfirm(t("manage.confirmHubUpdate"), t("manage.updateHub"))) act("POST", "/api/admin/hub/update");
     }));
     parts.push(actions);
   } else {
-    parts.push(element("p", "muted quiet-detail", "To update this Hub from here, run the Hub setup of the newest version once; it installs a small updater. After that this button does the rest."));
+    parts.push(element("p", "muted quiet-detail", t("manage.installerNeeded")));
   }
   return parts;
 }
 
 function updatesTab() {
   const update = manage.update;
-  const parts = [element("h3", null, "Version"), element("p", "update-status", updateStatus(update))];
-  if (update?.checkedUtc) parts.push(element("p", "muted quiet-detail", `Last checked ${new Date(update.checkedUtc).toLocaleString()}.`));
+  const parts = [element("h3", null, t("manage.version")), element("p", "update-status", updateStatus(update))];
+  if (update?.checkedUtc) parts.push(element("p", "muted quiet-detail", t("manage.lastChecked", { time: timeFormat({ year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(update.checkedUtc)) })));
   parts.push(...hubUpdateBlock());
   const actions = element("div", "inline-form");
-  if (update?.enabled) actions.append(button("Check now", "", () => act("POST", "/api/admin/updates/check")));
+  if (update?.enabled) actions.append(button(t("manage.checkNow"), "", () => act("POST", "/api/admin/updates/check")));
   if (update?.latestVersion && manage.machines.some((machine) => updateState(machine).canUpdate)) {
-    actions.append(button("Update all computers", "primary", async () => {
-      if (await askConfirm("Restart every Agent service to install the new version?", "Update all")) act("POST", "/api/admin/machines/all/update");
+    actions.append(button(t("manage.updateAll"), "primary", async () => {
+      if (await askConfirm(t("manage.confirmUpdateAll"), t("manage.updateAllShort"))) act("POST", "/api/admin/machines/all/update");
     }));
   }
   if (actions.childElementCount) parts.push(actions);
   if (update?.latestVersion) {
-    const list = section("Computers");
+    const list = section(t("manage.computers"));
     for (const machine of manage.machines) {
       const row = element("li", "manage-row");
       row.append(rowHead(machine.displayName ?? machine.name, machine.displayName ? machine.name : null), ...[updateControl(machine)].filter(Boolean));
@@ -464,7 +464,7 @@ function updatesTab() {
     }
     parts.push(list.heading, list.list);
   }
-  parts.push(element("p", "muted quiet-detail", "An Agent downloads the package from this Hub, checks its SHA-256 and restarts itself. If the new version does not stay running, it puts the old one back."));
+  parts.push(element("p", "muted quiet-detail", t("manage.packageHint")));
   return parts;
 }
 
@@ -474,19 +474,19 @@ function settingsTab() {
   box.type = "checkbox";
   box.checked = manage.requireViewerLogin;
   box.addEventListener("change", () => act("PUT", "/api/admin/settings/view-mode", { requireViewerLogin: box.checked }));
-  row.append(box, element("span", null, "Require a sign-in to view the dashboard (otherwise anyone on the network can look; only administrators can change things)"));
+  row.append(box, element("span", null, t("manage.requireLogin")));
   const megabytes = (manage.historyBytes ?? 0) / (1024 * 1024);
-  return [element("h3", null, "Who can view the dashboard"), row, element("h3", null, "Chart history"),
-    element("p", "muted quiet-detail", `Database size ${megabytes.toFixed(1)} MB. One-minute detail is kept 7 days and ten-minute detail 30 days (Hub:History in the Hub settings).`)];
+  return [element("h3", null, t("manage.whoCanView")), row, element("h3", null, t("manage.history")),
+    element("p", "muted quiet-detail", t("manage.historyHint", { size: megabytes.toFixed(1) }))];
 }
 
 function renderManage() {
   if (!manage) return;
   const tabs = element("div", "manage-tabs");
   tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", "Manage sections");
+  tabs.setAttribute("aria-label", t("manage.sectionsAria"));
   for (const [id, label] of manageTabs) {
-    const text = id === "computers" && manage.pending.length ? `${label} (${manage.pending.length} waiting)` : label;
+    const text = id === "computers" && manage.pending.length ? t("manage.tabWaiting", { label, count: manage.pending.length }) : label;
     const tab = element("button", null, text);
     tab.type = "button";
     tab.setAttribute("role", "tab");

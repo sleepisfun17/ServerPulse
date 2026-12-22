@@ -62,6 +62,15 @@ internal sealed class UserStore
         return matches ? user : null;
     }
 
+    /// <summary>Changes whenever the password does, so a session signed in with the old one can be told apart.</summary>
+    public string? StampOf(string name)
+    {
+        lock (_gate)
+            return _users.FirstOrDefault(entry => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } user
+                ? Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(user.Hash)), 0, 12)
+                : null;
+    }
+
     public string? Add(string name, string password, string role)
     {
         if (ValidateName(name) is { } nameError)

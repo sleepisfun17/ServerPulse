@@ -18,7 +18,7 @@
   --network-download: #65d5bd;
   --network-upload: #f1bb80;
   --gpu: #c77dff;
-  --gpu-memory: #ffb38a;
+  --gpu-memory: #65d5bd;
   --temp: #ff9e44;
   --masthead-bg: #141925;
   --masthead-border: #263142;
@@ -72,7 +72,7 @@
     --network-download: #0e7c6b;
     --network-upload: #a9610a;
     --gpu: #7c3aed;
-    --gpu-memory: #b4501a;
+    --gpu-memory: #0e7c6b;
     --temp: #d95f02;
     --masthead-bg: #ffffff;
     --masthead-border: #d5dbe8;
@@ -120,7 +120,7 @@
   --network-download: #0e7c6b;
   --network-upload: #a9610a;
   --gpu: #7c3aed;
-  --gpu-memory: #b4501a;
+  --gpu-memory: #0e7c6b;
   --temp: #d95f02;
   --masthead-bg: #ffffff;
   --masthead-border: #d5dbe8;

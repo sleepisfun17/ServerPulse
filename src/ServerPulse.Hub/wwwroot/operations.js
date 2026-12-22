@@ -39,7 +39,7 @@ function numberWith(value, unit) {
 
 function duration(seconds) {
   if (!Number.isFinite(seconds)) return "—";
-  return seconds >= 60 ? numberWith(seconds / 60, " min") : `${integer.format(seconds)} s`;
+  return seconds >= 60 ? t("unit.minutes", { value: decimal.format(seconds / 60) }) : t("unit.seconds", { value: integer.format(seconds) });
 }
 
 function alertLabel(alert) {
@@ -171,9 +171,9 @@ function markRoleGaps(points, markers) {
 }
 
 const roleCharts = [
-  { id: "vm-trend", role: "hyperV", percent: true, series: [{ label: "VM CPU", color: "--cpu", read: vmReading }] },
-  { id: "sql-trend", role: "sql", formatValue: (value) => integer.format(value), series: [{ label: "Connections", color: "--memory", read: (point) => point.userConnections }] },
-  { id: "smb-trend", role: "fileServer", formatValue: (value) => integer.format(value), series: [{ label: "Sessions", color: "--network-upload", read: (point) => point.smbSessions }] }
+  { id: "vm-trend", role: "hyperV", percent: true, series: [{ label: t("role.seriesVm"), color: "--cpu", read: vmReading }] },
+  { id: "sql-trend", role: "sql", formatValue: (value) => integer.format(value), series: [{ label: t("role.seriesConnections"), color: "--memory", read: (point) => point.userConnections }] },
+  { id: "smb-trend", role: "fileServer", formatValue: (value) => integer.format(value), series: [{ label: t("role.seriesSessions"), color: "--network-upload", read: (point) => point.smbSessions }] }
 ];
 
 import { getPref, setPref } from "./prefs.js";
@@ -194,7 +194,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
   let lastSort;
 
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  byId("hourly-timezone").textContent = `Times in ${timeZone || "your browser’s time zone"}`;
+  byId("hourly-timezone").textContent = t("hourly.timesIn", { zone: timeZone || t("hourly.browserZone") });
 
   function resetReads() {
     for (const query of [hourly, roles]) {
@@ -219,7 +219,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
     const timeout = setTimeout(() => controller.abort(), 8000);
     const path = `/api/nodes/${encodeURIComponent(currentNode.hostname)}/${query.endpoint}`;
     fetch(path, { signal: controller.signal, cache: "no-store" }).then((response) => {
-      if (!response.ok) throw new Error(`History request returned ${response.status}`);
+      if (!response.ok) throw new Error(`history: HTTP ${response.status}`);
       return response.json();
     }).then((value) => {
       if (query.controller !== controller) return;
@@ -248,9 +248,9 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
     byId("hourly-storage-warning").hidden = hourly.value?.storageStatus !== "unavailable";
     const hours = hourly.value?.hours;
     let message = "";
-    if (hourly.failed) message = hours?.length ? "Could not refresh hourly history. Showing the last successful update." : "Could not load hourly history. Retrying shortly.";
-    else if (!hourly.value) message = "Loading hourly history…";
-    else if (!hours?.length) message = "No hourly observations yet.";
+    if (hourly.failed) message = hours?.length ? t("hourly.refreshFailed") : t("hourly.loadFailed");
+    else if (!hourly.value) message = t("hourly.loading");
+    else if (!hours?.length) message = t("hourly.empty");
     byId("hourly-status").textContent = message;
   }
 
@@ -260,9 +260,9 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
     const revision = enabledRoles.map((role) => currentNode.latest?.[role]?.sampledAtUtc ?? role).join("|");
     refresh(roles, revision);
     let message = "";
-    if (roles.failed) message = roles.value ? "Could not refresh role history. Showing the last successful update." : "Could not load role history. Retrying shortly.";
-    else if (!roles.value) message = "Loading role history…";
-    else if (typeof Chart === "undefined") message = "Role charts could not load.";
+    if (roles.failed) message = roles.value ? t("role.refreshFailed") : t("role.loadFailed");
+    else if (!roles.value) message = t("role.loading");
+    else if (typeof Chart === "undefined") message = t("role.chartsFailed");
     byId("role-history-status").textContent = message;
 
     const start = now() - hourMs;
@@ -272,7 +272,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
       panel.hidden = !enabledRoles.includes(spec.role);
       if (panel.hidden) continue;
       const points = (roles.value?.[spec.role] ?? []).filter((point) => Date.parse(point.receivedAtUtc) >= start);
-      const vm = spec.role === "hyperV" ? setOptions(vmSelect, vmOptions(points), vmChoices.get(currentNode.hostname), "No virtual machines") : undefined;
+      const vm = spec.role === "hyperV" ? setOptions(vmSelect, vmOptions(points), vmChoices.get(currentNode.hostname), t("side.noVms")) : undefined;
       const hasReadings = typeof Chart !== "undefined" && points.some((point) => Number.isFinite(spec.series[0].read(point, vm)));
       panel.querySelector(".plot").hidden = !hasReadings;
       panel.querySelector("[data-trend-empty]").hidden = !roles.value || hasReadings || typeof Chart === "undefined";
@@ -321,7 +321,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
   function renderAlerts() {
     const focusedAlert = document.activeElement?.dataset.alertId;
     const activeRows = [...active.values()].sort((a, b) => Date.parse(b.startedAtUtc) - Date.parse(a.startedAtUtc));
-    byId("alerts-status").textContent = activeRows.length ? `${activeRows.length} active` : "No active alerts";
+    byId("alerts-status").textContent = activeRows.length ? t("alerts.active", { count: activeRows.length }) : t("alerts.none");
     byId("active-alerts").replaceChildren(...activeRows.map((alert) => alertRow(alert, alert.startedAtUtc, false, selectNode, nodes)));
     byId("recent-recoveries").hidden = recoveries.length === 0;
     byId("recovered-alerts").replaceChildren(...recoveries.map(({ alert, occurredAtUtc }) => alertRow(alert, occurredAtUtc, true, selectNode, nodes)));
@@ -360,7 +360,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
       else return;
       recoveries = recoveries.filter(({ alert: past }) => past.id !== alert.id);
       if (action === "recovered") recoveries = [event, ...recoveries].slice(0, 5);
-      byId("alert-announcement").textContent = `${alert.hostname} · ${alertLabel(alert)}${action === "recovered" ? " · Recovered" : ""}`;
+      byId("alert-announcement").textContent = `${alert.hostname} · ${alertLabel(alert)}${action === "recovered" ? ` · ${t("alerts.recovered")}` : ""}`;
       renderAlerts();
     },
     updateAlertReadings(hostname) {

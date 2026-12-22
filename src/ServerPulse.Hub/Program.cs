@@ -85,10 +85,11 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     };
     options.Events.OnValidatePrincipal = async context =>
     {
-        // A removed account or a changed role stops working immediately instead of when the cookie expires.
+        // A removed account, a changed role or a changed password stops working immediately instead of when the cookie expires.
         var store = context.HttpContext.RequestServices.GetRequiredService<UserStore>();
         var name = context.Principal?.Identity?.Name;
-        if (name is null || store.RoleOf(name) != context.Principal!.FindFirstValue(ClaimTypes.Role))
+        if (name is null || store.RoleOf(name) != context.Principal!.FindFirstValue(ClaimTypes.Role)
+            || store.StampOf(name) != context.Principal!.FindFirstValue(AdminApi.StampClaim))
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);

@@ -20,7 +20,7 @@
       </a>
       <details id="display-menu" class="display-menu">
         <summary class="theme-toggle" data-i18n="header.display">Display</summary>
-        <div class="display-popover panel" role="group" aria-label="Display settings">
+        <div class="display-popover panel" role="group" aria-label="Display settings" data-i18n-aria-label="header.displayAria">
           <div class="display-group">
             <span class="display-label" data-i18n="header.display.language">Language</span>
             <div id="lang-picker" class="range-picker" role="group">
@@ -39,7 +39,7 @@
           </div>
         </div>
       </details>
-      <button id="theme-toggle" class="theme-toggle" type="button">Light theme</button>
+      <button id="theme-toggle" class="theme-toggle" type="button" data-i18n="header.theme.light">Light theme</button>
       <button id="pending-button" class="header-button attention" type="button" hidden></button>
       <button id="manage-button" class="header-button" type="button" data-i18n="header.manage" hidden>Manage</button>
       <button id="account-button" class="header-button" type="button" hidden></button>
@@ -64,7 +64,7 @@
         <p id="filter-status" class="muted" role="status"></p>
         <button id="layout-toggle" class="header-button" type="button" aria-pressed="false" data-i18n="overview.layout.list">List view</button>
       </div>
-      <div id="node-cards" class="node-grid" aria-label="Select a server"></div>
+      <div id="node-cards" class="node-grid" aria-label="Select a server" data-i18n-aria-label="overview.gridAria"></div>
     </section>
 
     <section id="alerts-panel" class="panel alerts-panel" aria-labelledby="alerts-title" hidden>
@@ -72,10 +72,10 @@
         <h2 id="alerts-title" data-i18n="alerts.title">Alerts</h2>
         <p id="alerts-status" class="muted"></p>
       </div>
-      <ul id="active-alerts" class="alert-list" aria-label="Active alerts"></ul>
+      <ul id="active-alerts" class="alert-list" aria-label="Active alerts" data-i18n-aria-label="alerts.activeAria"></ul>
       <details id="recent-recoveries" hidden>
         <summary data-i18n="alerts.recentRecoveries">Recent recoveries</summary>
-        <ul id="recovered-alerts" class="alert-list" aria-label="Recent recoveries"></ul>
+        <ul id="recovered-alerts" class="alert-list" aria-label="Recent recoveries" data-i18n-aria-label="alerts.recentRecoveries"></ul>
       </details>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
@@ -87,7 +87,7 @@
       <ul id="ping-list" class="ping-list"></ul>
       <div id="ping-chart-shell" hidden>
         <h3 id="ping-chart-title" class="ping-chart-title"></h3>
-        <div class="plot"><canvas id="ping-chart" role="img" aria-label="Latency of the selected network check over the selected range"></canvas></div>
+        <div class="plot"><canvas id="ping-chart" role="img" aria-label="Latency of the selected network check over the selected range" data-i18n-aria-label="ping.chartAria"></canvas></div>
       </div>
     </section>
     </div>
@@ -103,22 +103,22 @@
           <p id="detail-meta" class="detail-meta muted"></p>
         </div>
         <div class="range-wrap">
-          <div id="range-picker" class="range-picker" role="group" aria-label="Chart time range">
+          <div id="range-picker" class="range-picker" role="group" aria-label="Chart time range" data-i18n-aria-label="detail.rangeAria">
             <button type="button" data-range="1h" aria-pressed="true" data-i18n="detail.range.1h">1 h</button>
             <button type="button" data-range="24h" aria-pressed="false" data-i18n="detail.range.24h">24 h</button>
             <button type="button" data-range="7d" aria-pressed="false" data-i18n="detail.range.7d">7 d</button>
             <button type="button" data-range="30d" aria-pressed="false" data-i18n="detail.range.30d">30 d</button>
           </div>
-          <div id="series-picker" class="range-picker series-picker" role="group" aria-label="Line shown on longer ranges" hidden>
+          <div id="series-picker" class="range-picker series-picker" role="group" aria-label="Line shown on longer ranges" data-i18n-aria-label="detail.seriesAria" hidden>
             <button type="button" data-series="both" aria-pressed="true" data-i18n="detail.series.both">Avg + max</button>
             <button type="button" data-series="avg" aria-pressed="false" data-i18n="detail.series.avg">Average</button>
             <button type="button" data-series="max" aria-pressed="false" data-i18n="detail.series.max">Max</button>
           </div>
-          <p id="detail-window" class="window-label" hidden>Last 7 days</p>
+          <p id="detail-window" class="window-label" hidden data-i18n="detail.lastWeek">Last 7 days</p>
         </div>
       </div>
-      <div id="detail-summary" class="summary-strip" aria-label="Current readings"></div>
-      <div class="detail-tabs" role="tablist" aria-label="Server metrics views">
+      <div id="detail-summary" class="summary-strip" aria-label="Current readings" data-i18n-aria-label="detail.summaryAria"></div>
+      <div class="detail-tabs" role="tablist" aria-label="Server metrics views" data-i18n-aria-label="detail.tabsAria">
         <button id="live-tab" type="button" role="tab" aria-selected="true" aria-controls="live-view" data-i18n="detail.tab.live">Live metrics</button>
         <button id="hourly-tab" type="button" role="tab" aria-selected="false" aria-controls="hourly-view" tabindex="-1" data-i18n="detail.tab.hourly">Hourly Peaks</button>
       </div>
@@ -132,52 +132,52 @@
               <h3 id="cpu-title" data-i18n="chart.cpu">CPU usage</h3>
               <p id="cpu-reading" class="chart-reading">—</p>
             </div>
-            <ul class="chart-legend" aria-label="Latest CPU readings">
-              <li><span class="swatch cpu-use" aria-hidden="true"></span>Usage <strong id="cpu-use">—</strong></li>
-              <li id="cpu-temp-item" hidden><span class="swatch temp-line" aria-hidden="true"></span>Temp <strong id="cpu-temp">—</strong></li>
+            <ul class="chart-legend" aria-label="Latest CPU readings" data-i18n-aria-label="chart.cpuReadings">
+              <li><span class="swatch cpu-use" aria-hidden="true"></span><span data-i18n="chart.usage">Usage</span> <strong id="cpu-use">—</strong></li>
+              <li id="cpu-temp-item" hidden><span class="swatch temp-line" aria-hidden="true"></span><span data-i18n="chart.temp">Temp</span> <strong id="cpu-temp">—</strong></li>
             </ul>
             <div class="plot">
-              <canvas id="cpu-chart" role="img" aria-label="CPU usage and temperature over the selected range"></canvas>
+              <canvas id="cpu-chart" role="img" aria-label="CPU usage and temperature over the selected range" data-i18n-aria-label="chart.cpuAria"></canvas>
             </div>
           </section>
           <section id="gpu-panel" class="panel chart-panel" aria-labelledby="gpu-title" hidden>
             <div class="panel-heading">
               <h3 id="gpu-title" data-i18n="chart.gpu">GPU</h3>
-              <div class="device-picker"><label for="gpu-select" class="visually-hidden">Graphics adapter</label><select id="gpu-select" disabled><option value="">No GPU</option></select></div>
+              <div class="device-picker"><label for="gpu-select" class="visually-hidden" data-i18n="chart.gpuSelect">Graphics adapter</label><select id="gpu-select" disabled><option value="" data-i18n="chart.noGpu">No GPU</option></select></div>
             </div>
-            <ul class="chart-legend" aria-label="Latest GPU readings">
-              <li><span class="swatch gpu-use" aria-hidden="true"></span>Usage <strong id="gpu-use">—</strong></li>
-              <li><span class="swatch gpu-memory" aria-hidden="true"></span>Memory <strong id="gpu-memory">—</strong></li>
-              <li id="gpu-temp-item" hidden><span class="swatch temp-line" aria-hidden="true"></span>Temp <strong id="gpu-temp">—</strong></li>
+            <ul class="chart-legend" aria-label="Latest GPU readings" data-i18n-aria-label="chart.gpuReadings">
+              <li><span class="swatch gpu-use" aria-hidden="true"></span><span data-i18n="chart.usage">Usage</span> <strong id="gpu-use">—</strong></li>
+              <li><span class="swatch gpu-memory" aria-hidden="true"></span><span data-i18n="chart.memoryLegend">Memory</span> <strong id="gpu-memory">—</strong></li>
+              <li id="gpu-temp-item" hidden><span class="swatch temp-line" aria-hidden="true"></span><span data-i18n="chart.temp">Temp</span> <strong id="gpu-temp">—</strong></li>
             </ul>
             <div class="plot">
-              <canvas id="gpu-chart" role="img" aria-label="GPU usage, memory and temperature over the selected range"></canvas>
+              <canvas id="gpu-chart" role="img" aria-label="GPU usage, memory and temperature over the selected range" data-i18n-aria-label="chart.gpuAria"></canvas>
             </div>
           </section>
           <section class="panel chart-panel" aria-labelledby="memory-title">
             <div class="panel-heading">
               <h3 id="memory-title" data-i18n="chart.memory">Memory usage</h3>
-              <div id="memory-unit" class="range-picker unit-picker" role="group" aria-label="Memory chart unit">
+              <div id="memory-unit" class="range-picker unit-picker" role="group" aria-label="Memory chart unit" data-i18n-aria-label="chart.memoryUnitAria">
                 <button type="button" data-unit="percent" aria-pressed="true">%</button>
                 <button type="button" data-unit="gb" aria-pressed="false">GB</button>
               </div>
               <p id="memory-reading" class="chart-reading">—</p>
             </div>
             <div class="plot">
-              <canvas id="memory-chart" role="img" aria-label="Memory usage percentage over the last hour"></canvas>
+              <canvas id="memory-chart" role="img" aria-label="Memory usage percentage over the last hour" data-i18n-aria-label="chart.memoryAria"></canvas>
             </div>
           </section>
           <section class="panel chart-panel" aria-labelledby="network-title">
             <div class="panel-heading">
               <h3 id="network-title" data-i18n="chart.network">Network</h3>
-              <div class="device-picker"><label for="network-select" class="visually-hidden">Network interface</label><select id="network-select" disabled><option value="">No interfaces</option></select></div>
+              <div class="device-picker"><label for="network-select" class="visually-hidden" data-i18n="chart.networkSelect">Network interface</label><select id="network-select" disabled><option value="" data-i18n="chart.noInterfaces">No interfaces</option></select></div>
             </div>
-            <ul class="chart-legend" aria-label="Latest network readings">
-              <li><span class="swatch network-download" aria-hidden="true"></span>Download <strong id="network-download">—</strong></li>
-              <li><span class="swatch network-upload" aria-hidden="true"></span>Upload <strong id="network-upload">—</strong></li>
+            <ul class="chart-legend" aria-label="Latest network readings" data-i18n-aria-label="chart.networkReadings">
+              <li><span class="swatch network-download" aria-hidden="true"></span><span data-i18n="chart.download">Download</span> <strong id="network-download">—</strong></li>
+              <li><span class="swatch network-upload" aria-hidden="true"></span><span data-i18n="chart.upload">Upload</span> <strong id="network-upload">—</strong></li>
             </ul>
             <div class="plot">
-              <canvas id="network-chart" role="img" aria-label="Network download and upload throughput over the last hour"></canvas>
+              <canvas id="network-chart" role="img" aria-label="Network download and upload throughput over the last hour" data-i18n-aria-label="chart.networkAria"></canvas>
             </div>
           </section>
         </div>
@@ -187,30 +187,30 @@
             <p id="storage-summary" class="muted"></p>
           </div>
           <div id="storage-volumes-section" hidden>
-            <h4 class="storage-subtitle" data-i18n="storage.volumes">Volumes</h4>
-            <div id="storage-volumes" class="storage-grid" role="list"></div>
+            <h4 id="storage-volumes-title" class="storage-subtitle" data-i18n="storage.volumes">Volumes</h4>
+            <div id="storage-volumes" class="storage-grid" role="group" aria-labelledby="storage-volumes-title"></div>
           </div>
           <div id="disk-chart-shell" class="storage-chart-shell" hidden>
             <div class="panel-heading">
               <h4 id="disk-title" class="storage-chart-title" data-i18n="chart.diskIo">Disk I/O</h4>
-              <div class="device-picker"><label for="disk-select" class="visually-hidden">Drive</label><select id="disk-select" disabled><option value="">No drives</option></select></div>
+              <div class="device-picker"><label for="disk-select" class="visually-hidden" data-i18n="chart.driveSelect">Drive</label><select id="disk-select" disabled><option value="" data-i18n="chart.noDrives">No drives</option></select></div>
             </div>
-            <ul class="chart-legend" aria-label="Latest disk readings">
-              <li><span class="swatch disk-read" aria-hidden="true"></span>Read <strong id="disk-read">—</strong></li>
-              <li><span class="swatch disk-write" aria-hidden="true"></span>Write <strong id="disk-write">—</strong></li>
+            <ul class="chart-legend" aria-label="Latest disk readings" data-i18n-aria-label="chart.diskReadings">
+              <li><span class="swatch disk-read" aria-hidden="true"></span><span data-i18n="chart.read">Read</span> <strong id="disk-read">—</strong></li>
+              <li><span class="swatch disk-write" aria-hidden="true"></span><span data-i18n="chart.write">Write</span> <strong id="disk-write">—</strong></li>
             </ul>
             <div class="plot">
-              <canvas id="disk-chart" role="img" aria-label="Disk read and write throughput over the selected range"></canvas>
+              <canvas id="disk-chart" role="img" aria-label="Disk read and write throughput over the selected range" data-i18n-aria-label="chart.diskAria"></canvas>
             </div>
           </div>
           <div id="storage-drives-section" hidden>
-            <h4 class="storage-subtitle" data-i18n="storage.physicalDrives">Physical drives</h4>
-            <div id="storage-drives" class="storage-grid" role="list"></div>
+            <h4 id="storage-drives-title" class="storage-subtitle" data-i18n="storage.physicalDrives">Physical drives</h4>
+            <div id="storage-drives" class="storage-grid" role="group" aria-labelledby="storage-drives-title"></div>
             <div id="drive-details" class="drive-details" hidden></div>
           </div>
           <p class="storage-hint muted" data-i18n="storage.hint">Click a volume to chart its read/write; click a drive for full S.M.A.R.T.</p>
         </section>
-        <aside class="detail-sidebar" aria-label="Role metrics and service status">
+        <aside class="detail-sidebar" aria-label="Role metrics and service status" data-i18n-aria-label="side.asideAria">
           <div id="role-panels"></div>
           <div id="hardware-panels"></div>
           <section id="services-panel" class="panel side-panel" aria-labelledby="services-title">
@@ -222,64 +222,64 @@
       </div>
       <section id="role-trends" class="role-trends" aria-labelledby="role-trends-title" hidden>
         <div class="section-heading">
-          <h3 id="role-trends-title">Role history</h3>
+          <h3 id="role-trends-title" data-i18n="side.roleTrends">Role history</h3>
           <p id="role-history-status" class="muted" role="status"></p>
         </div>
         <div class="charts">
           <section id="vm-trend" class="panel chart-panel" aria-labelledby="vm-trend-title" hidden>
             <div class="panel-heading">
-              <h4 id="vm-trend-title">VM CPU usage</h4>
-              <div class="device-picker"><label for="vm-select" class="visually-hidden">Virtual machine</label><select id="vm-select" disabled><option value="">No virtual machines</option></select></div>
+              <h4 id="vm-trend-title" data-i18n="side.vmCpu">VM CPU usage</h4>
+              <div class="device-picker"><label for="vm-select" class="visually-hidden" data-i18n="side.vmSelect">Virtual machine</label><select id="vm-select" disabled><option value="" data-i18n="side.noVms">No virtual machines</option></select></div>
             </div>
-            <p class="empty-message" data-trend-empty>No observations in the last hour.</p>
-            <div class="plot" hidden><canvas id="vm-trend-chart" role="img" aria-label="Selected virtual machine CPU usage over the last hour"></canvas></div>
+            <p class="empty-message" data-trend-empty data-i18n="side.noObservations">No observations in the last hour.</p>
+            <div class="plot" hidden><canvas id="vm-trend-chart" role="img" aria-label="Selected virtual machine CPU usage over the last hour" data-i18n-aria-label="role.vmChartAria"></canvas></div>
           </section>
           <section id="sql-trend" class="panel chart-panel" aria-labelledby="sql-trend-title" hidden>
-            <div class="panel-heading"><h4 id="sql-trend-title">SQL connections</h4></div>
-            <p class="empty-message" data-trend-empty>No observations in the last hour.</p>
-            <div class="plot" hidden><canvas id="sql-trend-chart" role="img" aria-label="SQL Server user connections over the last hour"></canvas></div>
+            <div class="panel-heading"><h4 id="sql-trend-title" data-i18n="side.sqlConnections">SQL connections</h4></div>
+            <p class="empty-message" data-trend-empty data-i18n="side.noObservations">No observations in the last hour.</p>
+            <div class="plot" hidden><canvas id="sql-trend-chart" role="img" aria-label="SQL Server user connections over the last hour" data-i18n-aria-label="role.sqlChartAria"></canvas></div>
           </section>
           <section id="smb-trend" class="panel chart-panel" aria-labelledby="smb-trend-title" hidden>
-            <div class="panel-heading"><h4 id="smb-trend-title">SMB sessions</h4></div>
-            <p class="empty-message" data-trend-empty>No observations in the last hour.</p>
-            <div class="plot" hidden><canvas id="smb-trend-chart" role="img" aria-label="SMB sessions over the last hour"></canvas></div>
+            <div class="panel-heading"><h4 id="smb-trend-title" data-i18n="side.smbSessions">SMB sessions</h4></div>
+            <p class="empty-message" data-trend-empty data-i18n="side.noObservations">No observations in the last hour.</p>
+            <div class="plot" hidden><canvas id="smb-trend-chart" role="img" aria-label="SMB sessions over the last hour" data-i18n-aria-label="role.smbChartAria"></canvas></div>
           </section>
         </div>
       </section>
       </div>
       <div id="hourly-view" role="tabpanel" aria-labelledby="hourly-tab" tabindex="0" hidden>
-        <section class="panel hourly-panel" aria-label="Hourly peaks summary">
+        <section class="panel hourly-panel" aria-label="Hourly peaks summary" data-i18n-aria-label="hourly.panelAria">
           <div class="hourly-toolbar">
             <p id="hourly-timezone" class="muted"></p>
-            <label for="hourly-sort">Sort by
+            <label for="hourly-sort"><span data-i18n="hourly.sortBy">Sort by</span>
               <select id="hourly-sort">
-                <option value="recent">Most recent</option>
-                <option value="peak">Highest CPU peak</option>
-                <option value="duration">Longest above CPU threshold</option>
+                <option value="recent" data-i18n="hourly.sort.recent">Most recent</option>
+                <option value="peak" data-i18n="hourly.sort.peak">Highest CPU peak</option>
+                <option value="duration" data-i18n="hourly.sort.duration">Longest above CPU threshold</option>
               </select>
             </label>
           </div>
-          <p id="hourly-storage-warning" class="notice" role="status" hidden>History storage is unavailable. New summaries are currently held in memory.</p>
+          <p id="hourly-storage-warning" class="notice" role="status" hidden data-i18n="hourly.storageWarning">History storage is unavailable. New summaries are currently held in memory.</p>
           <p id="hourly-status" class="empty-message" role="status"></p>
-          <div id="hourly-tablescroll" class="table-shell hourly-tablescroll" role="region" aria-label="Hourly peaks table" tabindex="0" hidden>
+          <div id="hourly-tablescroll" class="table-shell hourly-tablescroll" role="region" aria-label="Hourly peaks table" data-i18n-aria-label="hourly.tableAria" tabindex="0" hidden>
             <table class="hourly-table">
               <thead>
                 <tr>
-                  <th scope="col">Hour</th>
-                  <th scope="col" class="number">Avg CPU</th>
-                  <th scope="col" class="number">Peak CPU</th>
-                  <th scope="col" class="number">Above CPU threshold</th>
-                  <th scope="col" class="number">Avg RAM</th>
-                  <th scope="col" class="number">Peak RAM</th>
-                  <th scope="col" class="number">Coverage</th>
-                  <th scope="col" class="number">Hottest zone</th>
-                  <th scope="col" class="number">Thermal limiting</th>
+                  <th scope="col" data-i18n="hourly.col.hour">Hour</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.avgCpu">Avg CPU</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.peakCpu">Peak CPU</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.aboveThreshold">Above CPU threshold</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.avgRam">Avg RAM</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.peakRam">Peak RAM</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.coverage">Coverage</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.hottestZone">Hottest zone</th>
+                  <th scope="col" class="number" data-i18n="hourly.col.thermalLimiting">Thermal limiting</th>
                 </tr>
               </thead>
               <tbody id="hourly-rows"></tbody>
             </table>
           </div>
-          <p id="hourly-coverage-note" class="hourly-coverage-note muted" hidden>Durations are estimates based on available samples.</p>
+          <p id="hourly-coverage-note" class="hourly-coverage-note muted" hidden data-i18n="hourly.coverageNote">Durations are estimates based on available samples.</p>
         </section>
       </div>
     </section>
@@ -287,21 +287,21 @@
 
   <dialog id="auth-dialog" class="dialog" aria-labelledby="auth-title">
     <form id="auth-form" class="form-stack" autocomplete="off">
-      <h2 id="auth-title">Sign in</h2>
+      <h2 id="auth-title" data-i18n="dialog.signIn">Sign in</h2>
       <p id="auth-hint" class="muted"></p>
-      <label id="auth-code-field" for="auth-code" hidden>Setup code
+      <label id="auth-code-field" for="auth-code" hidden><span data-i18n="dialog.setupCode">Setup code</span>
         <input id="auth-code" type="text" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
       </label>
-      <label for="auth-name">Name
+      <label for="auth-name"><span data-i18n="dialog.name">Name</span>
         <input id="auth-name" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32">
       </label>
-      <label for="auth-password">Password
+      <label for="auth-password"><span data-i18n="dialog.password">Password</span>
         <input id="auth-password" type="password" autocomplete="current-password" maxlength="128">
       </label>
       <p id="auth-error" class="form-error" role="alert" hidden></p>
       <div class="form-actions">
-        <button id="auth-cancel" class="header-button" type="button">Cancel</button>
-        <button id="auth-submit" class="header-button primary" type="submit">Sign in</button>
+        <button id="auth-cancel" class="header-button" type="button" data-i18n="dialog.cancel">Cancel</button>
+        <button id="auth-submit" class="header-button primary" type="submit" data-i18n="dialog.signIn">Sign in</button>
       </div>
     </form>
   </dialog>
@@ -310,15 +310,15 @@
     <form method="dialog" class="confirm-form">
       <p id="confirm-message"></p>
       <div class="inline-form">
-        <button type="submit" value="cancel" class="header-button" id="confirm-cancel">Cancel</button>
-        <button type="submit" value="ok" class="header-button danger" id="confirm-ok">Confirm</button>
+        <button type="submit" value="cancel" class="header-button" id="confirm-cancel" data-i18n="dialog.cancel">Cancel</button>
+        <button type="submit" value="ok" class="header-button danger" id="confirm-ok" data-i18n="dialog.confirm">Confirm</button>
       </div>
     </form>
   </dialog>
   <dialog id="manage-dialog" class="dialog wide" aria-labelledby="manage-title">
     <div class="dialog-heading">
-      <h2 id="manage-title">Manage</h2>
-      <button id="manage-close" class="header-button" type="button">Close</button>
+      <h2 id="manage-title" data-i18n="dialog.manage">Manage</h2>
+      <button id="manage-close" class="header-button" type="button" data-i18n="dialog.close">Close</button>
     </div>
     <p id="manage-error" class="form-error" role="alert" hidden></p>
     <div id="manage-body"></div>
@@ -331,7 +331,7 @@
           <span class="card-identity">
             <span class="hostname"></span>
             <span class="role muted"></span>
-            <span class="update-badge" hidden>Update available</span>
+            <span class="update-badge" hidden data-i18n="overview.updateAvailable">Update available</span>
           </span>
           <span class="badge"></span>
         </span>
