@@ -20,6 +20,8 @@ internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pendi
     Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null);
 internal sealed record ErrorMessage(string Error,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
+/// <param name="Hours">24 or 168; without it the mute lasts until the alert clears.</param>
+internal sealed record MuteRequest(string? Id, int? Hours = null);
 internal sealed record PingRequest(string? Name, string? Address);
 internal sealed record InstallCodeReply(string Code);
 internal sealed record AgentSetupReply(string Version);
@@ -221,8 +223,30 @@ internal static class AdminApi
             return Results.Json(created, HubJson.Context.PingTarget, statusCode: StatusCodes.Status201Created);
         });
 
-        admin.MapDelete("/ping/{id}", (string id, PingTargets targets) =>
-            targets.Remove(id) ? Results.NoContent() : Error("That target is not on the list.", StatusCodes.Status404NotFound));
+        admin.MapDelete("/ping/{id}", (string id, PingTargets targets, NodeStore store) =>
+        {
+            if (!targets.Remove(id))
+                return Error("That target is not on the list.", StatusCodes.Status404NotFound);
+            store.DropUnwatchedAlerts(targets.All.Select(target => PingWorker.AlertId(target.Id)));
+            return Results.NoContent();
+        });
+
+        // Alert ids contain slashes, so they travel in the body.
+        admin.MapPost("/alerts/mute", async (HttpContext context, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.MuteRequest);
+            if (request is not { Id: { } id, Hours: null or 24 or 168 })
+                return Error("Mute an alert for one day, seven days or until it clears.");
+            return store.MuteAlert(id, request.Hours is { } hours ? TimeSpan.FromHours(hours) : null)
+                ? Results.NoContent() : Error("That alert is no longer active.", StatusCodes.Status404NotFound);
+        });
+
+        admin.MapPost("/alerts/unmute", async (HttpContext context, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.MuteRequest);
+            return request?.Id is { } id && store.UnmuteAlert(id)
+                ? Results.NoContent() : Error("That alert is not muted.", StatusCodes.Status404NotFound);
+        });
 
         admin.MapPut("/machines/{name}/alerts", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
         {

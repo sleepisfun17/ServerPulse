@@ -25,17 +25,29 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
 
     public AlertOptions Options => _options;
 
-    public void SetOptions(AlertOptions options) => _options = options;
+    /// <summary>Applies new levels. True when an active offline alert was dropped because this computer may now be off.</summary>
+    public bool SetOptions(AlertOptions options)
+    {
+        _options = options;
+        return !options.OfflineAlert && _active.Remove((Offline, null));
+    }
+
+    /// <summary>Takes over the alerts that were active before the Hub restarted, so they are neither lost nor raised again.</summary>
+    public void Restore(IEnumerable<ActiveAlert> alerts)
+    {
+        foreach (var alert in alerts)
+            _active[(alert.Type, alert.Subject?.ToUpperInvariant())] = alert;
+    }
 
     public IEnumerable<ActiveAlert> Active => _active.Values;
 
-    public void OnAvailability(bool offline, bool reportOffline, DateTimeOffset utc, List<AlertTransition> transitions)
+    public void OnAvailability(bool offline, bool reportOffline, DateTimeOffset utc, List<AlertTransition> transitions, DateTimeOffset? lastSeen = null)
     {
         if (offline)
         {
             BreakContinuity();
-            if (reportOffline)
-                SetActive(Offline, null, true, utc, transitions);
+            if (reportOffline && _options.OfflineAlert)
+                SetActive(Offline, null, true, utc, transitions, lastSeen);
         }
         else
         {
@@ -191,7 +203,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
     }
 
     private void SetActive(string type, string? subject, bool raised, DateTimeOffset utc,
-        List<AlertTransition> transitions)
+        List<AlertTransition> transitions, DateTimeOffset? since = null)
     {
         var key = (type, subject?.ToUpperInvariant());
         if (raised)
@@ -199,7 +211,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
             if (_active.ContainsKey(key))
                 return;
             var id = $"{hostname}/{type}/{key.Item2}";
-            var alert = new ActiveAlert(id, hostname, type, subject, utc);
+            var alert = new ActiveAlert(id, hostname, type, subject, since ?? utc);
             _active.Add(key, alert);
             transitions.Add(new AlertTransition("raised", alert, utc));
         }
@@ -212,4 +224,5 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
 
 internal sealed record ActiveAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset StartedAtUtc);
 
-internal sealed record AlertTransition(string Action, ActiveAlert Alert, DateTimeOffset OccurredAtUtc);
+/// <param name="Name">The name people know the computer by, for notifications.</param>
+internal sealed record AlertTransition(string Action, ActiveAlert Alert, DateTimeOffset OccurredAtUtc, string? Name = null);

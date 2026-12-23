@@ -12,7 +12,7 @@ document.addEventListener("themechange", () => {
   button.setAttribute("aria-label", t(`header.theme.${next}`));
 });
 import { createOperations } from "./operations.js";
-import { startAccess, sessionStillValid, isAdminSession, openAlertLevels } from "./access.js";
+import { startAccess, sessionStillValid, isAdminSession, openAlertLevels, muteAlert, unmuteAlert } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 import { startPing } from "./ping.js";
 import { syncKeyed } from "./ui.js";
@@ -600,6 +600,28 @@ function hardwareRow(title, valueText, bar, details) {
   return row;
 }
 
+/** The current value behind an active alert and the level it is measured against, or nothing when there is no number to show. */
+function alertReading(alert) {
+  const node = nodes.get(alert.hostname);
+  const latest = node?.latest;
+  if (!latest) return "";
+  const limits = node.alertLevels ?? thresholds;
+  const drive = latest.physicalDisks?.find((disk) => `${disk.name} #${disk.id}` === alert.subject);
+  const solid = drive && (drive.mediaType === "SSD" || drive.mediaType === "SCM" || drive.interface === "NVMe");
+  const celsius = (value) => `${decimal.format(value)} °C`;
+  const [value, limit, format] = {
+    highCpu: [latest.cpu?.usagePercent, limits.cpuPercent, percent],
+    highMemory: [latest.memory?.usedPercent, limits.memoryPercent, percent],
+    driveCapacity: [latest.disks?.find((disk) => disk.drive === alert.subject)?.usedPercent, limits.drivePercent, percent],
+    cpuTemperature: [cpuTemperature(latest)?.celsius, limits.cpuTemperature, celsius],
+    gpuTemperature: [latest.gpus?.find((gpu) => gpu.name === alert.subject)?.temperatureCelsius, limits.gpuTemperature, celsius],
+    driveTemperature: [drive?.temperatureCelsius, solid ? limits.ssdTemperature : limits.hddTemperature, celsius],
+    driveWear: [drive?.wearPercent, null, percent]
+  }[alert.type] ?? [];
+  if (!Number.isFinite(value)) return "";
+  return Number.isFinite(limit) ? t("alerts.reading", { value: format(value), limit: format(limit) }) : format(value);
+}
+
 function healthBadge(health) {
   const label = { Healthy: t("status.healthy"), Warning: t("status.warning"), Unhealthy: t("status.unhealthy") }[health] ?? t("status.unknown");
   const badge = element("span", "badge", label);
@@ -924,6 +946,7 @@ function queueRender(renderChartsToo) {
     layoutNodeCards(ordered);
     applyNodeFilter();
     const showDetail = view === "node";
+    if (!showDetail) operations.renderAlerts();
     byId("overview-view").hidden = showDetail;
     const selected = showDetail ? nodes.get(selectedHostname) : null;
     if (selected) renderDetail(selected);
@@ -1294,7 +1317,7 @@ function trimHistory() {
   }
 }
 
-const operations = createOperations({ selectNode, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, labelOf, liveGap: gapMs });
+const operations = createOperations({ selectNode, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, labelOf, readingOf: alertReading, isAdmin: isAdminSession, mute: muteAlert, unmute: unmuteAlert, liveGap: gapMs });
 let stream;
 function connect() {
   stream?.close();
@@ -1313,16 +1336,14 @@ function connect() {
       card.remove();
       cards.delete(hostname);
     }
-    operations.setSnapshot(data.activeAlerts);
+    operations.setSnapshot(data.alerts);
     trimHistory();
     setConnection("live", t("header.live"));
     queueRender(true);
   });
   stream.addEventListener("sample", (event) => {
     const { node, point } = JSON.parse(event.data);
-    const statusChanged = nodes.get(node.hostname)?.status !== node.status;
     nodes.set(node.hostname, node);
-    if (statusChanged) operations.updateAlertReadings(node.hostname);
     const points = history.get(node.hostname) ?? [];
     if (points.at(-1)?.receivedAtUtc === point.receivedAtUtc) points.pop();
     points.push(point);
@@ -1332,12 +1353,11 @@ function connect() {
   });
   stream.addEventListener("status", (event) => {
     const { node } = JSON.parse(event.data);
-    const statusChanged = nodes.get(node.hostname)?.status !== node.status;
     nodes.set(node.hostname, node);
-    if (statusChanged) operations.updateAlertReadings(node.hostname);
     queueRender(false);
   });
-  stream.addEventListener("alert", (event) => operations.handleAlert(JSON.parse(event.data)));
+  stream.addEventListener("alert", (event) => operations.announceAlert(JSON.parse(event.data)));
+  stream.addEventListener("alerts", (event) => operations.setAlerts(JSON.parse(event.data)));
   stream.addEventListener("roster", connect);
   stream.addEventListener("error", async () => {
     setConnection("reconnecting", t("header.reconnecting"));

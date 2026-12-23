@@ -152,12 +152,13 @@ public class DiscordNotifierTests
         var handler = new RecordingNotifier();
         var clock = new FakeTimeProvider(TestData.Start);
         var store = new NodeStore(new Dictionary<string, string> { ["NODE-A"] = "General" }, clock,
-            NullLogger<NodeStore>.Instance, notifier: handler);
+            NullLogger<NodeStore>.Instance, notifier: handler, displayNames: new Dictionary<string, string?> { ["NODE-A"] = "Main PC" });
 
-        clock.Advance(TimeSpan.FromSeconds(60));
+        clock.Advance(TimeSpan.FromSeconds(120));
         store.Sweep(heartbeat: false);
 
-        Assert.Equal("nodeOffline", Assert.Single(handler.Transitions).Alert.Type);
+        var transition = Assert.Single(handler.Transitions);
+        Assert.Equal(("nodeOffline", "Main PC"), (transition.Alert.Type, transition.Name));
     }
 
     private sealed class RecordingNotifier : IAlertNotifier

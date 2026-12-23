@@ -109,11 +109,11 @@ Everything here is read without extra installs unless marked optional. Each coll
 
 #### 2.6 Alerts and notifications
 
-Decided 2026-12-19: only per-machine alert levels (done) and Discord are in 3.0.0. The other channels (ntfy, Telegram, email, webhook, Send test buttons) and the alert history list are postponed until the user needs them; nothing else depends on them.
+Decided 2026-12-19: only per-machine alert levels (done) and Discord are in 3.0.0. The other channels (ntfy, Telegram, email, webhook, Send test buttons) and the alert history list are postponed until the user needs them; nothing else depends on them. The alert history, muting, per-computer offline alerts and ping alerts on the dashboard were built in 3.4.0; the other channels are still open.
 
 - Per-machine thresholds, edited in the UI, with defaults: CPU, memory, each drive, GPU use, temperatures (any source), disk health and wear, page file, bandwidth, services, offline.
 - Notification channels: Discord (already there), ntfy, Telegram, email (SMTP), and a generic webhook. Each has a "Send test" button and secrets stored like passwords (never logged, never sent back to the browser).
-- An alert history list with how long each alert lasted.
+- An alert history list with how long each alert lasted (done in 3.4.0).
 
 #### 2.7 Updates from the Hub
 

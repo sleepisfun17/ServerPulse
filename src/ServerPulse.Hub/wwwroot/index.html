@@ -64,19 +64,25 @@
         <p id="filter-status" class="muted" role="status"></p>
         <button id="layout-toggle" class="header-button" type="button" aria-pressed="false" data-i18n="overview.layout.list">List view</button>
       </div>
+      <section id="active-alerts-panel" class="panel active-alerts-panel" aria-labelledby="active-alerts-title" hidden>
+        <h2 id="active-alerts-title"></h2>
+        <ul id="active-alerts" class="alert-list"></ul>
+        <button id="active-alerts-more" class="header-button" type="button" hidden></button>
+        <details id="muted-alerts" hidden>
+          <summary id="muted-alerts-title"></summary>
+          <ul id="muted-alert-list" class="alert-list"></ul>
+        </details>
+      </section>
       <div id="node-cards" class="node-grid" aria-label="Select a server" data-i18n-aria-label="overview.gridAria"></div>
     </section>
 
     <section id="alerts-panel" class="panel alerts-panel" aria-labelledby="alerts-title" hidden>
       <div class="panel-heading">
-        <h2 id="alerts-title" data-i18n="alerts.title">Alerts</h2>
+        <h2 id="alerts-title" data-i18n="alerts.history">Alert history</h2>
         <p id="alerts-status" class="muted"></p>
       </div>
-      <ul id="active-alerts" class="alert-list" aria-label="Active alerts" data-i18n-aria-label="alerts.activeAria"></ul>
-      <details id="recent-recoveries" hidden>
-        <summary data-i18n="alerts.recentRecoveries">Recent recoveries</summary>
-        <ul id="recovered-alerts" class="alert-list" aria-label="Recent recoveries" data-i18n-aria-label="alerts.recentRecoveries"></ul>
-      </details>
+      <ul id="alert-history" class="alert-list" aria-labelledby="alerts-title"></ul>
+      <button id="alert-history-more" class="header-button" type="button" hidden></button>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
     <section id="ping-panel" class="panel ping-panel" aria-labelledby="ping-title" hidden>
@@ -312,6 +318,19 @@
       <div class="inline-form">
         <button type="submit" value="cancel" class="header-button" id="confirm-cancel" data-i18n="dialog.cancel">Cancel</button>
         <button type="submit" value="ok" class="header-button danger" id="confirm-ok" data-i18n="dialog.confirm">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="mute-dialog" class="dialog" aria-labelledby="mute-title" aria-describedby="mute-hint">
+    <form method="dialog" class="confirm-form">
+      <h2 id="mute-title" data-i18n="alerts.muteTitle">Mute this alert</h2>
+      <p id="mute-name"></p>
+      <p id="mute-hint" class="muted quiet-detail" data-i18n="alerts.muteHint">A muted alert sends no notifications and moves to the muted list.</p>
+      <div class="mute-choices">
+        <button type="submit" value="24" class="header-button" data-i18n="alerts.muteDay">1 day</button>
+        <button type="submit" value="168" class="header-button" data-i18n="alerts.muteWeek">7 days</button>
+        <button type="submit" value="clear" class="header-button" data-i18n="alerts.muteUntilClear">Until it clears</button>
+        <button type="submit" value="" class="header-button" data-i18n="dialog.cancel">Cancel</button>
       </div>
     </form>
   </dialog>

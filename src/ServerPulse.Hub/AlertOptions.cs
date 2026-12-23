@@ -2,7 +2,12 @@ namespace ServerPulse.Hub;
 
 internal sealed class AlertOptions
 {
+    /// <summary>The dashboard shows a computer as offline after this time.</summary>
     public int OfflineAfterSeconds { get; set; } = 15;
+    /// <summary>An offline computer raises an alert after this time, long enough for a restart or an Agent update.</summary>
+    public int OfflineAlertAfterSeconds { get; set; } = 120;
+    /// <summary>Set per computer: false for one that is often switched off.</summary>
+    internal bool OfflineAlert { get; set; } = true;
     public int StartupGraceSeconds { get; set; } = 60;
     public SustainedAlertOptions Cpu { get; set; } = new() { RaisePercent = 85, ClearPercent = 80 };
     public CapacityAlertOptions Drive { get; set; } = new() { RaisePercent = 85, ClearPercent = 80 };
@@ -19,6 +24,8 @@ internal sealed class AlertOptions
     public AlertOptions Clone() => new()
     {
         OfflineAfterSeconds = OfflineAfterSeconds,
+        OfflineAlertAfterSeconds = OfflineAlertAfterSeconds,
+        OfflineAlert = OfflineAlert,
         StartupGraceSeconds = StartupGraceSeconds,
         Cpu = new SustainedAlertOptions { RaisePercent = Cpu.RaisePercent, ClearPercent = Cpu.ClearPercent, RaiseAfterSeconds = Cpu.RaiseAfterSeconds, ClearAfterSeconds = Cpu.ClearAfterSeconds },
         Drive = new CapacityAlertOptions { RaisePercent = Drive.RaisePercent, ClearPercent = Drive.ClearPercent },
@@ -37,6 +44,7 @@ internal sealed class AlertOptions
         var result = Clone();
         if (thresholds is null)
             return result;
+        result.OfflineAlert = thresholds.OfflineAlert ?? true;
         Set(result.Cpu, thresholds.CpuRaisePercent);
         Set(result.Memory, thresholds.MemoryRaisePercent);
         Set(result.Drive, thresholds.DriveRaisePercent);
@@ -67,6 +75,8 @@ internal sealed class AlertOptions
     {
         if (OfflineAfterSeconds < 2)
             throw new InvalidOperationException("Hub:Alerts:OfflineAfterSeconds must be at least 2.");
+        if (OfflineAlertAfterSeconds < 0)
+            throw new InvalidOperationException("Hub:Alerts:OfflineAlertAfterSeconds cannot be negative.");
         if (StartupGraceSeconds < 0)
             throw new InvalidOperationException("Hub:Alerts:StartupGraceSeconds cannot be negative.");
         ValidateSustained(Cpu, "Cpu");
@@ -107,7 +117,8 @@ internal sealed class AlertOptions
 }
 
 internal sealed record AlertThresholds(double? CpuRaisePercent, double? MemoryRaisePercent, double? DriveRaisePercent,
-    double? CpuTemperatureCelsius = null, double? GpuTemperatureCelsius = null, double? DriveTemperatureCelsius = null)
+    double? CpuTemperatureCelsius = null, double? GpuTemperatureCelsius = null, double? DriveTemperatureCelsius = null,
+    bool? OfflineAlert = null)
 {
     public static bool IsValid(AlertThresholds? value) => value is null ||
         new[] { value.CpuRaisePercent, value.MemoryRaisePercent, value.DriveRaisePercent }

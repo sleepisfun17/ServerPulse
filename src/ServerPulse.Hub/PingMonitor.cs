@@ -132,7 +132,7 @@ internal sealed class PingTargets
 
 /// <summary>Pings every target in turn, remembers the last hour in memory, stores one-minute history and raises one alert per outage.</summary>
 internal sealed class PingWorker(PingTargets targets, PingOptions options, TimeProvider clock, IAlertNotifier notifier,
-    ILogger<PingWorker> logger, HistoryStore? history = null) : BackgroundService
+    ILogger<PingWorker> logger, HistoryStore? history = null, AlertCenter? alerts = null) : BackgroundService
 {
     internal int Rounds { get; init; } = 3;
     internal int TimeoutMilliseconds { get; init; } = 1000;
@@ -201,7 +201,12 @@ internal sealed class PingWorker(PingTargets targets, PingOptions options, TimeP
         lock (_gate)
         {
             if (!_tracks.TryGetValue(target.Id, out var track))
+            {
                 _tracks[target.Id] = track = new Track();
+                // An outage that began before the Hub restarted is not reported a second time.
+                if (alerts?.Find(AlertId(target.Id)) is { } ongoing)
+                    (track.AlertRaised, track.DownSince) = (true, ongoing.StartedAtUtc);
+            }
             track.Latency = latency;
             track.Loss = loss;
             track.Checked = now;
@@ -229,12 +234,15 @@ internal sealed class PingWorker(PingTargets targets, PingOptions options, TimeP
             }
         }
         history?.RecordValues("ping", now, [($"ping:{target.Id}:ms", latency), ($"ping:{target.Id}:loss", loss)]);
-        if (transition is not null)
+        // The target can be removed while its answer is awaited.
+        if (transition is not null && targets.All.Any(current => current.Id == target.Id))
             notifier.Enqueue(transition);
     }
 
     private static ActiveAlert Alert(PingTarget target, DateTimeOffset since) =>
-        new($"ping/{target.Id}", $"Ping {target.Name}", "pingDown", target.Address, since);
+        new(AlertId(target.Id), target.Name, AlertCenter.PingType, target.Address, since);
+
+    public static string AlertId(string targetId) => $"ping/{targetId}";
 
     private async Task<(double? Latency, double Loss)> MeasureAsync(PingTarget target, CancellationToken cancellationToken)
     {

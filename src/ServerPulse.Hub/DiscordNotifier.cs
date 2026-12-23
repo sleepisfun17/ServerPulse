@@ -153,7 +153,7 @@ internal sealed class DiscordNotifier(Uri webhook, HttpMessageHandler handler, T
         var alert = transition.Alert;
         var name = alert.Type switch
         {
-            "nodeOffline" => "Node offline",
+            "nodeOffline" => "Offline",
             "highCpu" => "High CPU",
             "highMemory" => "High memory",
             "driveCapacity" => "Drive capacity",
@@ -163,10 +163,10 @@ internal sealed class DiscordNotifier(Uri webhook, HttpMessageHandler handler, T
             "driveTemperature" => "High drive temperature",
             "driveHealth" => "Drive health problem",
             "driveWear" => "Drive wear high",
-            "pingDown" => "Ping target down",
+            "pingDown" => "Not answering",
             _ => alert.Type
         };
-        var title = $"{alert.Hostname}: {name} {transition.Action}";
+        var title = $"{transition.Name ?? alert.Hostname}: {name} {transition.Action}";
         return new DiscordEmbed(title.Length <= 256 ? title : title[..256],
             transition.Action == "raised" ? Red : Green,
             [

@@ -4,7 +4,8 @@ using ServerPulse.Contracts;
 namespace ServerPulse.Hub;
 
 internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, TimeProvider clock, ILogger<NodeStore> logger,
-    AlertOptions? alertOptions = null, IAlertNotifier? notifier = null, IReadOnlyDictionary<string, string?>? displayNames = null, IMetricHistory? history = null)
+    AlertOptions? alertOptions = null, IAlertNotifier? notifier = null, IReadOnlyDictionary<string, string?>? displayNames = null, IMetricHistory? history = null,
+    AlertCenter? alertCenter = null)
 {
     private static readonly TimeSpan Retention = TimeSpan.FromHours(1);
     private const int MaxClients = 32;
@@ -13,10 +14,12 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     private readonly AlertOptions _options = alertOptions ?? new();
     private readonly TimeSpan _offlineAfter = TimeSpan.FromSeconds((alertOptions ?? new()).OfflineAfterSeconds);
     private readonly TimeSpan _startupGrace = TimeSpan.FromSeconds((alertOptions ?? new()).StartupGraceSeconds);
+    private readonly TimeSpan _offlineAlertAfter = TimeSpan.FromSeconds((alertOptions ?? new()).OfflineAlertAfterSeconds);
+    private readonly AlertCenter _alerts = alertCenter ?? new AlertCenter(null, logger);
     private readonly object _gate = new();
     private readonly long _startedAt = clock.GetTimestamp();
     private readonly Dictionary<string, Node> _nodes = roster.ToDictionary(
-        entry => entry.Key, entry => new Node(entry.Key, entry.Value, clock, alertOptions) { DisplayName = displayNames?.GetValueOrDefault(entry.Key) },
+        entry => entry.Key, entry => new Node(entry.Key, entry.Value, clock, alertOptions, alertCenter?.ActiveOf(entry.Key)) { DisplayName = displayNames?.GetValueOrDefault(entry.Key) },
         StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<Channel<DashboardEvent>> _clients = [];
     private long _historyRevision;
@@ -64,9 +67,13 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     {
         lock (_gate)
         {
-            if (_nodes.TryGetValue(hostname, out var node))
-                node.Alerts.SetOptions(_options.WithThresholds(thresholds));
+            if (_nodes.TryGetValue(hostname, out var node) && node.Alerts.SetOptions(_options.WithThresholds(thresholds)))
+            {
+                _alerts.Drop((host, type, _) => type == "nodeOffline" && host.Equals(node.Hostname, StringComparison.OrdinalIgnoreCase));
+                BroadcastAlertState();
+            }
         }
+        _alerts.Save();
     }
 
     public void SetDisplayName(string hostname, string? displayName) => UpdateMetadata(hostname, displayName, null, updateGroup: false);
@@ -105,13 +112,64 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         lock (_gate)
         {
             if (_nodes.Remove(hostname))
+            {
+                _alerts.Drop((host, type, _) => type != AlertCenter.PingType && host.Equals(hostname, StringComparison.OrdinalIgnoreCase));
                 Broadcast(new DashboardEvent("roster"));
+            }
         }
+        _alerts.Save();
+    }
+
+    /// <summary>Records an alert of a network check and tells everyone about it.</summary>
+    public void Publish(AlertTransition transition)
+    {
+        List<AlertTransition> transitions = [transition];
+        HashSet<AlertTransition> silent;
+        lock (_gate)
+            silent = BroadcastAlerts(transitions);
+        WriteAlertsToLog(transitions, silent);
+    }
+
+    public bool MuteAlert(string id, TimeSpan? duration)
+    {
+        lock (_gate)
+        {
+            if (!_alerts.Mute(id, duration is { } length ? clock.GetUtcNow() + length : null))
+                return false;
+            BroadcastAlertState();
+        }
+        _alerts.Save();
+        return true;
+    }
+
+    public bool UnmuteAlert(string id)
+    {
+        lock (_gate)
+        {
+            if (!_alerts.Unmute(id))
+                return false;
+            BroadcastAlertState();
+        }
+        _alerts.Save();
+        return true;
+    }
+
+    /// <summary>Forgets the alerts of network checks and computers that no longer exist.</summary>
+    public void DropUnwatchedAlerts(IEnumerable<string> pingAlertIds)
+    {
+        var pings = pingAlertIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        lock (_gate)
+        {
+            if (_alerts.Drop((host, type, id) => type == AlertCenter.PingType ? !pings.Contains(id) : !_nodes.ContainsKey(host)))
+                BroadcastAlertState();
+        }
+        _alerts.Save();
     }
 
     public bool Ingest(MetricSample sample)
     {
         List<AlertTransition> transitions = [];
+        HashSet<AlertTransition> silent;
         DateTimeOffset receivedAtForHistory;
         string historyHost;
         lock (_gate)
@@ -139,9 +197,9 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             node.History.Add(new ReceivedSample(now, sample, point, roles), clock.TimestampFrequency);
             node.Alerts.OnSample(sample, continuous, now, receivedAt, transitions);
             Broadcast(new DashboardEvent("sample", View(node, now), point));
-            BroadcastAlerts(transitions);
+            silent = BroadcastAlerts(transitions);
         }
-        WriteAlertsToLog(transitions);
+        WriteAlertsToLog(transitions, silent);
         history?.Record(historyHost, receivedAtForHistory, sample);
         return true;
     }
@@ -229,10 +287,10 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             });
             var nodes = SnapshotNodes(clock.GetTimestamp());
             var history = _nodes.ToDictionary(entry => entry.Key, entry => entry.Value.History.ChartPoints());
-            var alerts = _nodes.Values.SelectMany(node => node.Alerts.Active).ToArray();
+            var alerts = _alerts.State;
             _clients.Add(events);
             var thresholds = DashboardThresholds.From(_options);
-            return new DashboardSubscription(new DashboardSnapshot(nodes, history, clock.GetUtcNow(), alerts, thresholds), events);
+            return new DashboardSubscription(new DashboardSnapshot(nodes, history, clock.GetUtcNow(), alerts.Active, thresholds, alerts), events);
         }
     }
 
@@ -248,6 +306,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     public void Sweep(bool heartbeat)
     {
         List<AlertTransition> transitions = [];
+        HashSet<AlertTransition> silent;
+        List<AlertTransition> unmuted = [];
         lock (_gate)
         {
             var now = clock.GetTimestamp();
@@ -266,16 +326,26 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
                 node.WasLatestRetained = latestRetained;
                 if (offline)
                 {
-                    var report = node.LastSeenTimestamp is not null || clock.GetElapsedTime(_startedAt, now) >= _startupGrace;
-                    node.Alerts.OnAvailability(true, report, utc, transitions);
+                    // A computer not seen since the Hub started gets the startup grace as well.
+                    var silentFor = clock.GetElapsedTime(node.LastSeenTimestamp ?? _startedAt, now);
+                    var report = silentFor >= _offlineAlertAfter && (node.LastSeenTimestamp is not null || silentFor >= _startupGrace);
+                    node.Alerts.OnAvailability(true, report, utc, transitions, node.LastSeenUtc);
                 }
             }
 
-            BroadcastAlerts(transitions);
+            silent = BroadcastAlerts(transitions);
+            if (_alerts.ExpireMutes(utc) is { } stillActive)
+            {
+                // The problem outlasted its mute, so it counts as news again.
+                unmuted.AddRange(stillActive.Select(alert => Named(new AlertTransition("raised", alert, utc))));
+                BroadcastAlertState();
+            }
             if (heartbeat)
                 Broadcast(DashboardEvent.Heartbeat);
         }
-        WriteAlertsToLog(transitions);
+        WriteAlertsToLog(transitions, silent);
+        foreach (var transition in unmuted)
+            notifier?.Enqueue(transition);
     }
 
     private NodeStatus[] SnapshotNodes(long now)
@@ -314,17 +384,35 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         }
     }
 
-    private void BroadcastAlerts(List<AlertTransition> transitions)
+    /// <summary>Records and broadcasts alerts inside the lock. Returns the muted ones, which must not be sent as notifications.</summary>
+    private HashSet<AlertTransition> BroadcastAlerts(List<AlertTransition> transitions)
     {
-        foreach (var transition in transitions)
+        HashSet<AlertTransition> silent = [];
+        for (var index = 0; index < transitions.Count; index++)
+        {
+            var transition = transitions[index] = Named(transitions[index]);
+            if (!_alerts.Apply(transition))
+                silent.Add(transition);
             Broadcast(new DashboardEvent("alert", Alert: transition));
+        }
+        if (transitions.Count > 0)
+            BroadcastAlertState();
+        return silent;
     }
 
-    private void WriteAlertsToLog(List<AlertTransition> transitions)
+    private void BroadcastAlertState() => Broadcast(new DashboardEvent("alerts", Alerts: _alerts.State));
+
+    private AlertTransition Named(AlertTransition transition) =>
+        transition.Alert.Type != AlertCenter.PingType && _nodes.TryGetValue(transition.Alert.Hostname, out var node)
+            ? transition with { Name = node.DisplayName ?? node.FullName ?? node.Hostname } : transition;
+
+    private void WriteAlertsToLog(List<AlertTransition> transitions, HashSet<AlertTransition> silent)
     {
+        _alerts.Save();
         foreach (var transition in transitions)
         {
-            notifier?.Enqueue(transition);
+            if (!silent.Contains(transition))
+                notifier?.Enqueue(transition);
             var alert = transition.Alert;
             var raised = transition.Action == "raised";
             try
@@ -342,7 +430,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         }
     }
 
-    private sealed class Node(string hostname, string initialRole, TimeProvider clock, AlertOptions? alertOptions)
+    private sealed class Node(string hostname, string initialRole, TimeProvider clock, AlertOptions? alertOptions, ActiveAlert[]? savedAlerts = null)
     {
         public string Hostname { get; } = hostname;
         public string Role { get; set; } = initialRole;
@@ -357,7 +445,13 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         public SampleRing History { get; } = new();
         public HourlyHistory Hourly { get; } = new((alertOptions ?? new()).Cpu.RaisePercent);
         public RoleHistoryObservations Roles { get; } = new();
-        public NodeAlerts Alerts { get; } = new(hostname, clock, alertOptions?.Clone());
+        public NodeAlerts Alerts { get; } = Restored(new NodeAlerts(hostname, clock, alertOptions?.Clone()), savedAlerts);
+
+        private static NodeAlerts Restored(NodeAlerts alerts, ActiveAlert[]? saved)
+        {
+            alerts.Restore(saved ?? []);
+            return alerts;
+        }
     }
 
     private sealed record ReceivedSample(long Timestamp, MetricSample Sample, ChartPoint Point, RoleObservations Roles);

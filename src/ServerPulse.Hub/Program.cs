@@ -120,6 +120,8 @@ else
     builder.Services.AddSingleton<IAlertNotifier>(provider => provider.GetRequiredService<DiscordNotifier>());
     builder.Services.AddHostedService(provider => provider.GetRequiredService<DiscordNotifier>());
 }
+var pingOptions = builder.Configuration.GetSection("Hub:Ping").Get<PingOptions>() ?? new PingOptions();
+pingOptions.Validate();
 var historyOptions = builder.Configuration.GetSection("Hub:History").Get<HistoryOptions>() ?? new HistoryOptions();
 historyOptions.Validate();
 if (historyOptions.Enabled)
@@ -129,10 +131,12 @@ if (historyOptions.Enabled)
     builder.Services.AddSingleton<IMetricHistory>(provider => provider.GetRequiredService<HistoryStore>());
     builder.Services.AddHostedService<HistoryDatabaseWorker>();
 }
+builder.Services.AddSingleton(provider => new AlertCenter(Path.Combine(dataPath, "alerts.json"), provider.GetRequiredService<ILogger<AlertCenter>>()));
 builder.Services.AddSingleton(provider =>
 {
     var store = new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
-        provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames, provider.GetService<IMetricHistory>());
+        provider.GetRequiredService<ILogger<NodeStore>>(), alertOptions, provider.GetRequiredService<IAlertNotifier>(), displayNames, provider.GetService<IMetricHistory>(),
+        provider.GetRequiredService<AlertCenter>());
     foreach (var (name, thresholds) in alertThresholds)
         store.SetAlertThresholds(name, thresholds);
     var savedMachines = provider.GetRequiredService<MachineRegistry>().Machines;
@@ -146,6 +150,7 @@ builder.Services.AddSingleton(provider =>
     }
     if (savedOrders.Count > 0)
         store.SetSortOrders(savedOrders);
+    store.DropUnwatchedAlerts(pingOptions.Enabled ? provider.GetRequiredService<PingTargets>().All.Select(target => PingWorker.AlertId(target.Id)) : []);
     return store;
 });
 var historyPath = builder.Configuration["Hub:HistoryPath"];
@@ -164,13 +169,11 @@ builder.Services.AddSingleton(provider =>
     return new UpdateService(client, updateOptions, dataPath, provider.GetRequiredService<TimeProvider>(), version);
 });
 builder.Services.AddHostedService<UpdateCheckWorker>();
-var pingOptions = builder.Configuration.GetSection("Hub:Ping").Get<PingOptions>() ?? new PingOptions();
-pingOptions.Validate();
 builder.Services.AddSingleton(pingOptions);
 builder.Services.AddSingleton(new PingTargets(Path.Combine(dataPath, "ping-targets.json")));
 builder.Services.AddSingleton<PingWorker>(provider => new PingWorker(provider.GetRequiredService<PingTargets>(), pingOptions,
-    provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<IAlertNotifier>(), provider.GetRequiredService<ILogger<PingWorker>>(),
-    provider.GetService<HistoryStore>()));
+    provider.GetRequiredService<TimeProvider>(), new StoreAlertNotifier(provider.GetRequiredService<NodeStore>()), provider.GetRequiredService<ILogger<PingWorker>>(),
+    provider.GetService<HistoryStore>(), provider.GetRequiredService<AlertCenter>()));
 builder.Services.AddHostedService(provider => provider.GetRequiredService<PingWorker>());
 
 var app = builder.Build();

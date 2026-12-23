@@ -1,9 +1,12 @@
 import { timeFormat } from "./clock.js";
 import { t } from "./i18n.js";
+import { syncKeyed } from "./ui.js";
 const byId = (id) => document.getElementById(id);
 
 const hourMs = 60 * 60 * 1000;
 const slowSampleGapMs = 60 * 1000;
+const activeShown = 4;
+const historyShown = 5;
 const dayLabel = timeFormat({ month: "short", day: "numeric" });
 const minuteLabel = timeFormat({ hour: "2-digit", minute: "2-digit" });
 const offsetLabel = timeFormat({ hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" });
@@ -22,7 +25,8 @@ const alertTypes = {
   gpuTemperature: () => t("alerts.type.gpuTemperature"),
   driveTemperature: () => t("alerts.type.driveTemperature"),
   driveHealth: () => t("alerts.type.driveHealth"),
-  driveWear: () => t("alerts.type.driveWear")
+  driveWear: () => t("alerts.type.driveWear"),
+  pingDown: () => t("alerts.type.pingDown")
 };
 
 function textElement(tag, content, className) {
@@ -52,20 +56,40 @@ function alertLabel(alert) {
   return alert.subject ? `${title} · ${alert.subject}` : title;
 }
 
-function alertRow(alert, occurredAtUtc, recovered, selectNode, nodes, nameOf) {
+function longDuration(milliseconds) {
+  const minutes = Math.max(0, Math.floor(milliseconds / 60000));
+  if (minutes < 1) return t("alerts.underMinute");
+  if (minutes < 60) return t("unit.minutes", { value: minutes });
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return minutes % 60 ? t("unit.hoursMinutes", { hours, minutes: minutes % 60 }) : t("unit.hours", { hours });
+  return hours % 24 ? t("unit.daysHours", { days: Math.floor(hours / 24), hours: hours % 24 }) : t("unit.days", { days: hours / 24 });
+}
+
+// Rows are kept and updated in place, so a live reading never takes the focus away from a button.
+function makeAlertRow(open) {
   const row = document.createElement("li");
   row.className = "alert-row";
-  row.dataset.recovered = String(recovered);
-  const hostname = textElement("button", nameOf(alert), "alert-node");
-  hostname.type = "button";
-  hostname.dataset.alertId = alert.id;
-  hostname.setAttribute("aria-label", t("alerts.viewMetrics", { name: nameOf(alert) }));
-  hostname.addEventListener("click", () => selectNode(alert.hostname));
-  const stale = !recovered && alert.type !== "nodeOffline" && nodes.get(alert.hostname)?.status === "OFFLINE";
-  row.append(hostname, textElement("span", alertLabel(alert), "alert-state"));
-  if (stale) row.append(textElement("span", t("alerts.stale"), "muted"));
-  row.append(timeElement(occurredAtUtc, alertTime));
+  const name = textElement("button", "", "alert-node");
+  name.type = "button";
+  name.addEventListener("click", () => open(row.alert));
+  const what = textElement("span", "", "alert-what");
+  what.append(textElement("strong", "", "alert-state"), " ", textElement("span", "", "alert-detail"));
+  row.append(name, what, textElement("span", "", "alert-time"));
   return row;
+}
+
+function fillAlertRow(row, alert, name, detail, time) {
+  row.alert = alert;
+  const button = row.querySelector(".alert-node");
+  setText(button, name);
+  button.setAttribute("aria-label", alert.type === "pingDown" ? t("alerts.viewCheck", { name }) : t("alerts.viewMetrics", { name }));
+  setText(row.querySelector(".alert-state"), alert.type === "pingDown" ? alertTypes.pingDown() : alertLabel(alert));
+  setText(row.querySelector(".alert-detail"), detail);
+  setText(row.querySelector(".alert-time"), time);
+}
+
+function setText(element, text) {
+  if (element.textContent !== text) element.textContent = text;
 }
 
 function compareHours(sort) {
@@ -183,19 +207,21 @@ const roleCharts = [
 
 import { getPref, setPref } from "./prefs.js";
 
-export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, labelOf, liveGap }) {
-  const nameOf = (alert) => (nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
+export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, labelOf, readingOf, isAdmin, mute, unmute, liveGap }) {
+  const nameOf = (alert) => (alert.type !== "pingDown" && nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
   const hourly = { endpoint: "hourly-peaks", intervalMs: 15000 };
   const roles = { endpoint: "role-history", intervalMs: 60000 };
   const vmChoices = new Map(Object.entries(getPref("vm", {})));
-  const active = new Map();
   const liveTab = byId("live-tab");
   const hourlyTab = byId("hourly-tab");
   const sort = byId("hourly-sort");
   const vmSelect = byId("vm-select");
   let currentView = "live";
   let currentNode;
-  let recoveries = [];
+  let alerts = { active: [], muted: [], history: [] };
+  let alertsKnown = false;
+  let showAllActive = false;
+  let showAllHistory = false;
   let lastHours;
   let lastSort;
 
@@ -324,19 +350,87 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
     invalidate(true);
   });
 
-  function renderAlerts() {
-    const focusedAlert = document.activeElement?.dataset.alertId;
-    const activeRows = [...active.values()].sort((a, b) => Date.parse(b.startedAtUtc) - Date.parse(a.startedAtUtc));
-    byId("alerts-status").textContent = activeRows.length ? t("alerts.active", { count: activeRows.length }) : t("alerts.none");
-    byId("active-alerts").replaceChildren(...activeRows.map((alert) => alertRow(alert, alert.startedAtUtc, false, selectNode, nodes, nameOf)));
-    byId("recent-recoveries").hidden = recoveries.length === 0;
-    byId("recovered-alerts").replaceChildren(...recoveries.map(({ alert, occurredAtUtc }) => alertRow(alert, occurredAtUtc, true, selectNode, nodes, nameOf)));
-    if (focusedAlert) {
-      const button = [...byId("alerts-panel").querySelectorAll(".alert-node")].find((candidate) => candidate.dataset.alertId === focusedAlert);
-      if (button?.getClientRects().length) button.focus({ preventScroll: true });
-      else if (!byId("recent-recoveries").hidden) byId("recent-recoveries").querySelector("summary").focus({ preventScroll: true });
-    }
+  const open = (alert) => {
+    if (alert.type === "pingDown") byId("ping-panel").scrollIntoView({ block: "start" });
+    else if (nodes.has(alert.hostname)) selectNode(alert.hostname);
+  };
+
+  function actionRow(label, action) {
+    return () => {
+      const row = makeAlertRow(open);
+      const button = textElement("button", label, "header-button");
+      button.type = "button";
+      button.addEventListener("click", () => action(row.alert));
+      row.append(button);
+      return row;
+    };
   }
+
+  function askMute(alert) {
+    const dialog = byId("mute-dialog");
+    byId("mute-name").textContent = `${nameOf(alert)} · ${alertLabel(alert)}`;
+    dialog.returnValue = "";
+    dialog.addEventListener("close", () => {
+      if (dialog.returnValue) mute(alert.id, dialog.returnValue === "clear" ? null : Number(dialog.returnValue));
+    }, { once: true });
+    dialog.showModal();
+  }
+  const activeRow = actionRow(t("alerts.mute"), askMute);
+  const mutedRow = actionRow(t("alerts.unmute"), (alert) => unmute(alert.id));
+
+  const detailOf = (alert) => {
+    if (alert.type === "pingDown") return alert.subject ?? "";
+    // The last readings of a computer that stopped reporting say nothing about now.
+    if (alert.type !== "nodeOffline" && nodes.get(alert.hostname)?.status === "OFFLINE") return t("alerts.stale");
+    return readingOf(alert);
+  };
+
+  function renderAlerts() {
+    byId("alerts-panel").hidden = !alertsKnown;
+    if (!alertsKnown) return;
+    const mutedIds = new Set(alerts.muted.map((entry) => entry.id));
+    const activeIds = new Set(alerts.active.map((alert) => alert.id));
+    const current = alerts.active.filter((alert) => !mutedIds.has(alert.id)).sort((a, b) => Date.parse(b.startedAtUtc) - Date.parse(a.startedAtUtc));
+    const admin = isAdmin();
+
+    byId("active-alerts-panel").hidden = current.length === 0;
+    setText(byId("active-alerts-title"), t(current.length === 1 ? "alerts.activeOne" : "alerts.activeMany", { count: current.length }));
+    syncKeyed(byId("active-alerts"), showAllActive ? current : current.slice(0, activeShown), (alert) => alert.id, activeRow, (row, alert) => {
+      fillAlertRow(row, alert, nameOf(alert), detailOf(alert), t("alerts.since", { duration: longDuration(now() - Date.parse(alert.startedAtUtc)) }));
+      row.lastElementChild.hidden = !admin;
+      row.lastElementChild.setAttribute("aria-label", t("alerts.muteFor", { name: `${nameOf(alert)} · ${alertLabel(alert)}` }));
+    });
+    const more = byId("active-alerts-more");
+    more.hidden = current.length <= activeShown;
+    setText(more, showAllActive ? t("alerts.showLess") : t("alerts.showAll", { count: current.length }));
+
+    // The muted list sits with the active alerts, or with the history when nothing else is active.
+    const muted = byId("muted-alerts");
+    const home = current.length ? byId("active-alerts-panel") : byId("alerts-panel");
+    if (muted.parentElement !== home) {
+      if (current.length) home.append(muted);
+      else byId("alert-history").before(muted);
+    }
+    muted.hidden = alerts.muted.length === 0;
+    setText(byId("muted-alerts-title"), t("alerts.mutedCount", { count: alerts.muted.length }));
+    syncKeyed(byId("muted-alert-list"), alerts.muted, (alert) => alert.id, mutedRow, (row, alert) => {
+      fillAlertRow(row, alert, nameOf(alert), activeIds.has(alert.id) ? detailOf(alert) : t("alerts.notActive"),
+        alert.untilUtc ? t("alerts.mutedUntil", { time: alertTime.format(new Date(alert.untilUtc)) }) : t("alerts.mutedUntilClear"));
+      row.lastElementChild.hidden = !admin;
+      row.lastElementChild.setAttribute("aria-label", t("alerts.unmuteFor", { name: `${nameOf(alert)} · ${alertLabel(alert)}` }));
+    });
+
+    setText(byId("alerts-status"), current.length === 0 ? t("alerts.none") : alerts.history.length === 0 ? t("alerts.noHistory") : "");
+    syncKeyed(byId("alert-history"), showAllHistory ? alerts.history : alerts.history.slice(0, historyShown), (alert) => `${alert.id}|${alert.endedAtUtc}`, () => makeAlertRow(open), (row, alert) =>
+      fillAlertRow(row, alert, nameOf(alert), alert.type === "pingDown" ? alert.subject ?? "" : "", t("alerts.lasted", {
+        time: alertTime.format(new Date(alert.startedAtUtc)), duration: longDuration(Date.parse(alert.endedAtUtc) - Date.parse(alert.startedAtUtc)) })));
+    const older = byId("alert-history-more");
+    older.hidden = alerts.history.length <= historyShown;
+    setText(older, showAllHistory ? t("alerts.showLess") : t("alerts.showAll", { count: alerts.history.length }));
+  }
+
+  byId("active-alerts-more").addEventListener("click", () => { showAllActive = !showAllActive; renderAlerts(); });
+  byId("alert-history-more").addEventListener("click", () => { showAllHistory = !showAllHistory; renderAlerts(); });
 
   if (getPref("tab") === "hourly") activate("hourly");
 
@@ -352,25 +446,20 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
       renderRoleHistory(enabledRoles, renderCharts, livePoints);
       return true;
     },
-    setSnapshot(alerts) {
+    setSnapshot(state) {
       resetReads();
-      active.clear();
-      for (const alert of alerts ?? []) active.set(alert.id, alert);
-      byId("alerts-panel").hidden = !Array.isArray(alerts);
+      if (state) alerts = state;
+      alertsKnown = Boolean(state);
       renderAlerts();
     },
-    handleAlert(event) {
-      const { action, alert } = event;
-      if (action === "raised") active.set(alert.id, alert);
-      else if (action === "recovered") active.delete(alert.id);
-      else return;
-      recoveries = recoveries.filter(({ alert: past }) => past.id !== alert.id);
-      if (action === "recovered") recoveries = [event, ...recoveries].slice(0, 5);
+    setAlerts(state) {
+      alerts = state;
+      renderAlerts();
+    },
+    announceAlert({ action, alert }) {
+      if (alerts.muted.some((entry) => entry.id === alert.id)) return;
       byId("alert-announcement").textContent = `${nameOf(alert)} · ${alertLabel(alert)}${action === "recovered" ? ` · ${t("alerts.recovered")}` : ""}`;
-      renderAlerts();
     },
-    updateAlertReadings(hostname) {
-      if ([...active.values()].some((alert) => alert.hostname === hostname && alert.type !== "nodeOffline")) renderAlerts();
-    }
+    renderAlerts
   };
 }

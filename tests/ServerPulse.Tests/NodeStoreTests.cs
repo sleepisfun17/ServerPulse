@@ -32,7 +32,7 @@ public class NodeStoreTests
     }
 
     [Fact]
-    public void SweepReportsOfflineAfterFifteenSeconds()
+    public void OfflineShowsAfterFifteenSecondsAndAlertsAfterTwoMinutes()
     {
         var store = CreateStore();
         store.Ingest(TestData.Sample());
@@ -45,7 +45,15 @@ public class NodeStoreTests
         _clock.Advance(TimeSpan.FromSeconds(1));
         store.Sweep(heartbeat: false);
         Assert.Equal("OFFLINE", store.GetNodes()[0].Status);
-        Assert.Equal("nodeOffline", Assert.Single(Alerts(store)).Type);
+        Assert.Empty(Alerts(store));
+
+        _clock.Advance(TimeSpan.FromSeconds(103));
+        store.Sweep(heartbeat: false);
+        Assert.Empty(Alerts(store));
+        _clock.Advance(TimeSpan.FromSeconds(1));
+        store.Sweep(heartbeat: false);
+        var alert = Assert.Single(Alerts(store));
+        Assert.Equal(("nodeOffline", TestData.Start), (alert.Type, alert.StartedAtUtc));
 
         store.Ingest(TestData.Sample(sampledAt: _clock.GetUtcNow()));
         Assert.Empty(Alerts(store));
@@ -56,7 +64,7 @@ public class NodeStoreTests
     {
         var store = CreateStore();
 
-        _clock.Advance(TimeSpan.FromSeconds(59));
+        _clock.Advance(TimeSpan.FromSeconds(119));
         store.Sweep(heartbeat: false);
         Assert.Empty(Alerts(store));
 
@@ -69,7 +77,7 @@ public class NodeStoreTests
     public void ConfiguredOfflineAndGraceTimesAreApplied()
     {
         var store = new NodeStore(_roster, _clock, NullLogger<NodeStore>.Instance,
-            new AlertOptions { OfflineAfterSeconds = 30, StartupGraceSeconds = 5 });
+            new AlertOptions { OfflineAfterSeconds = 30, OfflineAlertAfterSeconds = 0, StartupGraceSeconds = 5 });
 
         _clock.Advance(TimeSpan.FromSeconds(5));
         store.Sweep(heartbeat: false);

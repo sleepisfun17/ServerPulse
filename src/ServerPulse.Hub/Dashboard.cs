@@ -62,6 +62,7 @@ internal static class Dashboard
                 var data = update switch
                 {
                     { Name: "roster" } => "{}",
+                    { Alerts: { } alerts } => JsonSerializer.Serialize(alerts, HubJson.Context.AlertState),
                     { Alert: { } alert } => JsonSerializer.Serialize(alert, HubJson.Context.AlertTransition),
                     { Point: { } point } => JsonSerializer.Serialize(new DashboardSample(update.Node!, point),
                         HubJson.Context.DashboardSample),
@@ -112,7 +113,7 @@ internal static class Dashboard
 internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest,
     string? DisplayName = null, string? FullName = null, string? Group = null, int? SortOrder = null, DashboardThresholds? AlertLevels = null);
 internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
-    DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds);
+    DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds, AlertState? Alerts = null);
 internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent,
     double CpuTemperature, double GpuTemperature, double HddTemperature, double SsdTemperature)
 {
@@ -124,7 +125,8 @@ internal sealed record DashboardSample(NodeStatus Node, ChartPoint Point);
 internal sealed record DashboardStatus(NodeStatus Node);
 internal sealed record DashboardSubscription(DashboardSnapshot Snapshot, Channel<DashboardEvent> Events);
 
-internal sealed record DashboardEvent(string Name, NodeStatus? Node = null, ChartPoint? Point = null, AlertTransition? Alert = null)
+internal sealed record DashboardEvent(string Name, NodeStatus? Node = null, ChartPoint? Point = null, AlertTransition? Alert = null,
+    AlertState? Alerts = null)
 {
     public static DashboardEvent Heartbeat { get; } = new("heartbeat");
 }
@@ -207,6 +209,8 @@ internal static class HubJson
 [JsonSerializable(typeof(AgentUpdateOffer))]
 [JsonSerializable(typeof(AlertThresholds))]
 [JsonSerializable(typeof(ManageState))]
+[JsonSerializable(typeof(AlertState))]
+[JsonSerializable(typeof(MuteRequest))]
 [JsonSerializable(typeof(InstallCodeReply))]
 [JsonSerializable(typeof(AgentSetupReply))]
 [JsonSerializable(typeof(ErrorMessage))]

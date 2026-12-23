@@ -65,5 +65,4 @@ The Hub only offers a *published* release newer than itself, and Agents only tru
 
 - Drive temperature, wear and hours stay "—" unless the Agent runs as LocalSystem or elevated.
 - CPU temperature needs PawnIO and a LocalSystem or elevated Agent; some chipsets may still report nothing.
-- The ping-down alert goes to Discord and the Event Log only; it is not in the dashboard Alerts list.
 - Notification channels other than Discord (ntfy, Telegram, email, webhook) are postponed; see the roadmap.

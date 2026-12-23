@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.4.0]
+
+- Active alerts are in a box above the computers, with the current reading, the limit and how long each has lasted. The box is gone when nothing is wrong.
+- Alerts survive a Hub restart: they keep their start time and are not notified a second time. The last 100 finished alerts are kept as a history with start and duration.
+- Administrators can mute an alert for 1 day, 7 days or until it clears. A muted alert sends no notifications. When a timed mute ends and the problem is still there, it is reported again.
+- Manage has "Alert me when this computer goes offline" for each computer, on by default. Turn it off for a PC that is switched off on purpose; its card still shows Offline.
+- Changed: the offline alert now comes after 2 minutes instead of 15 seconds, so a restart is less likely to raise one. The card still shows Offline after 15 seconds. Set `Hub:Alerts:OfflineAlertAfterSeconds` to change it.
+- A network check that stops answering is now an alert on the dashboard, with the same history and muting.
+- Discord messages show the computer's display name.
+- Only the Hub needs updating.
+
 ## [3.3.1]
 
 - Fix: the SSD wear alert of 3.2.0 could not fire for NVMe drives, because Windows leaves their wear empty. The Agent now reads wear and power-on hours from the drive itself. Update the Agents to get this.

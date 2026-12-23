@@ -46,15 +46,17 @@ function button(label, className, handler) {
 }
 
 // A page dialog instead of window.confirm: it matches the theme, traps focus and Escape means "cancel".
-function askConfirm(message, confirmLabel = t("dialog.confirm")) {
+function askConfirm(message, confirmLabel = t("dialog.confirm"), onlyOk = false) {
   const dialog = byId("confirm-dialog");
   byId("confirm-message").textContent = message;
   byId("confirm-ok").textContent = confirmLabel;
+  byId("confirm-ok").classList.toggle("danger", !onlyOk);
+  byId("confirm-cancel").hidden = onlyOk;
   return new Promise((resolve) => {
     dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
     dialog.returnValue = "cancel";
     dialog.showModal();
-    byId("confirm-cancel").focus();
+    byId(onlyOk ? "confirm-ok" : "confirm-cancel").focus();
   });
 }
 
@@ -188,7 +190,7 @@ function textField(type, value, placeholder, ariaLabel, maxLength) {
 
 function alertEditor(machine) {
   const defaults = manage.alertDefaults ?? {};
-  const custom = Object.values(machine.alerts ?? {}).some((value) => value !== null && value !== undefined);
+  const custom = Object.entries(machine.alerts ?? {}).some(([key, value]) => key !== "offlineAlert" && value !== null && value !== undefined);
   const details = element("details", "alert-editor");
   details.open = openAlertEditors.has(machine.name);
   details.addEventListener("toggle", () => (details.open ? openAlertEditors.add(machine.name) : openAlertEditors.delete(machine.name)));
@@ -207,7 +209,7 @@ function alertEditor(machine) {
       return [key, input];
     });
   grid.append(button(t("manage.saveAlerts"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
-    Object.fromEntries(fields.map(([key, input]) => [key, input.value === "" ? null : Number(input.value)])))));
+    { ...Object.fromEntries(fields.map(([key, input]) => [key, input.value === "" ? null : Number(input.value)])), offlineAlert: machine.alerts?.offlineAlert ?? null })));
   details.append(grid, element("p", "muted quiet-detail", `${t("manage.alertsHint")} ${t("manage.alertsTempHint")}`));
   return details;
 }
@@ -295,7 +297,19 @@ function machineRow(machine) {
   if (update) row.append(update);
   row.append(button(t("manage.remove"), "danger", async () => {
     if (await askConfirm(t("manage.removeMachine", { name: machine.name }), t("manage.remove"))) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
-  }), alertEditor(machine));
+  }), offlineAlertRow(machine), alertEditor(machine));
+  return row;
+}
+
+// Off for a computer that sleeps or is switched off often. Its card still shows it as offline.
+function offlineAlertRow(machine) {
+  const row = element("label", "check-row offline-alert");
+  const box = element("input");
+  box.type = "checkbox";
+  box.checked = machine.alerts?.offlineAlert !== false;
+  box.setAttribute("aria-label", t("manage.offlineAlertFor", { name: machine.displayName ?? machine.name }));
+  box.addEventListener("change", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`, { ...machine.alerts, offlineAlert: box.checked ? null : false }));
+  row.append(box, element("span", null, t("manage.offlineAlert")));
   return row;
 }
 
@@ -594,6 +608,18 @@ async function openManage() {
 
 /** True for a signed-in administrator; the dashboard shows administrator-only shortcuts on that. */
 export const isAdminSession = () => isAdmin();
+
+async function alertAction(path, body) {
+  try {
+    await api("POST", path, body);
+  } catch (error) {
+    await askConfirm(error.message, t("dialog.ok"), true);
+  }
+}
+
+/** Mutes an alert for a number of hours, or until it clears when hours is null. The live stream brings the new list. */
+export const muteAlert = (id, hours) => alertAction("/api/admin/alerts/mute", { id, hours });
+export const unmuteAlert = (id) => alertAction("/api/admin/alerts/unmute", { id });
 
 /** Opens Manage on the Computers tab with this computer's alert levels expanded. */
 export function openAlertLevels(hostname) {
