@@ -82,6 +82,8 @@ function numberWith(value, unit, formatter = decimal) {
 
 const percent = (value) => numberWith(value, "%");
 const gigabytes = (value) => numberWith(value, " GB", precise);
+// Agents report memory and volumes in units of 1000³ bytes, but drives and GPU memory in 1024³ like Windows. Show all of them as Windows does.
+const windowsGb = (value) => (Number.isFinite(value) ? value / 1.073741824 : null);
 const throughput = (value) => numberWith(value, " MB/s", precise);
 const count = (value) => numberWith(value, "", integer);
 
@@ -170,7 +172,8 @@ window.addEventListener("hashchange", applyRoute);
 // A display name set by an administrator wins, then the full computer name, then what Windows reports (15 characters at most).
 const labelOf = (node) => node.displayName || node.fullName || node.hostname;
 
-const virtualAdapter = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo/i;
+// "Local Area Connection* 6" (the asterisk is the same in every language) is a hidden Windows adapter; a VPN's traffic also passes a physical adapter.
+const virtualAdapter = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo|tailscale|zerotier|wireguard|\*\s*\d+$/i;
 const cardBars = [["cpu", "CPU"], ["memory", "RAM"], ["disk", t("overview.bar.disk")], ["gpu", "GPU"]];
 
 function makeCard(hostname) {
@@ -464,7 +467,7 @@ const rolePanels = {
     if (module?.vms?.length) {
       const rows = module.vms.map((vm) => [
         [vm.name], [vm.state === "Running" ? t("status.running") : vm.state === "Off" ? t("side.vmOff") : vm.state, vm.state === "Running" ? "vm-running" : vm.state === "Off" ? "vm-off" : null],
-        [gigabytes(vm.assignedRamGb), "number"], [percent(vm.cpuPercent), "number"]
+        [gigabytes(windowsGb(vm.assignedRamGb)), "number"], [percent(vm.cpuPercent), "number"]
       ]);
       panel.append(table([[t("side.vm")], [t("side.state")], [t("side.assigned"), "number"], [t("side.cpu"), "number"]], rows));
     } else if (module?.vms) {
@@ -490,8 +493,8 @@ const rolePanels = {
     if (node.latest?.disks?.length) {
       panel.append(element("h4", "disk-title", t("side.driveCapacity")));
       const rows = node.latest.disks.map((disk) => [
-        [disk.drive], [gigabytes(disk.freeGb), "number"], [gigabytes(disk.totalGb), "number"],
-        [percent(disk.usedPercent), disk.usedPercent > thresholds.drivePercent ? "number drive-warning" : "number"]
+        [disk.drive], [gigabytes(windowsGb(disk.freeGb)), "number"], [gigabytes(windowsGb(disk.totalGb)), "number"],
+        [percent(disk.usedPercent), disk.usedPercent > (node.alertLevels ?? thresholds).drivePercent ? "number drive-warning" : "number"]
       ]);
       panel.append(table([[t("side.drive")], [t("side.free"), "number"], [t("side.total"), "number"], [t("side.used"), "number"]], rows));
     } else if (node.latest) {
@@ -580,7 +583,7 @@ let lastHardwareKey;
 
 function usageBar(value, limit) {
   const bar = element("span", "usage-bar");
-  bar.dataset.warning = String(value > limit);
+  bar.dataset.level = barLevel(value, limit);
   const fill = element("span");
   fill.style.width = `${Math.min(100, Math.max(0, value ?? 0))}%`;
   bar.append(fill);
@@ -655,7 +658,7 @@ function createVolumeTile(drive) {
     } else {
       diskChartOpen = true;
       diskSelect.value = drive;
-      saveDeviceSelection();
+      saveDeviceSelection("disk", drive);
     }
     queueRender(true);
   });
@@ -671,6 +674,7 @@ function createDriveTile(id) {
 
 function renderStorage(node, activeDisk) {
   const latest = node.latest;
+  const limits = node.alertLevels ?? thresholds;
   const disks = latest?.disks ?? [];
   const physical = latest?.physicalDisks ?? [];
   const panel = byId("storage-panel");
@@ -692,13 +696,13 @@ function renderStorage(node, activeDisk) {
       btn.setAttribute("aria-pressed", String(diskChartOpen && disk.drive === activeDisk));
       const top = element("span", "storage-tile-top");
       const pct = element("span", "storage-tile-pct", percent(disk.usedPercent));
-      pct.dataset.warning = String(disk.usedPercent > thresholds.drivePercent);
+      pct.dataset.level = barLevel(disk.usedPercent, limits.drivePercent);
       top.append(element("strong", null, disk.drive), pct);
       const usedGb = Number.isFinite(disk.totalGb) && Number.isFinite(disk.freeGb) ? disk.totalGb - disk.freeGb : Number.NaN;
       const space = Number.isFinite(usedGb) && Number.isFinite(disk.totalGb)
-        ? `${integer.format(Math.round(usedGb))} / ${integer.format(Math.round(disk.totalGb))} GB`
+        ? `${integer.format(Math.round(windowsGb(usedGb)))} / ${integer.format(Math.round(windowsGb(disk.totalGb)))} GB`
         : "—";
-      btn.replaceChildren(top, usageBar(disk.usedPercent, thresholds.drivePercent), element("span", "storage-tile-meta", space), element("span", "storage-tile-io", volumeIoText(disk)));
+      btn.replaceChildren(top, usageBar(disk.usedPercent, limits.drivePercent), element("span", "storage-tile-meta", space), element("span", "storage-tile-io", volumeIoText(disk)));
     });
   }
   byId("disk-chart-shell").hidden = !diskChartOpen || !disks.length;
@@ -718,7 +722,6 @@ function renderStorage(node, activeDisk) {
       const bot = element("span", "storage-tile-bot");
       const tempText = Number.isFinite(disk.temperatureCelsius) ? `${decimal.format(disk.temperatureCelsius)} °C` : "—";
       const tempEl = element("span", "storage-tile-temp", tempText);
-      const limits = node.alertLevels ?? thresholds;
       tempEl.dataset.hot = String(disk.temperatureCelsius > (disk.mediaType === "SSD" || disk.mediaType === "SCM" || disk.interface === "NVMe" ? limits.ssdTemperature : limits.hddTemperature));
       bot.append(healthBadge(disk.health), tempEl);
       btn.replaceChildren(element("span", "storage-tile-name", disk.name), element("span", "storage-tile-meta", subParts.join(" · ") || "—"), bot);
@@ -803,14 +806,33 @@ function setDeviceOptions(select, devices, saved, emptyLabel) {
 const diskSelect = byId("disk-select");
 const networkSelect = byId("network-select");
 const gpuSelect = byId("gpu-select");
-function saveDeviceSelection() {
-  deviceChoices.set(selectedHostname, { disk: diskSelect.value, network: networkSelect.value, gpu: gpuSelect.value });
+// Only the picker that changed is remembered: the others keep following their defaults.
+function saveDeviceSelection(kind, value) {
+  deviceChoices.set(selectedHostname, { ...deviceChoices.get(selectedHostname), [kind]: value });
   setPref("devices", Object.fromEntries(deviceChoices));
   queueRender(true);
 }
-diskSelect.addEventListener("change", saveDeviceSelection);
-networkSelect.addEventListener("change", saveDeviceSelection);
-gpuSelect.addEventListener("change", saveDeviceSelection);
+diskSelect.addEventListener("change", () => saveDeviceSelection("disk", diskSelect.value));
+// Named "nic" because older versions stored "network" for every choice, also when nobody had picked an adapter.
+networkSelect.addEventListener("change", () => saveDeviceSelection("nic", networkSelect.value));
+gpuSelect.addEventListener("change", () => saveDeviceSelection("gpu", gpuSelect.value));
+
+// The adapter shown until someone picks one: the physical adapter that carried the most traffic. Kept for the visit so the chart does not jump.
+const busiestAdapters = new Map();
+function busiestAdapter(hostname, devices, points, latest) {
+  const known = busiestAdapters.get(hostname);
+  if (devices.has(known)) return known;
+  const traffic = new Map();
+  for (const sample of [...points, latest]) {
+    for (const nic of sample?.network ?? []) {
+      if (virtualAdapter.test(devices.get(nic.id) ?? "")) continue;
+      traffic.set(nic.id, (traffic.get(nic.id) ?? 0) + (nic.downloadMbPerSecond ?? 0) + (nic.uploadMbPerSecond ?? 0));
+    }
+  }
+  const [best] = [...traffic].filter(([, total]) => total > 0).sort((a, b) => b[1] - a[1]);
+  if (best) busiestAdapters.set(hostname, best[0]);
+  return best?.[0];
+}
 
 // Fixed five summary tiles so the row never jumps when readings appear or disappear.
 function renderSummary(latest, levels) {
@@ -823,9 +845,9 @@ function renderSummary(latest, levels) {
   const totalDiskIo = (latest?.disks ?? []).reduce((sum, entry) => sum + (entry.readMbPerSecond ?? 0) + (entry.writeMbPerSecond ?? 0), 0);
 
   const items = [
-    [t("detail.summary.cpu"), latest ? [percent(latest.cpu.usagePercent), cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : null].filter(Boolean).join(" · ") : "—", latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius > levels.cpuTemperature],
+    [t("detail.summary.cpu"), latest ? [percent(latest.cpu.usagePercent), cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : null].filter(Boolean).join(" · ") : "—", latest?.cpu.usagePercent > levels.cpuPercent || cpuTemp?.celsius > levels.cpuTemperature],
     [t("detail.summary.gpu"), gpu ? [percent(gpu.usagePercent), Number.isFinite(gpu.temperatureCelsius) ? `${decimal.format(gpu.temperatureCelsius)} °C` : null].filter(Boolean).join(" · ") : "—", gpu?.temperatureCelsius > levels.gpuTemperature],
-    [t("detail.summary.memory"), latest && Number.isFinite(latest.memory?.usedGb) && Number.isFinite(latest.memory?.totalGb) ? `${integer.format(Math.round(latest.memory.usedGb))} / ${integer.format(Math.round(latest.memory.totalGb))} GB` : "—", latest?.memory.usedPercent > thresholds.memoryPercent],
+    [t("detail.summary.memory"), latest && Number.isFinite(latest.memory?.usedGb) && Number.isFinite(latest.memory?.totalGb) ? `${integer.format(Math.round(windowsGb(latest.memory.usedGb)))} / ${integer.format(Math.round(windowsGb(latest.memory.totalGb)))} GB` : "—", latest?.memory.usedPercent > levels.memoryPercent],
     [t("detail.summary.network"), net ? `↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)}` : "—", false],
     [t("detail.summary.drives"), physical.length || latest?.disks?.length ? `${physical.length ? t("detail.summary.healthy", { count: healthyCount }) : t("detail.summary.volumes", { count: latest.disks.length })} · ${precise.format(totalDiskIo)} MB/s` : "—", physical.length > 0 && healthyCount < physical.length]
   ];
@@ -844,7 +866,7 @@ function renderDetail(node) {
   setBadge(byId("detail-status"), node.status);
   byId("detail-meta").textContent = latest ? [
     latest.system?.ipAddresses?.join(", "), latest.osVersion, latest.extras?.cpuModel,
-    Number.isFinite(latest.memory?.totalGb) ? t("detail.ram", { size: gigabytes(latest.memory.totalGb) }) : null,
+    Number.isFinite(latest.memory?.totalGb) ? t("detail.ram", { size: gigabytes(windowsGb(latest.memory.totalGb)) }) : null,
     uptime(latest.uptimeSeconds), latest.system?.agentVersion ? `${t("manage.agentVersion", { version: latest.system.agentVersion })}${agentOutdated(latest) ? ` ${t("detail.updateAvailable")}` : ""}` : null,
     lastSeen(node)].filter(Boolean).join(" · ") : lastSeen(node);
   byId("detail-name").title = node.fullName && node.fullName !== node.hostname ? `${node.fullName} (reports as ${node.hostname})` : node.hostname;
@@ -856,12 +878,14 @@ function renderDetail(node) {
 
   const saved = deviceChoices.get(node.hostname);
   const disk = setDeviceOptions(diskSelect, availableDevices(latest?.disks, points, "disks", "drive", "drive"), saved?.disk, t("chart.noDrives"));
-  const network = setDeviceOptions(networkSelect, availableDevices(latest?.network, points, "network", "id", "name"), saved?.network, t("chart.noInterfaces"));
+  const adapters = availableDevices(latest?.network, points, "network", "id", "name");
+  const network = setDeviceOptions(networkSelect, adapters, adapters.has(saved?.nic) ? saved.nic : busiestAdapter(node.hostname, adapters, points, latest), t("chart.noInterfaces"));
   const hasGpu = Boolean(latest?.gpus?.length) || points.some((point) => point.gpus?.length);
   byId("gpu-panel").hidden = !hasGpu;
   const gpu = hasGpu ? setDeviceOptions(gpuSelect, availableDevices(latest?.gpus, points, "gpus", "id", "name"), saved?.gpu, t("chart.noGpu")) : "";
   const cpuTemp = cpuTemperature(latest);
-  renderSummary(latest, node.alertLevels ?? thresholds);
+  const levels = node.alertLevels ?? thresholds;
+  renderSummary(latest, levels);
   renderStorage(node, disk);
   const currentGpu = latest?.gpus?.find((entry) => entry.id === gpu);
   byId("gpu-use").textContent = percent(currentGpu?.usagePercent);
@@ -870,7 +894,7 @@ function renderDetail(node) {
   const hasGpuTemp = Number.isFinite(currentGpu?.temperatureCelsius);
   byId("gpu-temp-item").hidden = !hasGpuTemp;
   byId("gpu-temp").textContent = hasGpuTemp ? `${decimal.format(currentGpu.temperatureCelsius)} °C` : "—";
-  memoryTotalGb = latest?.memory?.totalGb ?? memoryTotalGb;
+  memoryTotalGb = windowsGb(latest?.memory?.totalGb) ?? memoryTotalGb;
   const currentDisk = latest?.disks?.find((sample) => sample.drive === disk);
   const currentNetwork = latest?.network?.find((sample) => sample.id === network);
   const cpuSupporting = latest?.cpu.logicalCoreCount ? t("chart.logicalCores", { count: count(latest.cpu.logicalCoreCount) }) : null;
@@ -878,8 +902,8 @@ function renderDetail(node) {
   byId("cpu-temp-item").hidden = !cpuTemp;
   byId("cpu-temp").textContent = cpuTemp ? `${decimal.format(cpuTemp.celsius)} °C` : "—";
   byId("cpu-reading").textContent = cpuSupporting ?? "";
-  byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > thresholds.cpuPercent || cpuTemp?.celsius > (node.alertLevels ?? thresholds).cpuTemperature);
-  elementReading("memory-reading", percent(latest?.memory.usedPercent), Number.isFinite(latest?.memory.usedGb) ? `${gigabytes(latest.memory.usedGb)} / ${gigabytes(latest.memory.totalGb)}` : null);
+  byId("cpu-reading").dataset.warning = String(latest?.cpu.usagePercent > levels.cpuPercent || cpuTemp?.celsius > levels.cpuTemperature);
+  elementReading("memory-reading", percent(latest?.memory.usedPercent), Number.isFinite(latest?.memory.usedGb) ? `${gigabytes(windowsGb(latest.memory.usedGb))} / ${gigabytes(windowsGb(latest.memory.totalGb))}` : null);
   byId("disk-read").textContent = throughput(currentDisk?.readMbPerSecond);
   byId("disk-write").textContent = throughput(currentDisk?.writeMbPerSecond);
   byId("network-download").textContent = throughput(currentNetwork?.downloadMbPerSecond);
@@ -950,7 +974,7 @@ function tint(color, alpha) {
 // How a chart's numbers are scaled and written: memory can switch between percent and gigabytes.
 function scaleOf(spec) {
   if (spec.id === "memory" && memoryUnit === "gb" && Number.isFinite(memoryTotalGb) && memoryTotalGb > 0) {
-    // The top edge is the exact installed memory (34.13 GB); labelling it would sit on top of the 30 GB label.
+    // The top edge is the exact installed memory (31.78 GB); labelling it would sit on top of the 30 GB label.
     const total = memoryTotalGb;
     return { factor: total / 100, max: total, tick: (value) => (Math.abs(value - total) < 1e-6 ? "" : `${decimal.format(value)} GB`), tip: (value) => gigabytes(value) };
   }
@@ -1270,7 +1294,7 @@ function trimHistory() {
   }
 }
 
-const operations = createOperations({ selectNode, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, liveGap: gapMs });
+const operations = createOperations({ selectNode, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, labelOf, liveGap: gapMs });
 let stream;
 function connect() {
   stream?.close();

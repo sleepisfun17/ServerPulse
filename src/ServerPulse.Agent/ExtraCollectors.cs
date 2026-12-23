@@ -239,14 +239,18 @@ internal static class PhysicalDiskReader
                 {
                     var id = Convert.ToString(disk["DeviceId"], CultureInfo.InvariantCulture) ?? "";
                     var counters = ReadCounters(scope, disk, id, diagnostics, now);
+                    var mediaType = disk["MediaType"] is ushort media ? media switch { 3 => "HDD", 4 => "SSD", 5 => "SCM", _ => null } : null;
+                    var busType = disk["BusType"] is ushort bus ? BusName(bus) : null;
+                    // An NVMe drive behind a RAID driver does not call itself NVMe; a drive that is not one simply gives no answer.
+                    var nvme = busType == "NVMe" || mediaType == "SSD" ? NvmeHealth.Read(id) : null;
                     result.Add(new PhysicalDiskMetrics(
                         id.Length == 0 ? $"disk{result.Count}" : id,
                         (disk["FriendlyName"] as string)?.Trim() is { Length: > 0 } friendly ? friendly : $"Disk {id}",
-                        disk["MediaType"] is ushort media ? media switch { 3 => "HDD", 4 => "SSD", 5 => "SCM", _ => null } : null,
+                        mediaType,
                         disk["HealthStatus"] is ushort health ? health switch { 0 => "Healthy", 1 => "Warning", 2 => "Unhealthy", _ => null } : null,
-                        counters.Temperature, counters.Wear, counters.Hours, counters.ReadErrors, counters.WriteErrors,
+                        counters.Temperature ?? nvme?.TemperatureCelsius, nvme?.WearPercent ?? counters.Wear, nvme?.PowerOnHours ?? counters.Hours, counters.ReadErrors, counters.WriteErrors,
                         disk["Size"] is ulong size ? Math.Round(size / (1024.0 * 1024 * 1024), 1) : null,
-                        disk["BusType"] is ushort bus ? BusName(bus) : null,
+                        busType,
                         (disk["FirmwareVersion"] as string)?.Trim() is { Length: > 0 and <= 32 } firmware ? firmware : null,
                         counters.StartStopCycles));
                 }

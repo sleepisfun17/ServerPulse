@@ -1,5 +1,15 @@
 # Changelog
 
+## [3.3.1]
+
+- Fix: the SSD wear alert of 3.2.0 could not fire for NVMe drives, because Windows leaves their wear empty. The Agent now reads wear and power-on hours from the drive itself. Update the Agents to get this.
+- Fix: the Network chart could open on a hidden, unused adapter. It now opens on the physical adapter with the most traffic, and choosing a drive or GPU no longer stores an adapter nobody picked. An adapter you chose before has to be chosen once more.
+- Fix: network totals counted Tailscale and other VPN traffic twice.
+- Fix: the computer page colored CPU, memory and drive usage by the Hub's default levels instead of the computer's own.
+- The same colors everywhere: amber is close to the alert level, red is above it.
+- Memory and volume sizes are counted the way Windows does, so a volume and its drive show the same size.
+- The Alerts panel shows a computer's display name.
+
 ## [3.3.0]
 
 - Manage > Computers has an "Add a computer" section for administrators: download the Agent setup from the Hub and copy the install code, instead of looking for `data\install-code.txt` on the Hub computer. The Hub checks the setup against the release's SHA-256 before it hands it out.

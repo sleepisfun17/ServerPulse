@@ -52,14 +52,14 @@ function alertLabel(alert) {
   return alert.subject ? `${title} · ${alert.subject}` : title;
 }
 
-function alertRow(alert, occurredAtUtc, recovered, selectNode, nodes) {
+function alertRow(alert, occurredAtUtc, recovered, selectNode, nodes, nameOf) {
   const row = document.createElement("li");
   row.className = "alert-row";
   row.dataset.recovered = String(recovered);
-  const hostname = textElement("button", alert.hostname, "alert-node");
+  const hostname = textElement("button", nameOf(alert), "alert-node");
   hostname.type = "button";
   hostname.dataset.alertId = alert.id;
-  hostname.setAttribute("aria-label", t("alerts.viewMetrics", { name: alert.hostname }));
+  hostname.setAttribute("aria-label", t("alerts.viewMetrics", { name: nameOf(alert) }));
   hostname.addEventListener("click", () => selectNode(alert.hostname));
   const stale = !recovered && alert.type !== "nodeOffline" && nodes.get(alert.hostname)?.status === "OFFLINE";
   row.append(hostname, textElement("span", alertLabel(alert), "alert-state"));
@@ -183,7 +183,8 @@ const roleCharts = [
 
 import { getPref, setPref } from "./prefs.js";
 
-export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, liveGap }) {
+export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, labelOf, liveGap }) {
+  const nameOf = (alert) => (nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
   const hourly = { endpoint: "hourly-peaks", intervalMs: 15000 };
   const roles = { endpoint: "role-history", intervalMs: 60000 };
   const vmChoices = new Map(Object.entries(getPref("vm", {})));
@@ -327,9 +328,9 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
     const focusedAlert = document.activeElement?.dataset.alertId;
     const activeRows = [...active.values()].sort((a, b) => Date.parse(b.startedAtUtc) - Date.parse(a.startedAtUtc));
     byId("alerts-status").textContent = activeRows.length ? t("alerts.active", { count: activeRows.length }) : t("alerts.none");
-    byId("active-alerts").replaceChildren(...activeRows.map((alert) => alertRow(alert, alert.startedAtUtc, false, selectNode, nodes)));
+    byId("active-alerts").replaceChildren(...activeRows.map((alert) => alertRow(alert, alert.startedAtUtc, false, selectNode, nodes, nameOf)));
     byId("recent-recoveries").hidden = recoveries.length === 0;
-    byId("recovered-alerts").replaceChildren(...recoveries.map(({ alert, occurredAtUtc }) => alertRow(alert, occurredAtUtc, true, selectNode, nodes)));
+    byId("recovered-alerts").replaceChildren(...recoveries.map(({ alert, occurredAtUtc }) => alertRow(alert, occurredAtUtc, true, selectNode, nodes, nameOf)));
     if (focusedAlert) {
       const button = [...byId("alerts-panel").querySelectorAll(".alert-node")].find((candidate) => candidate.dataset.alertId === focusedAlert);
       if (button?.getClientRects().length) button.focus({ preventScroll: true });
@@ -365,7 +366,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
       else return;
       recoveries = recoveries.filter(({ alert: past }) => past.id !== alert.id);
       if (action === "recovered") recoveries = [event, ...recoveries].slice(0, 5);
-      byId("alert-announcement").textContent = `${alert.hostname} · ${alertLabel(alert)}${action === "recovered" ? ` · ${t("alerts.recovered")}` : ""}`;
+      byId("alert-announcement").textContent = `${nameOf(alert)} · ${alertLabel(alert)}${action === "recovered" ? ` · ${t("alerts.recovered")}` : ""}`;
       renderAlerts();
     },
     updateAlertReadings(hostname) {
