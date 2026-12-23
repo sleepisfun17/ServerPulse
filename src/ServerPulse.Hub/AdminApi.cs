@@ -21,6 +21,8 @@ internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pendi
 internal sealed record ErrorMessage(string Error,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 internal sealed record PingRequest(string? Name, string? Address);
+internal sealed record InstallCodeReply(string Code);
+internal sealed record AgentSetupReply(string Version);
 internal sealed record VersionInfo(string HubVersion, string? LatestVersion);
 
 /// <summary>Sign-in, account and machine management endpoints. Everything that changes state needs the custom request header.</summary>
@@ -166,6 +168,31 @@ internal static class AdminApi
         {
             await updates.CheckAsync(cancellationToken);
             return Results.Json(updates.Info, HubJson.Context.UpdateInfo);
+        });
+
+        // The code contains the API key, so it is only sent on request, never as part of the Manage state. POST: needs the request header.
+        admin.MapPost("/install-code", (HttpContext context, CurrentInstallCode installCode, ILogger<CurrentInstallCode> logger) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (installCode.Value is not { } code)
+                return Error("This Hub has no install code because it does not use its own certificate.", StatusCodes.Status404NotFound);
+            logger.LogInformation("The Agent install code was given to administrator {User}.", context.User.Identity?.Name);
+            return Results.Json(new InstallCodeReply(code), HubJson.Context.InstallCodeReply);
+        });
+
+        // Two steps, so a failed download is explained on the page: POST fetches and checks the wizard, GET sends it to the browser.
+        admin.MapPost("/agent-setup", async (UpdateService updates, CancellationToken cancellationToken) =>
+            await updates.GetAgentSetupAsync(cancellationToken) is { } setup
+                ? Results.Json(new AgentSetupReply(setup.Version), HubJson.Context.AgentSetupReply)
+                : Error("Could not get the Agent setup from GitHub. Check the Hub's internet connection and try again.", StatusCodes.Status502BadGateway));
+
+        admin.MapGet("/agent-setup", async (HttpResponse response, UpdateService updates, CancellationToken cancellationToken) =>
+        {
+            response.Headers.CacheControl = "no-store";
+            response.Headers.XContentTypeOptions = "nosniff";
+            return await updates.GetAgentSetupAsync(cancellationToken) is { } setup
+                ? Results.File(setup.Path, "application/octet-stream", Path.GetFileName(setup.Path))
+                : Results.NotFound();
         });
 
         // Queues one computer, or every approved computer when name is "all". Agents fetch the package on their next poll.

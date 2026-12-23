@@ -123,6 +123,7 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
                 {
                     release.Sha256 = hash;
                     release.HubSha256 = FindHash(sums, release.HubName);
+                    release.SetupSha256 = FindHash(sums, release.SetupName);
                 }
                 else
                     release = null;
@@ -168,6 +169,35 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         {
             lock (_gate)
                 _error = "Could not download the Agent package.";
+            return null;
+        }
+        finally
+        {
+            _download.Release();
+        }
+    }
+
+    /// <summary>The verified Agent setup wizard of the newest release, or null when there is none or it cannot be fetched.</summary>
+    public async Task<(string Version, string Path)?> GetAgentSetupAsync(CancellationToken cancellationToken)
+    {
+        if (!options.Enabled)
+            return null;
+        // Right after a start the daily check has not run yet.
+        if (LatestVersion is null)
+            await CheckAsync(cancellationToken);
+        Release? release;
+        lock (_gate)
+            release = _latest;
+        if (release?.SetupUrl is not { } url || release.SetupSha256 is not { } hash)
+            return null;
+
+        await _download.WaitAsync(cancellationToken);
+        try
+        {
+            return await DownloadVerifiedAsync(url, release.SetupName, hash, cancellationToken) is { } path ? (release.Version, path) : null;
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or UnauthorizedAccessException)
+        {
             return null;
         }
         finally
@@ -301,7 +331,15 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             return null;
         var hubName = $"ServerPulse-Hub-{version}-win-x64.zip";
         var hub = document.Assets?.FirstOrDefault(asset => asset.Name == hubName);
-        return new Release(version, zipUrl, sumsUrl, zipName) { HubUrl = hub?.Url is { } hubUrl && IsGitHubDownload(hubUrl) ? hubUrl : null, HubName = hubName };
+        var setupName = $"ServerPulse-Agent-Setup-{version}.exe";
+        var setup = document.Assets?.FirstOrDefault(asset => asset.Name == setupName);
+        return new Release(version, zipUrl, sumsUrl, zipName)
+        {
+            HubUrl = hub?.Url is { } hubUrl && IsGitHubDownload(hubUrl) ? hubUrl : null,
+            HubName = hubName,
+            SetupUrl = setup?.Url is { } setupUrl && IsGitHubDownload(setupUrl) ? setupUrl : null,
+            SetupName = setupName
+        };
     }
 
     private static bool IsGitHubDownload(string url) =>
@@ -330,6 +368,9 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         public string? HubUrl { get; init; }
         public string HubName { get; init; } = "";
         public string? HubSha256 { get; set; }
+        public string? SetupUrl { get; init; }
+        public string SetupName { get; init; } = "";
+        public string? SetupSha256 { get; set; }
     }
 }
 

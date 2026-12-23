@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using ServerPulse.Hub;
 
 namespace ServerPulse.Tests;
@@ -59,6 +60,34 @@ public sealed class AccessTests : IDisposable
             new { currentPassword = "another long password", newPassword = Password });
         Assert.Equal(HttpStatusCode.NoContent, own.StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await first.GetAsync("/api/admin/manage")).StatusCode);
+    }
+
+    [Fact]
+    public async Task OnlyAdministratorsGetTheInstallCodeAndAgentSetup()
+    {
+        using var admin = await SignedInAdminAsync();
+        using var add = await admin.SendJsonAsync(HttpMethod.Post, "/api/admin/users", new { name = "guest", password = "guest password", role = "viewer" });
+        using var viewer = _factory.CookieClient();
+        using var login = await viewer.SendJsonAsync(HttpMethod.Post, "/api/auth/login", new { name = "guest", password = "guest password" });
+        using var anonymous = _factory.CookieClient();
+
+        // The test Hub has no certificate of its own, so it starts without a code.
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.SendJsonAsync(HttpMethod.Post, "/api/admin/install-code")).StatusCode);
+        _factory.Services.GetRequiredService<CurrentInstallCode>().Value = "SP1.secret";
+
+        using var reply = await admin.SendJsonAsync(HttpMethod.Post, "/api/admin/install-code");
+        Assert.Equal("SP1.secret", (await reply.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        Assert.True(reply.Headers.CacheControl!.NoStore);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.SendJsonAsync(HttpMethod.Post, "/api/admin/install-code", header: false)).StatusCode);
+        Assert.DoesNotContain("SP1.secret", await admin.GetStringAsync("/api/admin/manage"));
+
+        foreach (var path in new[] { "/api/admin/install-code", "/api/admin/agent-setup" })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, (await viewer.SendJsonAsync(HttpMethod.Post, path)).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.SendJsonAsync(HttpMethod.Post, path)).StatusCode);
+        }
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync("/api/admin/agent-setup")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/admin/agent-setup")).StatusCode);
     }
 
     [Fact]

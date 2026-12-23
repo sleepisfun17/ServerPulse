@@ -357,6 +357,83 @@ function updateStatus(update) {
   return t("manage.notChecked");
 }
 
+// Built once and moved into each render, so a live refresh does not reset a running download or a shown code.
+let addComputer = null;
+
+function addComputerBlock() {
+  if (!addComputer) {
+    const steps = element("ol", "install-steps");
+    const status = element("p", "update-status");
+    status.setAttribute("role", "status");
+    const code = textField("text", "", "", t("manage.installCode"), 4096);
+    code.readOnly = true;
+    code.hidden = true;
+    code.addEventListener("focus", () => code.select());
+
+    const download = button(t("manage.downloadAgent"), "primary", async () => {
+      showError("manage-error", "");
+      download.disabled = true;
+      status.textContent = t("manage.preparingAgent");
+      try {
+        const { version } = await api("POST", "/api/admin/agent-setup");
+        const link = element("a");
+        link.href = "/api/admin/agent-setup";
+        link.download = "";
+        link.click();
+        status.textContent = t("manage.agentDownloading", { version });
+      } catch (error) {
+        status.textContent = "";
+        showError("manage-error", error.message);
+      } finally {
+        download.disabled = false;
+      }
+    });
+    const copy = button(t("manage.copyCode"), "primary", async () => {
+      showError("manage-error", "");
+      try {
+        const reply = await api("POST", "/api/admin/install-code");
+        try {
+          await navigator.clipboard.writeText(reply.code);
+          code.hidden = true;
+          code.value = "";
+          status.textContent = t("manage.codeCopied");
+        } catch {
+          // Clipboard access can be refused: show the code, selected, to copy by hand.
+          code.value = reply.code;
+          code.hidden = false;
+          code.focus();
+          status.textContent = t("manage.codeShown");
+        }
+      } catch (error) {
+        status.textContent = "";
+        showError("manage-error", error.message);
+      }
+    });
+    const step = (text, ...controls) => {
+      const item = element("li");
+      item.append(element("span", null, text), ...controls);
+      steps.append(item);
+      return item;
+    };
+    const setupStep = step(t("manage.stepDownload"), download);
+    const setupOff = element("span", "muted quiet-detail", t("manage.downloadOff"));
+    setupStep.append(setupOff);
+    step(t("manage.stepCode"), copy, code);
+    step(t("manage.stepApprove"));
+    const nodes = [element("h3", null, t("manage.addComputer")), steps, status, element("p", "muted quiet-detail", t("manage.installHint"))];
+    byId("manage-dialog").addEventListener("close", () => {
+      code.value = "";
+      code.hidden = true;
+      if (!download.disabled) status.textContent = "";
+    });
+    addComputer = { nodes, download, setupOff };
+  }
+  const enabled = Boolean(manage.update?.enabled);
+  addComputer.download.hidden = !enabled;
+  addComputer.setupOff.hidden = enabled;
+  return addComputer.nodes;
+}
+
 function computersTab() {
   const parts = [];
   if (manage.pending.length) {
@@ -368,7 +445,7 @@ function computersTab() {
   if (manage.machines.length) machines.list.append(...manage.machines.map(machineRow));
   else machines.list.append(element("li", "muted", t("manage.noComputers")));
   parts.push(machines.heading, machines.list);
-  if (!manage.pending.length) parts.push(element("p", "muted quiet-detail", t("manage.newComputersHint")));
+  parts.push(...addComputerBlock());
   return parts;
 }
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## [3.3.0]
+
+- Manage > Computers has an "Add a computer" section for administrators: download the Agent setup from the Hub and copy the install code, instead of looking for `data\install-code.txt` on the Hub computer. The Hub checks the setup against the release's SHA-256 before it hands it out.
+
 ## [3.2.1]
 
 - Fix: a drive that does not report whether it is an HDD or SSD (common for external drives) used the SSD temperature limit of 70 °C. It now uses the HDD limit of 55 °C unless it is NVMe. Only the Hub needs updating.

@@ -22,7 +22,8 @@ public sealed class UpdateServiceTests : IDisposable
         var version = tag.TrimStart('v');
         return $$"""
             {"tag_name":"{{tag}}","draft":{{draft.ToString().ToLowerInvariant()}},"prerelease":{{prerelease.ToString().ToLowerInvariant()}},
-             "assets":[{"name":"ServerPulse-Agent-{{version}}-win-x64.zip","browser_download_url":"https://{{host}}/dl/agent.zip"},
+             "assets":[{"name":"ServerPulse-Agent-Setup-{{version}}.exe","browser_download_url":"https://{{host}}/dl/setup.exe"},
+                       {"name":"ServerPulse-Agent-{{version}}-win-x64.zip","browser_download_url":"https://{{host}}/dl/agent.zip"},
                        {"name":"SHA256SUMS.txt","browser_download_url":"https://{{host}}/dl/sums.txt"}]}
             """;
     }
@@ -33,7 +34,8 @@ public sealed class UpdateServiceTests : IDisposable
         var handler = new StubHandler(url => url.AbsolutePath switch
         {
             "/dl/agent.zip" => new ByteArrayContent(_zip),
-            "/dl/sums.txt" => new StringContent($"{hash}  ServerPulse-Agent-3.0.0-win-x64.zip\n"),
+            "/dl/setup.exe" => new ByteArrayContent(_zip),
+            "/dl/sums.txt" => new StringContent($"{hash}  ServerPulse-Agent-3.0.0-win-x64.zip\n{hash}  ServerPulse-Agent-Setup-3.0.0.exe\n"),
             _ => new StringContent(releaseJson)
         });
         return new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, new FakeTimeProvider(), current);
@@ -89,6 +91,19 @@ public sealed class UpdateServiceTests : IDisposable
         await latest.CheckAsync(CancellationToken.None);
         Assert.Equal("3.0.0", latest.LatestVersion);
         Assert.False(UpdateService.IsNewer("3.0.0", "3.0.0"));
+    }
+
+    [Fact]
+    public async Task TheAgentSetupIsFetchedOnRequestAndOnlyWhenItsChecksumMatches()
+    {
+        // No CheckAsync first: right after a Hub start the setup must still be available.
+        var setup = await Create(Release()).GetAgentSetupAsync(CancellationToken.None);
+        Assert.NotNull(setup);
+        Assert.Equal("3.0.0", setup.Value.Version);
+        Assert.Equal("ServerPulse-Agent-Setup-3.0.0.exe", Path.GetFileName(setup.Value.Path));
+        Assert.Equal(_zip, await File.ReadAllBytesAsync(setup.Value.Path));
+
+        Assert.Null(await Create(Release(), hash: new string('a', 64)).GetAgentSetupAsync(CancellationToken.None));
     }
 
     [Fact]

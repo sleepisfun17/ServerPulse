@@ -341,8 +341,8 @@ begin
 #else
   InputPage := CreateInputQueryPage(ChangePage.ID, 'Connect to the Hub',
     'Paste the install code from your Hub.',
-    'On the Hub computer, open the file data\install-code.txt in its ServerPulse install folder ' +
-    '(the Hub setup can show it when it finishes) and paste its text here. It starts with SP1.');
+    'On the Hub dashboard, sign in as the administrator, open Manage > Computers and click Copy install code. ' +
+    'The code is also in data\install-code.txt in the ServerPulse folder on the Hub computer. It starts with SP1.');
   InputPage.Add('Install code:', False);
   PawnPage := CreateInputOptionPage(InputPage.ID, 'CPU temperature',
     'Reading the processor temperature needs a small driver.',

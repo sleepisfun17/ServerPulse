@@ -48,5 +48,11 @@ internal static class InstallCode
         [property: JsonPropertyName("pin")] string Pin);
 }
 
+/// <summary>The code this Hub hands to Agent installers; null when the Hub does not use its own certificate.</summary>
+internal sealed class CurrentInstallCode
+{
+    public volatile string? Value;
+}
+
 [JsonSerializable(typeof(InstallCode.Payload))]
 internal sealed partial class InstallCodeJson : JsonSerializerContext;

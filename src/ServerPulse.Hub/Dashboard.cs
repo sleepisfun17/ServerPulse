@@ -207,5 +207,7 @@ internal static class HubJson
 [JsonSerializable(typeof(AgentUpdateOffer))]
 [JsonSerializable(typeof(AlertThresholds))]
 [JsonSerializable(typeof(ManageState))]
+[JsonSerializable(typeof(InstallCodeReply))]
+[JsonSerializable(typeof(AgentSetupReply))]
 [JsonSerializable(typeof(ErrorMessage))]
 internal sealed partial class HubJsonContext : JsonSerializerContext;

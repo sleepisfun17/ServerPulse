@@ -64,6 +64,7 @@ var displayNames = machineRegistry.Machines.ToDictionary(machine => machine.Name
 builder.Services.AddSingleton(userStore);
 builder.Services.AddSingleton(machineRegistry);
 builder.Services.AddSingleton<SetupCode>();
+builder.Services.AddSingleton<CurrentInstallCode>();
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
@@ -194,6 +195,7 @@ app.Lifetime.ApplicationStarted.Register(() =>
     app.Logger.LogInformation("Hub HTTPS certificate SHA-256 fingerprint (set as Agent:HubCertificateSha256): {Fingerprint}", certificateFingerprint);
     var host = builder.Configuration["Hub:Tls:Host"] is { Length: > 0 } configuredHost ? configuredHost : Environment.MachineName;
     var code = InstallCode.Create($"https://{host}:{tlsPort}", builder.Configuration["Hub:ApiKey"]!, certificateFingerprint);
+    app.Services.GetRequiredService<CurrentInstallCode>().Value = code;
     var codePath = Path.Combine(AppContext.BaseDirectory, "data", "install-code.txt");
     try
     {
