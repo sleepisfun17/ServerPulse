@@ -222,7 +222,8 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
     }
 }
 
-internal sealed record ActiveAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset StartedAtUtc);
+/// <param name="Cause">Only for connection checks: what kind of drop it looks like, see <see cref="ConnectCause"/>.</param>
+internal sealed record ActiveAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset StartedAtUtc, string? Cause = null);
 
 /// <param name="Name">The name people know the computer by, for notifications.</param>
 internal sealed record AlertTransition(string Action, ActiveAlert Alert, DateTimeOffset OccurredAtUtc, string? Name = null);

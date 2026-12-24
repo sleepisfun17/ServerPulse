@@ -1,5 +1,12 @@
 # Changelog
 
+## [3.5.0]
+
+- New connection check: the Hub opens a brand-new TCP connection to 1.1.1.1:443 and 8.8.8.8:443 every 15 seconds and closes it right away. It finds drops where new connections fail while pings and existing connections keep working, for example a full NAT session table.
+- The overview shows connect time, failures and their reason next to the pings, and the history is kept like that of the pings. Edit the targets under Manage > Network checks.
+- New alert when 3 of the last 10 attempts to a target fail, cleared after 10 successes in a row. It says what the drop looks like: the local network, the internet line, new connections only, one target, or the Hub computer itself running out of ports.
+- Only the Hub needs updating.
+
 ## [3.4.0]
 
 - Active alerts are in a box above the computers, with the current reading, the limit and how long each has lasted. The box is gone when nothing is wrong.

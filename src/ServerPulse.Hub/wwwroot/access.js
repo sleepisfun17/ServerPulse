@@ -464,21 +464,29 @@ function computersTab() {
 }
 
 function checksTab() {
-  const list = section(t("manage.checks"));
-  const targets = manage.ping ?? [];
+  return [
+    ...checkList({ title: t("manage.checks"), targets: manage.ping ?? [], path: "/api/admin/ping", changed: "ping-changed", empty: t("manage.noChecks"),
+      addTitle: t("manage.addCheck"), nameHint: t("manage.router"), addressLabel: t("manage.address"), addressHint: "192.168.1.1", hint: t("manage.checksHint") }),
+    ...checkList({ title: t("connect.title"), targets: manage.connect ?? [], path: "/api/admin/connect", changed: "connect-changed", empty: t("manage.noConnections"),
+      addTitle: t("manage.addConnection"), nameHint: "Cloudflare", addressLabel: t("manage.addressPort"), addressHint: "1.1.1.1:443", hint: t("manage.connectionsHint") })
+  ];
+}
+
+function checkList({ title, targets, path, changed, empty, addTitle, nameHint, addressLabel, addressHint, hint }) {
+  const list = section(title);
   if (targets.length) {
     for (const target of targets) {
       const row = element("li", "manage-row");
       row.append(rowHead(target.name, target.address), button(t("manage.remove"), "danger", async () => {
         if (await askConfirm(t("manage.stopChecking", { name: target.name }), t("manage.remove"))) {
-          await act("DELETE", `/api/admin/ping/${encodeURIComponent(target.id)}`);
-          window.dispatchEvent(new Event("ping-changed"));
+          await act("DELETE", `${path}/${encodeURIComponent(target.id)}`);
+          window.dispatchEvent(new Event(changed));
         }
       }));
       list.list.append(row);
     }
   } else {
-    list.list.append(element("li", "muted", t("manage.noChecks")));
+    list.list.append(element("li", "muted", empty));
   }
   const form = element("form", "inline-form");
   const make = (label, placeholder, max) => {
@@ -490,18 +498,18 @@ function checksTab() {
     field.append(input);
     return [field, input];
   };
-  const [nameField, name] = make(t("dialog.name"), t("manage.router"), 40);
-  const [addressField, address] = make(t("manage.address"), "192.168.1.1", 253);
+  const [nameField, name] = make(t("dialog.name"), nameHint, 40);
+  const [addressField, address] = make(addressLabel, addressHint, 253);
   const submit = button(t("manage.addCheckButton"), "primary", () => {});
   submit.type = "submit";
   form.append(nameField, addressField, submit);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    await act("POST", "/api/admin/ping", { name: name.value.trim(), address: address.value.trim() });
-    window.dispatchEvent(new Event("ping-changed"));
+    await act("POST", path, { name: name.value.trim(), address: address.value.trim() });
+    window.dispatchEvent(new Event(changed));
   });
-  return [list.heading, list.list, element("h3", null, t("manage.addCheck")), form,
-    element("p", "muted quiet-detail", t("manage.checksHint"))];
+  return [list.heading, list.list, element("h3", null, addTitle), form,
+    element("p", "muted quiet-detail", hint)];
 }
 
 function accountsTab() {

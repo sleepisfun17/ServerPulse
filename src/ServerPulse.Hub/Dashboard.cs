@@ -21,6 +21,7 @@ internal static class Dashboard
         MapAsset(app, "/clock.js", "clock.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/i18n.js", "i18n.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/ping.js", "ping.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/connect.js", "connect.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/ui.js", "ui.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
@@ -206,6 +207,9 @@ internal static class HubJson
 [JsonSerializable(typeof(PingState[]))]
 [JsonSerializable(typeof(PingRequest))]
 [JsonSerializable(typeof(PingTarget))]
+[JsonSerializable(typeof(ConnectFile))]
+[JsonSerializable(typeof(ConnectState[]))]
+[JsonSerializable(typeof(ConnectTarget))]
 [JsonSerializable(typeof(AgentUpdateOffer))]
 [JsonSerializable(typeof(AlertThresholds))]
 [JsonSerializable(typeof(ManageState))]

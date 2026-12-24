@@ -116,6 +116,7 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 | `GET /api/nodes/{hostname}/role-history` | Returns the last hour of distinct Hyper-V, SQL, and SMB observations available for the node. |
 | `GET /api/nodes/{hostname}/history` | `range=24h`, `7d` or `30d` and `keys=cpu,mem,disk:C::read,net:<id>:down` (at most 16). Returns `[time, average, peak]` points for each key from the history database, downsampled to about 600 points. `503` when the database is unavailable. |
 | `GET /api/ping`, `GET /api/ping/{id}/history` | Network check results (last hour live) and their history; see Network checks. |
+| `GET /api/connect`, `GET /api/connect/{id}/history` | New connection check results (last hour live) and their history; see New connections. |
 | `GET /api/version` | The Hub's version and the newest published release, used for the "Update available" badge. |
 | `GET /api/agent/update`, `GET /api/agent/update/package` | Agents only (`X-Api-Key`, `hostname` query): the update an administrator queued for this computer and its verified zip. |
 | `GET /api/stream` | Streams the initial chart history and the active, muted and finished alerts, followed by sample, status, and alert events. |
@@ -133,6 +134,26 @@ Once a day the Hub asks GitHub for the newest published release of `Hub:Updates:
 ### Network checks
 
 **Manage > Network checks** lists addresses the Hub pings every 30 seconds (three pings each): your router, a NAS, a public resolver. The overview shows up or down, latency and loss with a chart for the selected range, and the Hub keeps the history in `data\serverpulse.db`. A target that fails three checks in a row raises one alert (dashboard, Discord if configured, and the Windows Application log) and one when it answers again. Targets are limited to your own network (10.x, 172.16-31.x, 192.168.x), Tailscale (100.64-127.x), IPv6 unique-local addresses and the resolvers 1.1.1.1, 1.0.0.1, 8.8.8.8, 8.8.4.4, 9.9.9.9 and 149.112.112.112, so the Hub cannot be used to probe the internet; `Hub:Ping:AllowAnyAddress=true` lifts that (loopback stays blocked). Host names are looked up again on every check. Change the interval with `Hub:Ping:IntervalSeconds` or turn the feature off with `Hub:Ping:Enabled=false`.
+
+### New connections
+
+A ping can keep working through an existing router (NAT) session while new connections fail. The Hub therefore also opens a new TCP connection to `1.1.1.1:443` and `8.8.8.8:443` every 15 seconds, with a new socket and source port each time, and closes it right away. Nothing is sent over it. The overview shows the connect time and the failures with their reason: timed out, refused, network unreachable, no free port or buffer on the Hub computer (Windows errors 10048 and 10055), or other. Windows repeats an unanswered first packet after about one second, so a connect time above one second usually means a lost packet. The check runs on the Hub, so it sees the Hub computer's ports and connection, not those of the other computers.
+
+Edit the targets under **Manage > Network checks** (at most 10, saved in `data\connect-targets.json`). They need an IP address and a port, so DNS cannot affect the result; the same addresses are allowed as for pings, including `Hub:Ping:AllowAnyAddress`.
+
+A target raises one alert when 3 of its last 10 attempts fail, and the alert ends after 10 successes in a row. The alert says what the drop looks like, judged with the pings from the same time:
+
+| Seen | Likely cause |
+|---|---|
+| The Hub had no free port or buffer | Problem on the Hub computer |
+| The router does not answer pings | Local network |
+| The router answers; internet pings and new connections fail | Internet line down |
+| Pings work; new connections to every target fail | New connections failing |
+| Other targets connect | Probably this target |
+
+This needs ping checks for your router (the Hub's default gateway) and at least one internet address; otherwise the cause can stay unclear. The cause can become clearer while the alert is active, which changes the dashboard but sends no second notification.
+
+Settings under `Hub:Connect`: `IntervalSeconds` (15), `TimeoutSeconds` (3), `WindowAttempts` (10), `RaiseFailures` (3), `ClearSuccesses` (10) and `Enabled` (true).
 
 ### Temperatures
 

@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace ServerPulse.Hub;
 
 /// <summary>An alert that ended, with how long it lasted.</summary>
-internal sealed record FinishedAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset StartedAtUtc, DateTimeOffset EndedAtUtc);
+internal sealed record FinishedAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset StartedAtUtc, DateTimeOffset EndedAtUtc,
+    string? Cause = null);
 
 /// <summary>A muted alert. Without an end time the mute lasts until the alert clears.</summary>
 internal sealed record MutedAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset? UntilUtc);
@@ -20,6 +21,7 @@ internal sealed class AlertCenter
 {
     public const int MaxHistory = 100;
     public const string PingType = "pingDown";
+    public const string ConnectType = "connectFailing";
     private readonly object _gate = new();
     private readonly object _saveGate = new();
     private readonly string? _path;
@@ -29,6 +31,9 @@ internal sealed class AlertCenter
     private readonly List<FinishedAlert> _history = [];
     private bool _dirty;
     private bool _saveFailed;
+
+    /// <summary>Alerts of the Hub's own network checks; their "hostname" is the name of a target, not a computer.</summary>
+    public static bool IsNetworkCheck(string type) => type is PingType or ConnectType;
 
     public AlertCenter(string? path, ILogger logger)
     {
@@ -65,7 +70,7 @@ internal sealed class AlertCenter
     public ActiveAlert[] ActiveOf(string hostname)
     {
         lock (_gate)
-            return [.. _active.Values.Where(alert => alert.Type != PingType && alert.Hostname.Equals(hostname, StringComparison.OrdinalIgnoreCase))];
+            return [.. _active.Values.Where(alert => !IsNetworkCheck(alert.Type) && alert.Hostname.Equals(hostname, StringComparison.OrdinalIgnoreCase))];
     }
 
     public ActiveAlert? Find(string id)
@@ -90,12 +95,25 @@ internal sealed class AlertCenter
                 _active.Remove(alert.Id);
                 if (mute is { UntilUtc: null })
                     _muted.Remove(alert.Id);
-                _history.Insert(0, new FinishedAlert(alert.Id, alert.Hostname, alert.Type, alert.Subject, alert.StartedAtUtc, transition.OccurredAtUtc));
+                _history.Insert(0, new FinishedAlert(alert.Id, alert.Hostname, alert.Type, alert.Subject, alert.StartedAtUtc, transition.OccurredAtUtc, alert.Cause));
                 if (_history.Count > MaxHistory)
                     _history.RemoveRange(MaxHistory, _history.Count - MaxHistory);
             }
             _dirty = true;
             return notify;
+        }
+    }
+
+    /// <summary>Replaces an active alert, for example when its cause became clearer. False when it is no longer active.</summary>
+    public bool Update(ActiveAlert alert)
+    {
+        lock (_gate)
+        {
+            if (!_active.ContainsKey(alert.Id))
+                return false;
+            _active[alert.Id] = alert;
+            _dirty = true;
+            return true;
         }
     }
 
@@ -193,7 +211,9 @@ internal sealed class AlertCenter
 }
 
 /// <summary>Sends the alerts of the network checks the same way as those of the computers.</summary>
-internal sealed class StoreAlertNotifier(NodeStore store) : IAlertNotifier
+internal sealed class StoreAlertNotifier(NodeStore store) : INetworkAlertNotifier
 {
     public void Enqueue(AlertTransition transition) => store.Publish(transition);
+
+    public void Update(ActiveAlert alert) => store.UpdateAlert(alert);
 }

@@ -17,7 +17,7 @@ internal sealed record RenameRequest(string? DisplayName, string? Group = null);
 internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
     long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null,
-    Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null);
+    Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null, ConnectTarget[]? Connect = null);
 internal sealed record ErrorMessage(string Error,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 /// <param name="Hours">24 or 168; without it the mute lasts until the alert clears.</param>
@@ -32,6 +32,10 @@ internal static class AdminApi
 {
     public const string RequestHeader = "X-ServerPulse-Request";
     public const string StampClaim = "serverpulse.stamp";
+
+    /// <summary>The alerts that belong to a network check still on one of the lists.</summary>
+    public static IEnumerable<string> CheckAlertIds(PingTargets? pings, ConnectTargets? connections) =>
+        [.. pings?.All.Select(target => PingWorker.AlertId(target.Id)) ?? [], .. connections?.All.Select(target => ConnectWorker.AlertId(target.Id)) ?? []];
 
     public static void Map(WebApplication app, string dataPath)
     {
@@ -120,7 +124,7 @@ internal static class AdminApi
                     services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds, [.. services.GetRequiredService<PingTargets>().All],
                     store.GetNodes().Where(node => node.Latest?.System?.AgentVersion is not null)
                         .ToDictionary(node => node.Hostname, node => node.Latest!.System!.AgentVersion!, StringComparer.OrdinalIgnoreCase),
-                    services.GetService<UpdateService>()?.HubUpdate),
+                    services.GetService<UpdateService>()?.HubUpdate, [.. services.GetRequiredService<ConnectTargets>().All]),
                 HubJson.Context.ManageState);
         });
 
@@ -217,17 +221,35 @@ internal static class AdminApi
                 return Error("Enter a name and an address.");
             var address = request.Address?.Trim();
             if (System.Net.IPAddress.TryParse(address, out var literal) && !PingPolicy.IsAllowed(literal, pingOptions.AllowAnyAddress))
-                return Error("Only addresses on your own network (10.x, 172.16-31.x, 192.168.x), Tailscale (100.64-127.x) and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9 can be monitored.");
+                return Error(PingPolicy.NotAllowed);
             if (targets.Add(request.Name?.Trim(), address, out var created) is { } problem)
                 return Error(problem);
             return Results.Json(created, HubJson.Context.PingTarget, statusCode: StatusCodes.Status201Created);
         });
 
-        admin.MapDelete("/ping/{id}", (string id, PingTargets targets, NodeStore store) =>
+        admin.MapDelete("/ping/{id}", (string id, PingTargets targets, ConnectTargets connections, NodeStore store) =>
         {
             if (!targets.Remove(id))
                 return Error("That target is not on the list.", StatusCodes.Status404NotFound);
-            store.DropUnwatchedAlerts(targets.All.Select(target => PingWorker.AlertId(target.Id)));
+            store.DropUnwatchedAlerts(CheckAlertIds(targets, connections));
+            return Results.NoContent();
+        });
+
+        admin.MapPost("/connect", async (HttpContext context, ConnectTargets targets) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.PingRequest);
+            if (request is null)
+                return Error("Enter a name and an address.");
+            if (targets.Add(request.Name?.Trim(), request.Address?.Trim(), out var created) is { } problem)
+                return Error(problem);
+            return Results.Json(created, HubJson.Context.ConnectTarget, statusCode: StatusCodes.Status201Created);
+        });
+
+        admin.MapDelete("/connect/{id}", (string id, ConnectTargets targets, PingTargets pings, NodeStore store) =>
+        {
+            if (!targets.Remove(id))
+                return Error("That target is not on the list.", StatusCodes.Status404NotFound);
+            store.DropUnwatchedAlerts(CheckAlertIds(pings, targets));
             return Results.NoContent();
         });
 

@@ -85,6 +85,7 @@
       <button id="alert-history-more" class="header-button" type="button" hidden></button>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
+    <div class="check-panels">
     <section id="ping-panel" class="panel ping-panel" aria-labelledby="ping-title" hidden>
       <div class="panel-heading">
         <h2 id="ping-title" data-i18n="ping.title">Network checks</h2>
@@ -96,6 +97,19 @@
         <div class="plot"><canvas id="ping-chart" role="img" aria-label="Latency of the selected network check over the selected range" data-i18n-aria-label="ping.chartAria"></canvas></div>
       </div>
     </section>
+    <section id="connect-panel" class="panel ping-panel" aria-labelledby="connect-title" hidden>
+      <div class="panel-heading">
+        <h2 id="connect-title" data-i18n="connect.title">New connections</h2>
+        <p id="connect-summary" class="muted"></p>
+      </div>
+      <ul id="connect-list" class="ping-list"></ul>
+      <div id="connect-chart-shell" hidden>
+        <h3 id="connect-chart-title" class="ping-chart-title"></h3>
+        <p class="connect-legend quiet-detail" aria-hidden="true"><span class="legend-time" data-i18n="connect.time">Connect time</span><span class="legend-failed" data-i18n="connect.failed">Failed</span></p>
+        <div class="plot"><canvas id="connect-chart" role="img" aria-label="Connect time and failure rate of the selected target over the selected range" data-i18n-aria-label="connect.chartAria"></canvas></div>
+      </div>
+    </section>
+    </div>
     </div>
 
     <section id="node-detail" class="node-detail" aria-labelledby="detail-name" hidden>

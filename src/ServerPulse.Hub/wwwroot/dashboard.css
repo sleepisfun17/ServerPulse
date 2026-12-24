@@ -194,7 +194,7 @@ h1 { font-size: clamp(1.55rem, 2.7vw, 2.05rem); font-weight: 675; letter-spacing
 .badge .status-dot { width: 5px; height: 5px; flex-basis: 5px; }
 .badge[data-status="ONLINE"], .badge[data-status="Running"] { border-color: var(--ok-border); background: var(--ok-bg); color: var(--green); }
 .badge[data-status="Stopped"] { border-color: var(--danger-border); background: var(--danger-bg); color: var(--danger); }
-.badge[data-status="Paused"], .badge[data-status$="Pending"] { border-color: var(--warn-border); background: var(--warn-bg); color: var(--amber); }
+.badge[data-status="Paused"], .badge[data-status="UNSTABLE"], .badge[data-status$="Pending"] { border-color: var(--warn-border); background: var(--warn-bg); color: var(--amber); }
 .badge[data-status="unknown"] { border-color: var(--border); background: var(--neutral-bg); color: var(--quiet); }
 .metric-label { color: var(--quiet); font-size: .74rem; white-space: nowrap; }
 .card-footer { display: block; border-top: 1px solid var(--divider); padding-top: .55rem; font-size: .76rem; }
@@ -491,7 +491,9 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
 .card-bell { position: absolute; right: .55rem; bottom: .4rem; display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap-size); min-height: var(--tap-size); color: var(--quiet); background: none; border: 0; border-radius: 6px; cursor: pointer; }
 .card-bell:hover { color: var(--text); }
 .card-bell:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
-.ping-panel { margin-top: 1rem; padding: .85rem 1rem 1rem; }
+/* Pings and new connections side by side when there is room; one of them alone takes the full width. */
+.check-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 34rem), 1fr)); column-gap: 1rem; }
+.ping-panel { min-width: 0; margin-top: 1rem; padding: .85rem 1rem 1rem; }
 .ping-panel h2 { font-size: 1rem; font-weight: 645; }
 .ping-list { list-style: none; margin: .4rem 0 0; padding: 0; display: grid; gap: .35rem; }
 .ping-open { display: grid; grid-template-columns: 5rem minmax(0, 1fr) 6rem 6rem; align-items: center; gap: .6rem; width: 100%; padding: .4rem .6rem; color: inherit; background: var(--surface-raised); border: 1px solid var(--border); border-radius: 8px; font: inherit; font-size: .88rem; text-align: left; cursor: pointer; min-height: var(--tap-size); }
@@ -502,6 +504,10 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
 .ping-name { min-width: 0; overflow-wrap: anywhere; }
 .ping-latency { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ping-loss { text-align: right; }
+.connect-reason { display: block; color: var(--danger); font-size: .8rem; }
+.connect-legend { display: flex; gap: 1rem; margin: .2rem 0 0; }
+.connect-legend span::before { content: ""; display: inline-block; width: .7rem; height: .2rem; margin-right: .4rem; vertical-align: middle; background: var(--network-download); }
+.connect-legend .legend-failed::before { height: .7rem; background: var(--danger); }
 .ping-chart-title { margin: .8rem 0 0; font-size: .9rem; font-weight: 650; }
 @media (max-width: 36rem) { .ping-open { grid-template-columns: 4.5rem minmax(0, 1fr) auto; } .ping-loss { display: none; } }
 .overview-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin: -.4rem 0 1rem; }

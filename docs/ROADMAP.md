@@ -4,6 +4,7 @@ Start here when picking up work.
 
 ## Waiting for a person
 
+- **3.5.0, new connection check:** install it on the Hub and compare it with Uptime Kuma during the next real drop: do the failures match, and is the likely cause right? Not yet seen: a real NAT or DS-Lite drop, and real port exhaustion (10048, 10055). The check covers the Hub computer only; running it in the Agent (new schema version) would also show port exhaustion on other PCs.
 - Tested on the real home server and PCs on 2026-12-19: the Hub updated itself 3.0.2 -> 3.0.3 through the SYSTEM updater task, and the Agents updated from the dashboard afterwards. Not yet seen: a failed update rolling back, and the NVIDIA GPU sensors.
 - **Release 3.0.0:** run [TEST-CHECKLIST-3.0.md](TEST-CHECKLIST-3.0.md) on the home server and your PC before tagging. The CHANGELOG, README and AGENTS.md are written; the version is already 3.0.0.
 

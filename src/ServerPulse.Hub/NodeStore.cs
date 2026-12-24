@@ -113,7 +113,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         {
             if (_nodes.Remove(hostname))
             {
-                _alerts.Drop((host, type, _) => type != AlertCenter.PingType && host.Equals(hostname, StringComparison.OrdinalIgnoreCase));
+                _alerts.Drop((host, type, _) => !AlertCenter.IsNetworkCheck(type) && host.Equals(hostname, StringComparison.OrdinalIgnoreCase));
                 Broadcast(new DashboardEvent("roster"));
             }
         }
@@ -128,6 +128,18 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
         lock (_gate)
             silent = BroadcastAlerts(transitions);
         WriteAlertsToLog(transitions, silent);
+    }
+
+    /// <summary>Changes the details of an active alert. Nobody is notified again.</summary>
+    public void UpdateAlert(ActiveAlert alert)
+    {
+        lock (_gate)
+        {
+            if (!_alerts.Update(alert))
+                return;
+            BroadcastAlertState();
+        }
+        _alerts.Save();
     }
 
     public bool MuteAlert(string id, TimeSpan? duration)
@@ -155,12 +167,12 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     }
 
     /// <summary>Forgets the alerts of network checks and computers that no longer exist.</summary>
-    public void DropUnwatchedAlerts(IEnumerable<string> pingAlertIds)
+    public void DropUnwatchedAlerts(IEnumerable<string> checkAlertIds)
     {
-        var pings = pingAlertIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var checks = checkAlertIds.ToHashSet(StringComparer.OrdinalIgnoreCase);
         lock (_gate)
         {
-            if (_alerts.Drop((host, type, id) => type == AlertCenter.PingType ? !pings.Contains(id) : !_nodes.ContainsKey(host)))
+            if (_alerts.Drop((host, type, id) => AlertCenter.IsNetworkCheck(type) ? !checks.Contains(id) : !_nodes.ContainsKey(host)))
                 BroadcastAlertState();
         }
         _alerts.Save();
@@ -403,7 +415,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
     private void BroadcastAlertState() => Broadcast(new DashboardEvent("alerts", Alerts: _alerts.State));
 
     private AlertTransition Named(AlertTransition transition) =>
-        transition.Alert.Type != AlertCenter.PingType && _nodes.TryGetValue(transition.Alert.Hostname, out var node)
+        !AlertCenter.IsNetworkCheck(transition.Alert.Type) && _nodes.TryGetValue(transition.Alert.Hostname, out var node)
             ? transition with { Name = node.DisplayName ?? node.FullName ?? node.Hostname } : transition;
 
     private void WriteAlertsToLog(List<AlertTransition> transitions, HashSet<AlertTransition> silent)
@@ -420,7 +432,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
                 logger.Log(raised ? LogLevel.Warning : LogLevel.Information,
                     new EventId(raised ? 4100 : 4101, "AlertTransition"),
                     "Alert {Action} for {Hostname}: {AlertType} ({Subject}) at {OccurredAtUtc:O}.",
-                    transition.Action, alert.Hostname, alert.Type, alert.Subject ?? "node", transition.OccurredAtUtc);
+                    transition.Action, alert.Hostname, alert.Type, alert.Cause is { } cause ? $"{alert.Subject}; {ConnectCause.Describe(cause)}" : alert.Subject ?? "node", transition.OccurredAtUtc);
             }
             catch (AggregateException exception)
             {

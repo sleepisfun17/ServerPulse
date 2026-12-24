@@ -122,6 +122,8 @@ else
 }
 var pingOptions = builder.Configuration.GetSection("Hub:Ping").Get<PingOptions>() ?? new PingOptions();
 pingOptions.Validate();
+var connectOptions = builder.Configuration.GetSection("Hub:Connect").Get<ConnectOptions>() ?? new ConnectOptions();
+connectOptions.Validate();
 var historyOptions = builder.Configuration.GetSection("Hub:History").Get<HistoryOptions>() ?? new HistoryOptions();
 historyOptions.Validate();
 if (historyOptions.Enabled)
@@ -150,7 +152,8 @@ builder.Services.AddSingleton(provider =>
     }
     if (savedOrders.Count > 0)
         store.SetSortOrders(savedOrders);
-    store.DropUnwatchedAlerts(pingOptions.Enabled ? provider.GetRequiredService<PingTargets>().All.Select(target => PingWorker.AlertId(target.Id)) : []);
+    store.DropUnwatchedAlerts(AdminApi.CheckAlertIds(pingOptions.Enabled ? provider.GetRequiredService<PingTargets>() : null,
+        connectOptions.Enabled ? provider.GetRequiredService<ConnectTargets>() : null));
     return store;
 });
 var historyPath = builder.Configuration["Hub:HistoryPath"];
@@ -175,6 +178,12 @@ builder.Services.AddSingleton<PingWorker>(provider => new PingWorker(provider.Ge
     provider.GetRequiredService<TimeProvider>(), new StoreAlertNotifier(provider.GetRequiredService<NodeStore>()), provider.GetRequiredService<ILogger<PingWorker>>(),
     provider.GetService<HistoryStore>(), provider.GetRequiredService<AlertCenter>()));
 builder.Services.AddHostedService(provider => provider.GetRequiredService<PingWorker>());
+builder.Services.AddSingleton(new ConnectTargets(Path.Combine(dataPath, "connect-targets.json"), pingOptions.AllowAnyAddress));
+builder.Services.AddSingleton<IConnector, TcpConnector>();
+builder.Services.AddSingleton(provider => new ConnectWorker(provider.GetRequiredService<ConnectTargets>(), connectOptions, provider.GetRequiredService<IConnector>(),
+    provider.GetRequiredService<TimeProvider>(), new StoreAlertNotifier(provider.GetRequiredService<NodeStore>()), provider.GetRequiredService<ILogger<ConnectWorker>>(),
+    provider.GetRequiredService<PingWorker>().States, provider.GetService<HistoryStore>(), provider.GetRequiredService<AlertCenter>()));
+builder.Services.AddHostedService(provider => provider.GetRequiredService<ConnectWorker>());
 
 var app = builder.Build();
 if (!userStore.HasAdmin)
@@ -257,6 +266,22 @@ app.MapGet("/api/ping/{id}/history", (string id, string? range, PingTargets targ
     if (services.GetService<HistoryStore>() is not { Available: true } store)
         return Results.Json(new ErrorMessage("History is not available on this Hub."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status503ServiceUnavailable);
     return store.Query("ping", range ?? "", [$"ping:{id}:ms", $"ping:{id}:loss"]) is { } result
+        ? Results.Json(result, HubJson.Context.HistoryResponse)
+        : Results.Json(new ErrorMessage("Use range 24h, 7d or 30d."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status400BadRequest);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/connect", (ConnectWorker connect, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    return Results.Json(connect.States().ToArray(), HubJson.Context.ConnectStateArray);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/connect/{id}/history", (string id, string? range, ConnectTargets targets, IServiceProvider services, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    if (targets.All.All(target => target.Id != id))
+        return Results.NotFound();
+    if (services.GetService<HistoryStore>() is not { Available: true } store)
+        return Results.Json(new ErrorMessage("History is not available on this Hub."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status503ServiceUnavailable);
+    return store.Query(ConnectWorker.HistoryHost, range ?? "", ConnectWorker.HistoryKeys(id)) is { } result
         ? Results.Json(result, HubJson.Context.HistoryResponse)
         : Results.Json(new ErrorMessage("Use range 24h, 7d or 30d."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status400BadRequest);
 }).RequireAuthorization("Viewer");

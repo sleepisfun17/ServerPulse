@@ -77,7 +77,7 @@ public sealed partial class I18nTests
     public void ScriptsHaveNoHardCodedSentences()
     {
         string[] notText = ["Content-Type", "AbortError", "Escape", "Enter", "Tab", "Home", "End", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
-            "Running", "Stopped", "Paused", "Healthy", "Warning", "Unhealthy", "Off", "Pending", "Thermal zone", "Drive", "Servers", "Main PC", "Work PC"];
+            "Running", "Stopped", "Paused", "Healthy", "Warning", "Unhealthy", "Off", "Pending", "Thermal zone", "Drive", "Servers", "Main PC", "Work PC", "Cloudflare"];
         var found = Scripts.SelectMany(file => Asset(file).Split('\n')
                 .Where(line => !line.TrimStart().StartsWith("//", StringComparison.Ordinal) && !line.TrimStart().StartsWith("import ", StringComparison.Ordinal))
                 .SelectMany(line => SentencePattern().Matches(Regex.Replace(line, @"\s//\s.*$", "")).Select(match => match.Groups["value"].Value))
@@ -99,7 +99,7 @@ public sealed partial class I18nTests
             .ToArray();
         // Ingest and Agent check answers go to Agents, not to the dashboard.
         string[] agentOnly = ["Expected a ", "A metrics payload", "A valid Windows hostname"];
-        var missing = new[] { "AdminApi.cs", "UserStore.cs", "PingMonitor.cs", "UpdateService.cs", "Program.cs" }
+        var missing = new[] { "AdminApi.cs", "UserStore.cs", "PingMonitor.cs", "ConnectMonitor.cs", "UpdateService.cs", "Program.cs" }
             .SelectMany(file => MessagePattern().Matches(File.ReadAllText(Path.Combine(root.FullName, "src", "ServerPulse.Hub", file))))
             .Select(match => Regex.Unescape(match.Groups[1].Value))
             .Where(message => !agentOnly.Any(start => message.StartsWith(start, StringComparison.Ordinal)))
@@ -108,7 +108,7 @@ public sealed partial class I18nTests
         Assert.Empty(missing);
     }
 
-    private static readonly string[] Scripts = ["access.js", "dashboard.js", "operations.js", "ping.js", "ui.js"];
+    private static readonly string[] Scripts = ["access.js", "dashboard.js", "operations.js", "ping.js", "connect.js", "ui.js"];
 
     private static string Asset(string name)
     {

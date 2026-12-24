@@ -164,6 +164,7 @@ internal sealed class DiscordNotifier(Uri webhook, HttpMessageHandler handler, T
             "driveHealth" => "Drive health problem",
             "driveWear" => "Drive wear high",
             "pingDown" => "Not answering",
+            "connectFailing" => "New connections failing",
             _ => alert.Type
         };
         var title = $"{transition.Name ?? alert.Hostname}: {name} {transition.Action}";
@@ -173,7 +174,8 @@ internal sealed class DiscordNotifier(Uri webhook, HttpMessageHandler handler, T
                 new DiscordField("Subject", alert.Subject ?? "node", true),
                 new DiscordField("Time",
                     transition.OccurredAtUtc.UtcDateTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'", CultureInfo.InvariantCulture),
-                    true)
+                    true),
+                .. alert.Cause is { } cause ? new[] { new DiscordField("Likely cause", ConnectCause.Describe(cause), false) } : []
             ]);
     }
 }

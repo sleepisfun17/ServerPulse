@@ -26,8 +26,22 @@ const alertTypes = {
   driveTemperature: () => t("alerts.type.driveTemperature"),
   driveHealth: () => t("alerts.type.driveHealth"),
   driveWear: () => t("alerts.type.driveWear"),
-  pingDown: () => t("alerts.type.pingDown")
+  pingDown: () => t("alerts.type.pingDown"),
+  connectFailing: () => t("alerts.type.connectFailing")
 };
+
+// Alerts of the Hub's own network checks name a target instead of a computer. Each type has its panel.
+const checkPanels = { pingDown: "ping-panel", connectFailing: "connect-panel" };
+const isCheck = (alert) => alert.type in checkPanels;
+const causes = {
+  localPorts: () => t("connect.cause.localPorts"),
+  localNetwork: () => t("connect.cause.localNetwork"),
+  internetDown: () => t("connect.cause.internetDown"),
+  newConnections: () => t("connect.cause.newConnections"),
+  oneTarget: () => t("connect.cause.oneTarget"),
+  unknown: () => t("connect.cause.unknown")
+};
+const checkDetail = (alert) => [alert.subject, causes[alert.cause]?.()].filter(Boolean).join(" · ");
 
 function textElement(tag, content, className) {
   const result = document.createElement(tag);
@@ -82,8 +96,8 @@ function fillAlertRow(row, alert, name, detail, time) {
   row.alert = alert;
   const button = row.querySelector(".alert-node");
   setText(button, name);
-  button.setAttribute("aria-label", alert.type === "pingDown" ? t("alerts.viewCheck", { name }) : t("alerts.viewMetrics", { name }));
-  setText(row.querySelector(".alert-state"), alert.type === "pingDown" ? alertTypes.pingDown() : alertLabel(alert));
+  button.setAttribute("aria-label", isCheck(alert) ? t("alerts.viewCheck", { name }) : t("alerts.viewMetrics", { name }));
+  setText(row.querySelector(".alert-state"), isCheck(alert) ? alertTypes[alert.type]() : alertLabel(alert));
   setText(row.querySelector(".alert-detail"), detail);
   setText(row.querySelector(".alert-time"), time);
 }
@@ -208,7 +222,7 @@ const roleCharts = [
 import { getPref, setPref } from "./prefs.js";
 
 export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, labelOf, readingOf, isAdmin, mute, unmute, liveGap }) {
-  const nameOf = (alert) => (alert.type !== "pingDown" && nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
+  const nameOf = (alert) => (!isCheck(alert) && nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
   const hourly = { endpoint: "hourly-peaks", intervalMs: 15000 };
   const roles = { endpoint: "role-history", intervalMs: 60000 };
   const vmChoices = new Map(Object.entries(getPref("vm", {})));
@@ -351,7 +365,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
   });
 
   const open = (alert) => {
-    if (alert.type === "pingDown") byId("ping-panel").scrollIntoView({ block: "start" });
+    if (isCheck(alert)) byId(checkPanels[alert.type]).scrollIntoView({ block: "start" });
     else if (nodes.has(alert.hostname)) selectNode(alert.hostname);
   };
 
@@ -379,7 +393,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
   const mutedRow = actionRow(t("alerts.unmute"), (alert) => unmute(alert.id));
 
   const detailOf = (alert) => {
-    if (alert.type === "pingDown") return alert.subject ?? "";
+    if (isCheck(alert)) return checkDetail(alert);
     // The last readings of a computer that stopped reporting say nothing about now.
     if (alert.type !== "nodeOffline" && nodes.get(alert.hostname)?.status === "OFFLINE") return t("alerts.stale");
     return readingOf(alert);
@@ -422,7 +436,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
 
     setText(byId("alerts-status"), current.length === 0 ? t("alerts.none") : alerts.history.length === 0 ? t("alerts.noHistory") : "");
     syncKeyed(byId("alert-history"), showAllHistory ? alerts.history : alerts.history.slice(0, historyShown), (alert) => `${alert.id}|${alert.endedAtUtc}`, () => makeAlertRow(open), (row, alert) =>
-      fillAlertRow(row, alert, nameOf(alert), alert.type === "pingDown" ? alert.subject ?? "" : "", t("alerts.lasted", {
+      fillAlertRow(row, alert, nameOf(alert), isCheck(alert) ? checkDetail(alert) : "", t("alerts.lasted", {
         time: alertTime.format(new Date(alert.startedAtUtc)), duration: longDuration(Date.parse(alert.endedAtUtc) - Date.parse(alert.startedAtUtc)) })));
     const older = byId("alert-history-more");
     older.hidden = alerts.history.length <= historyShown;

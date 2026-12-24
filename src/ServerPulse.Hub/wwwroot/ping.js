@@ -5,10 +5,10 @@ import { t } from "./i18n.js";
 import { syncKeyed } from "./ui.js";
 
 const byId = (id) => document.getElementById(id);
-const timeShort = timeFormat({ hour: "2-digit", minute: "2-digit" });
-const dayOnly = timeFormat({ month: "short", day: "numeric" });
-const dateAndTime = timeFormat({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-const rangeSeconds = { "1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
+export const timeShort = timeFormat({ hour: "2-digit", minute: "2-digit" });
+export const dayOnly = timeFormat({ month: "short", day: "numeric" });
+export const dateAndTime = timeFormat({ month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+export const rangeSeconds = { "1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
 
 let states = [];
 let selectedId = getPref("pingTarget");
@@ -17,14 +17,14 @@ let historyKey = "";
 let historyData = null;
 let getRange = () => "1h";
 
-function element(tag, className, text) {
+export function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
   if (text !== undefined) node.textContent = text;
   return node;
 }
 
-const milliseconds = (value) => (!Number.isFinite(value) ? "—" : value < 1 ? "<1 ms" : `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`);
+export const milliseconds = (value) => (!Number.isFinite(value) ? "—" : value < 1 ? "<1 ms" : `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`);
 
 function renderRows() {
   const panel = byId("ping-panel");
@@ -65,7 +65,7 @@ function colors() {
   return { line: style.getPropertyValue("--network-download").trim(), text: style.getPropertyValue("--quiet").trim(), grid: style.getPropertyValue("--chart-grid").trim() };
 }
 
-function tint(color, alpha) {
+export function tint(color, alpha) {
   const match = /^#([0-9a-f]{6})$/i.exec(color);
   if (!match) return color;
   const value = parseInt(match[1], 16);

@@ -35,6 +35,7 @@ internal static class PingPolicy
         { "1.1.1.1", "1.0.0.1", "8.8.8.8", "8.8.4.4", "9.9.9.9", "149.112.112.112" };
 
     public const int MaxTargets = 20;
+    public const string NotAllowed = "Only addresses on your own network (10.x, 172.16-31.x, 192.168.x), Tailscale (100.64-127.x) and the public resolvers 1.1.1.1, 8.8.8.8 and 9.9.9.9 can be monitored.";
 
     public static bool IsValidName(string? name) =>
         name is { Length: >= 1 and <= 40 } && name.Trim() == name && name.All(character => !char.IsControl(character));
@@ -49,8 +50,14 @@ internal static class PingPolicy
             return !IPAddress.IsLoopback(address) && !address.Equals(IPAddress.Any) && !address.Equals(IPAddress.None);
         if (address.IsIPv4MappedToIPv6)
             address = address.MapToIPv4();
-        if (PublicResolvers.Contains(address.ToString()))
-            return true;
+        return PublicResolvers.Contains(address.ToString()) || IsLocal(address);
+    }
+
+    /// <summary>An address on this network or Tailscale, as opposed to the internet.</summary>
+    public static bool IsLocal(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6)
+            address = address.MapToIPv4();
         if (address.AddressFamily == AddressFamily.InterNetwork)
         {
             var b = address.GetAddressBytes();
