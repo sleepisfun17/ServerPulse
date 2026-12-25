@@ -128,6 +128,8 @@ function Initialize-LogFolder([string] $Path) {
 # The public keys that may sign a release (RSA modulus, base64). scripts/New-SigningKey.ps1 writes them here and into
 # src/ServerPulse.Contracts/release-keys.txt. The same lines are in every script that needs them; a test compares them.
 $releaseKeys = @(
+    '0Rsd77ThqkAF4/LFDUhe/lDVdDi9VQl3mPhaNh9udp6YSZyFJ8OFM/EKAhQ1Mzt4ptrzJEi/wQgusVH4EKlmldEkZ9chK3xnROCo6gPG220WQ62h9Hv4WFjLDtwfkVDoPUtIMkZAE9N5yRpWHwLYyIS7OD2q9ZRBzeB9h4m8VC2/it475ILziX4zikTkVXqXnmayv7Y+QiqXFJ7uGVtkCsXVkCrGMVMZTkBYnbOv0Gggz0ZuqbGEYxCjo9ciACg5X/69ihQFJauMixuWJ/9ky0//mK++Eq2EIFHA/4botkEkcnHinFpFd1QLqe9bwOLRCyGlJ6PEe2qjwUVZfKWinVRYJFTqvALdtJ4+saNYHqEmStnz3sgYe255UMsV9oQPVQDbk/hW5/bsfLY1g2BmDK8V+y2szHsZDvNtkMwdDRaw1OvfbY0wL2rVHdGwv0lCSV/cv0DmhixRuvpApS2dS+gL+uHlVm9uZVEuGZFZTsF91mdCc/TLM6Sr8fHPOJtR'
+    '1o18GFzZLE48ZW0aFdX4TtoACB+0SP6DgZumf52e9FDOUPFtbmzChBH08Bg9q+RO+F+Z2JvwYesXaoFcosF+brf9V7+XQu/6FBRGXi4+qbK3xQ2mFCoTPQSOpdgdRUnr0Cfk0OP8OlKQfnHSDWZEzVMBxyG7ZfPUEB2K040VO7kxg4z176cTcSVKwgkzyyW+zSj4XQMysjnXaFhvzJpKo15+GKm+W5VzmUbkYk7uEgwsTtbGsQyiopxNMDPfqKf6O6Wn06aOB96nLoLRdRgyzVqnjz63ZHcCp33YmeKTBYD2s63/qp/iFXd8lVTMG2GibjxAyAcfgc/W/IGc/KoIbH4YnYkxVWJx+XEWvwCpXMVU1+6geKX4zMPrn5IiMjzw6WbK5+cc7exlBFcFK863CA4MdPVnuO4f1RxfJc2bf0gBKXvZu9f51KNSxHaGoaFe9kpFgh1Go7TTcbKgQmQ4KLwi6WWR5Hr3lAQMVwkaD3lfSRFA3KyK9OjuzS8HWkTx'
 )
 
 # Reads a release manifest, but only when one of the keys signed exactly these bytes (RSA, SHA-256, PKCS#1 v1.5).
