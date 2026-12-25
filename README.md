@@ -19,7 +19,7 @@ Both need an administrator, are unsigned (Windows SmartScreen shows "Windows pro
 
 ### One-command install and update
 
-Each release also carries `Get-ServerPulse.ps1`, which downloads the release zip, checks its SHA-256 against the release notes and runs `Install-ServerPulse.ps1` for you. From an elevated Windows PowerShell prompt:
+Each release also carries `Get-ServerPulse.ps1`, which downloads the release zip, checks it against the signed release manifest and runs `Install-ServerPulse.ps1` for you. From an elevated Windows PowerShell prompt:
 
 ```powershell
 # Hub (generates Hub:ApiKey if you omit -ApiKey and saves it in the installed appsettings.json)
@@ -31,7 +31,7 @@ Each release also carries `Get-ServerPulse.ps1`, which downloads the release zip
 .\Get-ServerPulse.ps1 -Component Agent -Action Update
 ```
 
-Updates keep the installed `appsettings.json`, and the installer rolls back if the new version does not start. Updating is always manual. The hash comes from the same GitHub release, so it detects a bad download, not a compromised repository, and the executables are unsigned. New computers wait on the Hub page until an administrator approves them.
+Updates keep the installed `appsettings.json`, and the installer rolls back if the new version does not start. Updating is always manual. The script refuses a release that is not signed with one of the keys it contains, which includes every release up to 3.5.0. That only helps if the script itself is genuine, so keep the copy you have instead of downloading it again each time. The executables have no Windows (Authenticode) signature. Add `-RemoteUpdates Block` when installing an Agent that the Hub must never update. New computers wait on the Hub page until an administrator approves them.
 
 ## Build from source
 
@@ -118,7 +118,8 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 | `GET /api/ping`, `GET /api/ping/{id}/history` | Network check results (last hour live) and their history; see Network checks. |
 | `GET /api/connect`, `GET /api/connect/{id}/history` | New connection check results (last hour live) and their history; see New connections. |
 | `GET /api/version` | The Hub's version and the newest published release, used for the "Update available" badge. |
-| `GET /api/agent/update`, `GET /api/agent/update/package` | Agents only (`X-Api-Key`, `hostname` query): the update an administrator queued for this computer and its verified zip. |
+| `GET /api/agent/update`, `GET /api/agent/update/package` | Agents only (`X-Api-Key`, `hostname` query): the update an administrator queued for this computer, with the signed manifest, and its zip. |
+| `POST /api/agent/update/problem` | Agents only: the Agent refused that update because of its `signature` or `content`. |
 | `GET /api/stream` | Streams the initial chart history and the active, muted and finished alerts, followed by sample, status, and alert events. |
 | `/api/auth/*`, `/api/admin/*` | Sign-in, first-time setup, accounts and machine approval; see below. |
 | `GET /` | Serves the dashboard with live charts, an Hourly Peaks tab, role charts, alerts, and collector diagnostics. |
@@ -151,7 +152,23 @@ Do this when the key or an install code may have leaked. Up to 3.5.0 the Hub set
 
 ### Updates from the Hub
 
-Once a day the Hub asks GitHub for the newest published release of `Hub:Updates:Repository` (default this project; turn the check off with `Hub:Updates:Enabled=false`). **Manage > Updates** shows the result and **Check now** repeats it; each computer under Manage > Computers gets an **Update** button, or use **Update all computers**. The Hub downloads the Agent package once, checks its SHA-256 against the release's `SHA256SUMS.txt` (releases from 3.0 on carry it) and serves it only to the queued Agent over the pinned HTTPS connection. The Agent downloads it into a new folder in `C:\ProgramData` that only SYSTEM and Administrators can open, verifies the hash again, replaces only `ServerPulse.Agent.exe`, restarts its service and restores the previous program if the new one does not keep running for 25 seconds; the outcome is written to `C:\ProgramData\ServerPulse\update.log`. The Agent needs to run as LocalSystem (the default) to restart itself. **The Hub updates itself the same way, with one difference:** the Hub service account (NetworkService by default) cannot replace its own files or restart its own service, so the Hub setup registers a small scheduled task, "ServerPulse Hub Updater", that runs as SYSTEM every minute and does nothing unless the Hub left a request in `data\updates`. **Update the Hub to ...** in Manage > Updates makes the Hub download its package, check the SHA-256 against `SHA256SUMS.txt` and leave that request; the task only reads there. It copies the package into a folder only SYSTEM and Administrators can open, checks the checksum of that copy, stops the service, replaces only `ServerPulse.Hub.exe` (never settings, data or scripts; scripts change only through the setup wizard), starts it and puts the old file back if the service does not stay running. The outcome appears on the Updates tab and in `C:\ProgramData\ServerPulse\update.log`. **Run the Hub setup once when you come from 3.5.0 or older:** an update from the dashboard replaces only the program, so the old updater, which trusted files the Hub account can change, would stay. Manage > Updates says so and offers no Hub update until then. Update the Hub before the Agents whenever the schema version changes (3.0.x releases keep it). Computers older than the Hub get an "Update available" badge.
+Once a day the Hub asks GitHub for the newest published release of `Hub:Updates:Repository` (default this project; turn the check off with `Hub:Updates:Enabled=false`). **Manage > Updates** shows the result and **Check now** repeats it; each computer under Manage > Computers gets an **Update** button, or use **Update all computers**. The Hub checks the signature of the release (see below), downloads the Agent package once, compares it with the signed manifest and serves it only to the queued Agent over the pinned HTTPS connection. The Agent downloads it into a new folder in `C:\ProgramData` that only SYSTEM and Administrators can open, checks the signature and the package itself, replaces only `ServerPulse.Agent.exe`, restarts its service and restores the previous program if the new one does not keep running for 25 seconds; the outcome is written to `C:\ProgramData\ServerPulse\update.log`. The Agent needs to run as LocalSystem (the default) to restart itself. **The Hub updates itself the same way, with one difference:** the Hub service account (NetworkService by default) cannot replace its own files or restart its own service, so the Hub setup registers a small scheduled task, "ServerPulse Hub Updater", that runs as SYSTEM every minute and does nothing unless the Hub left a request in `data\updates`. **Update the Hub to ...** in Manage > Updates makes the Hub download its package, check it against the signed manifest and leave that request; the task only reads there. It copies the package into a folder only SYSTEM and Administrators can open, checks the signature and that copy with its own keys, stops the service, replaces only `ServerPulse.Hub.exe` (never settings, data or scripts; scripts change only through the setup wizard), starts it and puts the old file back if the service does not stay running. The outcome appears on the Updates tab and in `C:\ProgramData\ServerPulse\update.log`. **Run the Hub setup once when you come from 3.5.0 or older:** an update from the dashboard replaces only the program, so the old updater, which trusted files the Hub account can change, would stay. Manage > Updates says so and offers no Hub update until then. Update the Hub before the Agents whenever the schema version changes (3.0.x releases keep it). Computers older than the Hub get an "Update available" badge.
+
+#### Signed releases
+
+Every release from 3.6 on carries `manifest.json`, which lists the version and the name, size and SHA-256 of each file, and `manifest.json.sig`, its signature. The signing key is not on GitHub. The public keys are part of the Hub, the Agent and the Hub updater, and each of them checks for itself:
+
+- The Hub offers a release only when the signature is valid and the manifest is for that version.
+- The Agent does not trust the Hub. It checks the signature, that the manifest is for an Agent package of a newer version, and that the package matches. If not, it installs nothing, writes a warning to the Windows Application log and tells the Hub, which shows it in Manage.
+- The Hub updater task uses the keys in `Apply-HubUpdate.ps1` in the install folder, which the Hub account cannot change.
+
+So somebody who controls the GitHub account or the Hub can no longer install their own program on your computers this way. A signature does not help against a leaked signing key, and a setup wizard you download and start yourself is not checked.
+
+**Coming from 3.5.0 or older:** those versions do not check signatures, so the step to 3.6 is still made the old way. Install the Hub with its setup wizard first, then update the Agents. From then on everything is checked. An Agent from 3.6 on refuses updates from a Hub before 3.6, because that Hub cannot pass on the signature.
+
+#### Turn off updates from the Hub on one computer
+
+Clear **Let the Hub update the Agent on this computer** in the Agent setup, or run `Install-ServerPulse.ps1 -Component Agent ... -RemoteUpdates Block`. This sets `Agent:AllowRemoteUpdates` to `false` in that computer's `appsettings.json`; the Agent then never asks the Hub for updates, and the Hub cannot change it. The default is `true`, also when an older settings file does not have the entry. Update such a computer with the Agent setup. If you queue an update for it anyway, Manage says after five minutes that the computer has not asked for it.
 
 ### Network checks
 

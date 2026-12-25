@@ -96,6 +96,8 @@ var
   TailscaleCheck: TNewCheckBox;
 #else
   PawnPage: TInputOptionWizardPage;
+  UpdatesPage: TInputOptionWizardPage;
+  UpdatesAllowed: Boolean;
 #endif
   Staged: Boolean;
   LogFolder: String;
@@ -175,6 +177,27 @@ begin
   if Digits <> '' then
     Result := StrToIntDef(Digits, DefaultValue);
 end;
+
+#if Component == "Agent"
+// Whether the installed Agent accepts updates from the Hub. Only an explicit false turns them off.
+function RemoteUpdatesAllowed: Boolean;
+var
+  Text: AnsiString;
+  Body: String;
+  P: Integer;
+begin
+  Result := True;
+  if not LoadStringFromFile(ExistingSettingsPath, Text) then Exit;
+  Body := Lowercase(String(Text));
+  P := Pos('"allowremoteupdates"', Body);
+  if P = 0 then Exit;
+  Body := Copy(Body, P + Length('"allowremoteupdates"'), 40);
+  P := Pos(':', Body);
+  if P = 0 then Exit;
+  Body := Trim(Copy(Body, P + 1, Length(Body)));
+  Result := (Pos('false', Body) <> 1) and (Pos('"false"', Body) <> 1);
+end;
+#endif
 
 #if Component == "Hub"
 function HubDashboardUrl(Param: String): String;
@@ -387,6 +410,13 @@ begin
     'GPU, drive and everything else work without it, and you can install PawnIO yourself later.', False, False);
   PawnPage.Add('Install the PawnIO driver (CPU temperature)');
   PawnPage.Values[0] := False;
+  UpdatesPage := CreateInputOptionPage(PawnPage.ID, 'Updates from the Hub',
+    'Choose whether the Hub may update this computer.',
+    'An administrator can then update this Agent from the dashboard. The Agent only accepts a newer version that is signed with the ServerPulse release key. ' +
+    'If you turn this off, run this setup again for each new version; the Hub cannot turn it back on.', False, False);
+  UpdatesPage.Add('Let the Hub update the Agent on this computer');
+  UpdatesAllowed := RemoteUpdatesAllowed;
+  UpdatesPage.Values[0] := UpdatesAllowed;
 #endif
   ProgressPage := CreateOutputProgressPage('Installing ServerPulse {#Component}',
     'Please wait while Setup configures ServerPulse {#Component}.');
@@ -503,6 +533,14 @@ begin
   end;
   if PawnPage.Values[0] and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PawnIO') then
     Extra := Extra + ' -InstallPawnIO';
+  // On an installed Agent the setting is only touched when the person changed it here.
+  if (not IsUpdate) or (UpdatesPage.Values[0] <> UpdatesAllowed) then
+  begin
+    if UpdatesPage.Values[0] then
+      Extra := Extra + ' -RemoteUpdates Allow'
+    else
+      Extra := Extra + ' -RemoteUpdates Block';
+  end;
 #endif
   Log := LogPath('setup-{#Component}.log');
   WizardForm.NextButton.Enabled := False;

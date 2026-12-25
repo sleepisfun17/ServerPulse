@@ -47,7 +47,7 @@ Installers: `artifacts\installers\ServerPulse-Hub-Setup-3.0.0.exe` and `ServerPu
 
 ## 6. Update from the Hub (needs a second, newer published release)
 
-The Hub only offers a *published* release newer than itself, and Agents only trust one that has `SHA256SUMS.txt`. So this test needs a real 3.0.1:
+The Hub only offers a *published* release newer than itself, and since 3.6 both only trust a signed one. So this test needs a real newer release (3.0.1 in the original run):
 
 - [ ] Publish v3.0.0 (draft > publish), install it everywhere, then bump to 3.0.1 and publish that as well.
 - [ ] Manage > Updates > **Check now** shows 3.0.1 and an "Update available" badge appears on every card.
@@ -70,6 +70,17 @@ The Hub only offers a *published* release newer than itself, and Agents only tru
 - [ ] Update one Agent from the dashboard. Two minutes after it is back, `ServerPulse-update` is gone from `C:\Windows\SystemTemp` and `C:\Windows\Temp`.
 - [ ] Agent setup with a wrong install code: one plain sentence, nothing installed; the right code then works on the same page.
 - [ ] Change the shared key as described in the README; every Agent goes offline and comes back with the new install code.
+
+## 9. First signed release
+
+In this order. Versions up to 3.5.0 cannot check signatures, so this one step is still made the old way.
+
+- [ ] Create the keys on your PC: `pwsh scripts/New-SigningKey.ps1`. Move `spare.pem` to a USB stick, keep the passphrase in a password manager, commit the three changed files (never a `.pem` file).
+- [ ] Set the version and the changelog section, merge to `main`, push, wait for green CI, then run `pwsh scripts/Sign-Release.ps1`. The draft on GitHub has two zips, two setups, `manifest.json`, `manifest.json.sig`, `SHA256SUMS.txt` and `Get-ServerPulse.ps1`.
+- [ ] Run the Hub setup from `artifacts\release\<version>` on the home server and look at the dashboard. Only then publish the draft.
+- [ ] Manage > Updates > **Check now** shows no error. Update one spare Agent, then the others.
+- [ ] Run the Agent setup on one computer and clear **Let the Hub update the Agent on this computer**; the other settings are kept.
+- [ ] With the next release: the Hub updates itself from the dashboard, an Agent updates from the dashboard, and the computer with updates turned off does not. After five minutes Manage says that it has not asked.
 
 ## 7. Known gaps (not bugs)
 

@@ -2,4 +2,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="release-keys.txt" LogicalName="ServerPulse.release-keys.txt" />
+  </ItemGroup>
 </Project>

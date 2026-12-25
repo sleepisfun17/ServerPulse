@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ServerPulse.Contracts;
 
 namespace ServerPulse.Hub;
 
@@ -23,27 +25,36 @@ internal sealed class UpdateOptions
 }
 
 internal sealed record UpdateInfo(string CurrentVersion, string? LatestVersion, bool Available, DateTimeOffset? CheckedUtc, string? Error,
-    string[] Queued, bool Enabled, string[]? Installing = null, Dictionary<string, string>? Stalled = null);
+    string[] Queued, bool Enabled, string[]? Installing = null, Dictionary<string, string>? Stalled = null,
+    string[]? Waiting = null, Dictionary<string, string>? Refused = null);
 
-internal sealed record AgentUpdateOffer(string Version, string Sha256);
+/// <summary>Manifest (base64 of its exact bytes) and Signature let the Agent check the release itself. Agents before 3.6 ignore both.</summary>
+internal sealed record AgentUpdateOffer(string Version, string Sha256, string Manifest, string Signature);
+
+/// <summary>An Agent's reason for not applying an update: "signature" or "content".</summary>
+internal sealed record AgentUpdateProblem(string? Reason);
 
 internal sealed record HubUpdateState(bool UpdaterInstalled, bool Pending, string? ResultState, string? ResultVersion, string? Message,
     bool UpdaterOutdated = false);
 
-internal sealed record HubUpdateRequest(string Version, string Zip, string Sha256, string RequestedUtc);
+internal sealed record HubUpdateRequest(string Version, string Zip, string Sha256, string RequestedUtc, string Manifest, string Signature);
 
 internal sealed record HubUpdateResult(string State, string? Version, string? Message, string? FinishedUtc, string? Request = null);
 
 /// <summary>
 /// Looks for a newer published release on GitHub and hands the Agent package to computers an administrator queued for update.
-/// The package is only ever used after its SHA-256 matches the release's SHA256SUMS.txt.
+/// A release is only used when its manifest carries a valid signature, and a file only when it matches that manifest.
 /// </summary>
 internal sealed class UpdateService(HttpClient http, UpdateOptions options, string dataDirectory, TimeProvider clock, string currentVersion,
-    string? installDirectory = null)
+    string? installDirectory = null, IReadOnlyList<string>? releaseKeys = null)
 {
     private const string ApiHost = "api.github.com";
     private readonly object _gate = new();
-    private readonly HashSet<string> _queued = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan AskInterval = TimeSpan.FromMinutes(5);
+    private readonly IReadOnlyList<string> _releaseKeys = releaseKeys ?? SignedRelease.Keys;
+    /// <summary>Queued computers, each with the time it was queued or last asked for its update.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _queued = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string> _refused = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _download = new(1, 1);
     private readonly Dictionary<string, DateTimeOffset> _delivered = new(StringComparer.OrdinalIgnoreCase);
     private Release? _latest;
@@ -66,11 +77,14 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             {
                 var available = _latest is not null && IsNewer(_latest.Version, CurrentVersion);
                 return new UpdateInfo(CurrentVersion, _latest?.Version, available, _checkedUtc, _error,
-                    [.. _queued.Order(StringComparer.OrdinalIgnoreCase)], options.Enabled,
+                    [.. _queued.Keys.Order(StringComparer.OrdinalIgnoreCase)], options.Enabled,
                     [.. _delivered.Where(pair => clock.GetUtcNow() - pair.Value < TimeSpan.FromMinutes(10)).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)],
                     // Sent more than ten minutes ago: if the Agent still reports an older version the update did not finish.
                     _delivered.Where(pair => clock.GetUtcNow() - pair.Value >= TimeSpan.FromMinutes(10) && clock.GetUtcNow() - pair.Value < TimeSpan.FromDays(1))
-                        .ToDictionary(pair => pair.Key, pair => pair.Value.ToString("o"), StringComparer.OrdinalIgnoreCase));
+                        .ToDictionary(pair => pair.Key, pair => pair.Value.ToString("o"), StringComparer.OrdinalIgnoreCase),
+                    // An Agent asks every minute, so one that has not asked is off or has Agent:AllowRemoteUpdates set to false.
+                    [.. _queued.Where(pair => clock.GetUtcNow() - pair.Value >= AskInterval).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)],
+                    new Dictionary<string, string>(_refused, StringComparer.OrdinalIgnoreCase));
             }
         }
     }
@@ -82,7 +96,8 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             // Whether a computer needs the release depends on that Agent's own version (the caller checks it), not on this Hub's.
             if (_latest is null)
                 return false;
-            _queued.Add(hostname);
+            _queued[hostname] = clock.GetUtcNow();
+            _refused.Remove(hostname);
             return true;
         }
     }
@@ -100,10 +115,19 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             _delivered[hostname] = clock.GetUtcNow();
     }
 
-    public bool IsQueued(string hostname)
+    /// <summary>An Agent did not accept what this Hub sent. It is not offered again until an administrator asks for it.</summary>
+    public bool MarkRefused(string hostname, string? reason)
     {
+        if (reason is not ("signature" or "content"))
+            return false;
         lock (_gate)
-            return _queued.Contains(hostname);
+        {
+            // Both must run: an Agent refuses an offer while it is queued and a package after it was delivered.
+            if (!(_queued.Remove(hostname) | _delivered.Remove(hostname)))
+                return false;
+            _refused[hostname] = reason;
+            return true;
+        }
     }
 
     public async Task CheckAsync(CancellationToken cancellationToken)
@@ -118,25 +142,11 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             response.EnsureSuccessStatusCode();
             var body = await response.Content.ReadAsStringAsync(cancellationToken);
             var release = Parse(body);
-            if (release is not null)
-            {
-                var sums = await http.GetStringAsync(release.SumsUrl, cancellationToken);
-                if (FindHash(sums, release.PackageName) is { } hash)
-                {
-                    release.Sha256 = hash;
-                    release.HubSha256 = FindHash(sums, release.HubName);
-                    release.SetupSha256 = FindHash(sums, release.SetupName);
-                }
-                else
-                    release = null;
-            }
+            var problem = release is null ? "No published release was found." : await VerifyAsync(release, cancellationToken);
             lock (_gate)
             {
-                _latest = release;
-                var tag = JsonSerializer.Deserialize(body, UpdateJson.Default.GitHubRelease)?.TagName;
-                _error = release is not null ? null
-                    : tag is null ? "No published release was found."
-                    : $"The latest release ({tag}) cannot be installed from the Hub because it has no checksum file. Use its setup wizard.";
+                _latest = problem is null ? release : null;
+                _error = problem;
                 _checkedUtc = clock.GetUtcNow();
             }
         }
@@ -150,13 +160,46 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         }
     }
 
+    /// <summary>Fetches the signed manifest of a release and keeps it when it can be trusted. Null on success, otherwise a sentence for the administrator.</summary>
+    private async Task<string?> VerifyAsync(Release release, CancellationToken cancellationToken)
+    {
+        if (_releaseKeys.Count == 0)
+            return "This build of ServerPulse has no release keys, so it cannot accept any update.";
+        if (release.Url(SignedRelease.ManifestName) is not { } manifestUrl || release.Url(SignedRelease.SignatureName) is not { } signatureUrl)
+            return "The newest release is not signed, so nothing is installed from it.";
+        var bytes = await DownloadSmallAsync(manifestUrl, cancellationToken);
+        var signature = await DownloadSmallAsync(signatureUrl, cancellationToken) is { } text ? Encoding.ASCII.GetString(text).Trim() : null;
+        if (SignedRelease.Open(bytes, signature, _releaseKeys) is not { } manifest)
+            return "The signature of the newest release is not valid, so nothing is installed from it. Someone may have changed the release.";
+        // Without this an old signed manifest could be attached to a release that claims to be newer.
+        if (manifest.Version != release.Version || manifest.File("Agent") is null || release.Url(manifest.File("Agent")!.Name) is null)
+            return "The newest release does not match its signed manifest, so nothing is installed from it. Someone may have changed the release.";
+        release.Manifest = manifest;
+        release.ManifestBase64 = Convert.ToBase64String(bytes!);
+        release.Signature = signature!;
+        return null;
+    }
+
+    private async Task<byte[]?> DownloadSmallAsync(string url, CancellationToken cancellationToken)
+    {
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+        response.EnsureSuccessStatusCode();
+        await using var source = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var buffer = new byte[SignedRelease.MaxManifestBytes + 1];
+        var length = await source.ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken);
+        return length <= SignedRelease.MaxManifestBytes ? buffer[..length] : null;
+    }
+
     /// <summary>The verified package for a queued computer, or null when none is queued or the package cannot be trusted.</summary>
     public async Task<(AgentUpdateOffer Offer, string Path)?> GetOfferAsync(string hostname, CancellationToken cancellationToken)
     {
         Release release;
         lock (_gate)
         {
-            if (!_queued.Contains(hostname) || _latest is null)
+            if (!_queued.ContainsKey(hostname))
+                return null;
+            _queued[hostname] = clock.GetUtcNow();
+            if (_latest is null)
                 return null;
             release = _latest;
         }
@@ -164,8 +207,8 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         await _download.WaitAsync(cancellationToken);
         try
         {
-            var path = await DownloadVerifiedAsync(release.PackageUrl, $"ServerPulse-Agent-{release.Version}-win-x64.zip", release.Sha256, cancellationToken);
-            return path is null ? null : (new AgentUpdateOffer(release.Version, release.Sha256), path);
+            var path = await DownloadVerifiedAsync(release, "Agent", cancellationToken);
+            return path is null ? null : (new AgentUpdateOffer(release.Version, release.Manifest!.File("Agent")!.Sha256.ToLowerInvariant(), release.ManifestBase64, release.Signature), path);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException)
         {
@@ -190,13 +233,13 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         Release? release;
         lock (_gate)
             release = _latest;
-        if (release?.SetupUrl is not { } url || release.SetupSha256 is not { } hash)
+        if (release is null)
             return null;
 
         await _download.WaitAsync(cancellationToken);
         try
         {
-            return await DownloadVerifiedAsync(url, release.SetupName, hash, cancellationToken) is { } path ? (release.Version, path) : null;
+            return await DownloadVerifiedAsync(release, "AgentSetup", cancellationToken) is { } path ? (release.Version, path) : null;
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or UnauthorizedAccessException)
         {
@@ -210,11 +253,14 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
 
     private string UpdatesFolder => Path.Combine(dataDirectory, "updates");
 
-    /// <summary>Downloads a release asset into data\updates, or returns the copy already there when it still matches. Null when it cannot be trusted.</summary>
-    private async Task<string?> DownloadVerifiedAsync(string url, string fileName, string sha256, CancellationToken cancellationToken)
+    /// <summary>Downloads the file of one component into data\updates, or returns the copy already there when it still matches. Null when it is missing or cannot be trusted.</summary>
+    private async Task<string?> DownloadVerifiedAsync(Release release, string component, CancellationToken cancellationToken)
     {
+        if (release.Manifest?.File(component) is not { } file || release.Url(file.Name) is not { } url)
+            return null;
+        var sha256 = file.Sha256.ToLowerInvariant();
         Directory.CreateDirectory(UpdatesFolder);
-        var path = Path.Combine(UpdatesFolder, fileName);
+        var path = Path.Combine(UpdatesFolder, file.Name);
         if (File.Exists(path) && await HashAsync(path, cancellationToken) == sha256)
             return path;
 
@@ -242,7 +288,7 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         {
             File.Delete(temporary);
             lock (_gate)
-                _error = "The downloaded package did not match its published checksum, so it was discarded.";
+                _error = "The downloaded package does not match the signed manifest, so it was discarded.";
             return null;
         }
         File.Move(temporary, path, overwrite: true);
@@ -326,7 +372,7 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
                 return "No newer version is available.";
             release = _latest;
         }
-        if (release.HubUrl is null || release.HubSha256 is null)
+        if (release.Manifest?.File("Hub") is not { } package || release.Url(package.Name) is null)
             return "That release has no verifiable Hub package. Use the Hub setup wizard.";
         if (!UpdaterInstalled)
             return "This Hub has no updater yet. Run the Hub setup of this version once (it installs the updater), then use this button next time.";
@@ -336,11 +382,11 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         await _download.WaitAsync(cancellationToken);
         try
         {
-            var path = await DownloadVerifiedAsync(release.HubUrl, release.HubName, release.HubSha256, cancellationToken);
+            var path = await DownloadVerifiedAsync(release, "Hub", cancellationToken);
             if (path is null)
                 return _error ?? "The Hub package could not be downloaded.";
             RemoveOldUpdaterFiles();
-            var request = new HubUpdateRequest(release.Version, path, release.HubSha256, clock.GetUtcNow().ToString("o"));
+            var request = new HubUpdateRequest(release.Version, path, package.Sha256.ToLowerInvariant(), clock.GetUtcNow().ToString("o"), release.ManifestBase64, release.Signature);
             // Moved into place, so the updater never reads half a request.
             await File.WriteAllTextAsync(RequestFile + ".tmp", JsonSerializer.Serialize(request, UpdateJson.Default.HubUpdateRequest), cancellationToken);
             File.Move(RequestFile + ".tmp", RequestFile, overwrite: true);
@@ -370,46 +416,18 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     public static bool IsNewer(string candidate, string current) =>
         Version.TryParse(candidate, out var next) && Version.TryParse(current, out var now) && next > now;
 
-    /// <summary>Reads a GitHub release document. Null for drafts, pre-releases and releases without a verifiable Agent zip.</summary>
+    /// <summary>Reads a GitHub release document. Null for drafts, pre-releases and tags that are not a version. Nothing in it is trusted yet.</summary>
     internal static Release? Parse(string json)
     {
         var document = JsonSerializer.Deserialize(json, UpdateJson.Default.GitHubRelease);
         if (document is null || document.Draft || document.Prerelease || document.TagName is not { } tag)
             return null;
         var version = tag.TrimStart('v');
-        if (!Version.TryParse(version, out _))
-            return null;
-        var zipName = $"ServerPulse-Agent-{version}-win-x64.zip";
-        var zip = document.Assets?.FirstOrDefault(asset => asset.Name == zipName);
-        var sums = document.Assets?.FirstOrDefault(asset => asset.Name == "SHA256SUMS.txt");
-        if (zip?.Url is not { } zipUrl || sums?.Url is not { } sumsUrl || !IsGitHubDownload(zipUrl) || !IsGitHubDownload(sumsUrl))
-            return null;
-        var hubName = $"ServerPulse-Hub-{version}-win-x64.zip";
-        var hub = document.Assets?.FirstOrDefault(asset => asset.Name == hubName);
-        var setupName = $"ServerPulse-Agent-Setup-{version}.exe";
-        var setup = document.Assets?.FirstOrDefault(asset => asset.Name == setupName);
-        return new Release(version, zipUrl, sumsUrl, zipName)
-        {
-            HubUrl = hub?.Url is { } hubUrl && IsGitHubDownload(hubUrl) ? hubUrl : null,
-            HubName = hubName,
-            SetupUrl = setup?.Url is { } setupUrl && IsGitHubDownload(setupUrl) ? setupUrl : null,
-            SetupName = setupName
-        };
+        return Version.TryParse(version, out _) ? new Release(version, document.Assets ?? []) : null;
     }
 
     private static bool IsGitHubDownload(string url) =>
         Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.Host == "github.com";
-
-    internal static string? FindHash(string sums, string fileName)
-    {
-        foreach (var line in sums.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            var parts = line.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-            if (parts.Length == 2 && parts[1].TrimStart('*') == fileName && parts[0].Length == 64 && parts[0].All(Uri.IsHexDigit))
-                return parts[0].ToLowerInvariant();
-        }
-        return null;
-    }
 
     private static async Task<string> HashAsync(string path, CancellationToken cancellationToken)
     {
@@ -417,15 +435,15 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         return Convert.ToHexStringLower(await SHA256.HashDataAsync(stream, cancellationToken));
     }
 
-    internal sealed record Release(string Version, string PackageUrl, string SumsUrl, string PackageName)
+    internal sealed record Release(string Version, GitHubAsset[] Assets)
     {
-        public string Sha256 { get; set; } = "";
-        public string? HubUrl { get; init; }
-        public string HubName { get; init; } = "";
-        public string? HubSha256 { get; set; }
-        public string? SetupUrl { get; init; }
-        public string SetupName { get; init; } = "";
-        public string? SetupSha256 { get; set; }
+        /// <summary>Set once its signature was checked, together with the two texts that are passed on.</summary>
+        public ReleaseManifest? Manifest { get; set; }
+        public string ManifestBase64 { get; set; } = "";
+        public string Signature { get; set; } = "";
+
+        public string? Url(string name) =>
+            Assets.FirstOrDefault(asset => asset.Name == name)?.Url is { } url && IsGitHubDownload(url) ? url : null;
     }
 }
 

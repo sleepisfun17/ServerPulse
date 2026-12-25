@@ -18,6 +18,8 @@ public abstract class UpdateScripts : IDisposable
     private protected readonly ScriptSandbox _sandbox = new();
     protected readonly string _install;
     protected readonly string _updates;
+    protected bool _noKeys;
+    private const string KeyList = @"(?m)^\$releaseKeys = @\([^)]*^\)";
 
     protected UpdateScripts()
     {
@@ -37,6 +39,14 @@ public abstract class UpdateScripts : IDisposable
     {
         var path = _sandbox.Prepare(script);
         File.WriteAllText(path, ScriptSandbox.Replace(File.ReadAllText(path), "Start-Sleep -Seconds 25", "Start-Sleep -Seconds 2"));
+        if (script.Contains("Hub"))
+        {
+            var text = File.ReadAllText(path);
+            Assert.Matches(KeyList, text);
+            // Only one of the two known keys signed the tests' releases, like a main and a spare key.
+            var unknown = Convert.ToBase64String(System.Security.Cryptography.RSA.Create(2048).ExportParameters(false).Modulus!);
+            File.WriteAllText(path, Regex.Replace(text, KeyList, _noKeys ? "$releaseKeys = @(\n)" : $"$releaseKeys = @(\n'{unknown}'\n'{TestRelease.Keys[0]}'\n)"));
+        }
         var component = script.Contains("Hub") ? "Hub" : "Agent";
         return _sandbox.Run($$"""
             $global:target = '{{Exe(component)}}'
@@ -121,7 +131,7 @@ public sealed class HubUpdateScriptTests : UpdateScripts
         Assert.Contains("running: Running", output);
         Assert.Equal(works ? Hash(next) : old, Hash(Exe("Hub")));
         Assert.Equal(works ? "ok" : "restored", Result("state"));
-        Assert.Equal("9.9.9", Result("version"));
+        Assert.Equal("99.9.9", Result("version"));
         // Nothing is written where the Hub account could have placed a link, and nothing but the program is installed.
         Assert.Equal(before, Directory.GetFileSystemEntries(_updates).Order());
         Assert.Equal(["hub-update.result.json", "ServerPulse.Hub.exe"], Directory.GetFiles(_install).Select(Path.GetFileName).Order(StringComparer.OrdinalIgnoreCase));
@@ -134,9 +144,16 @@ public sealed class HubUpdateScriptTests : UpdateScripts
     }
 
     [Theory]
-    [InlineData("checksum", "does not match its checksum")]
+    [InlineData("unsigned", "is not signed")]
+    [InlineData("wrongkey", "signature of the release is not valid")]
+    [InlineData("changedmanifest", "signature of the release is not valid")]
+    [InlineData("changedzip", "does not match the signed release manifest")]
+    [InlineData("largerzip", "larger than the signed release manifest")]
+    [InlineData("component", "no valid Hub package")]
+    [InlineData("older", "not newer than the installed one")]
+    [InlineData("notamanifest", "not a ServerPulse release manifest")]
+    [InlineData("nokeys", "no release keys")]
     [InlineData("old", "older than an hour")]
-    [InlineData("version", "no valid version")]
     [InlineData("garbage", "could not be read")]
     [InlineData("noexe", "does not contain exactly one")]
     public void TheHubScriptRefusesABadRequest(string problem, string message)
@@ -144,6 +161,7 @@ public sealed class HubUpdateScriptTests : UpdateScripts
         File.Copy(Works, Exe("Hub"));
         var old = Hash(Exe("Hub"));
         Request(Broken, problem);
+        _noKeys = problem == "nokeys";
         RunHub();
         Assert.Equal("failed", Result("state"));
         Assert.Contains(message, Result("message"));
@@ -168,16 +186,36 @@ public sealed class HubUpdateScriptTests : UpdateScripts
 
     private string? Result(string name) => JsonDocument.Parse(File.ReadAllText(Path.Combine(_install, "hub-update.result.json"))).RootElement.GetProperty(name).GetString();
 
+    // The installed "Hub" is a copy of a Windows program with version 10.x, so versions here are far above or below that.
     private void Request(string exe, string? problem = null)
     {
-        var zip = Path.Combine(_updates, "ServerPulse-Hub-9.9.9-win-x64.zip");
+        var version = problem == "older" ? "9.9.9" : "99.9.9";
+        var zip = Path.Combine(_updates, $"ServerPulse-Hub-{version}-win-x64.zip");
         ScriptSandbox.Zip(zip, (problem == "noexe" ? "other.exe" : "ServerPulse.Hub.exe", File.ReadAllBytes(exe)), ("Apply-HubUpdate.ps1", "planted"u8.ToArray()));
+        var content = File.ReadAllBytes(zip);
+        var file = TestRelease.File("Hub", version, content);
+        var manifest = TestRelease.Manifest(version, problem == "component" ? file with { Component = "Agent" } : file);
+        if (problem == "notamanifest")
+            manifest = TestRelease.Tamper(manifest, "ServerPulse\"", "Other\"");
+        var signature = problem == "unsigned" ? "" : TestRelease.Sign(manifest, wrongKey: problem == "wrongkey");
+        if (problem == "changedmanifest")
+            manifest = TestRelease.Tamper(manifest, version, "99.9.8");
+        if (problem == "changedzip")
+        {
+            content[^1] ^= 1;
+            File.WriteAllBytes(zip, content);
+        }
+        if (problem == "largerzip")
+            File.WriteAllBytes(zip, [.. content, 0]);
         File.WriteAllText(Path.Combine(_updates, "hub-update.request.json"), problem == "garbage" ? "secret-content" : JsonSerializer.Serialize(new
         {
-            version = problem == "version" ? "9.9.9\\..\\x" : "9.9.9",
+            // The updater must take these three from the manifest, not from here.
+            version = "99.9.9",
             zip,
-            sha256 = problem == "checksum" ? new string('a', 64) : Hash(zip),
-            requestedUtc = DateTimeOffset.UtcNow.AddHours(problem == "old" ? -2 : 0).ToString("o")
+            sha256 = Hash(zip),
+            requestedUtc = DateTimeOffset.UtcNow.AddHours(problem == "old" ? -2 : 0).ToString("o"),
+            manifest = Convert.ToBase64String(manifest),
+            signature
         }));
     }
 }

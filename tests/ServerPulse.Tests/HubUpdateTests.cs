@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
+using ServerPulse.Contracts;
 using ServerPulse.Hub;
 
 namespace ServerPulse.Tests;
@@ -29,17 +30,19 @@ public sealed class HubUpdateTests : IDisposable
             {"tag_name":"v3.0.1","draft":false,"prerelease":false,"assets":[
              {"name":"ServerPulse-Agent-3.0.1-win-x64.zip","browser_download_url":"https://github.com/dl/agent.zip"},
              {{(withHubAsset ? """{"name":"ServerPulse-Hub-3.0.1-win-x64.zip","browser_download_url":"https://github.com/dl/hub.zip"},""" : "")}}
-             {"name":"SHA256SUMS.txt","browser_download_url":"https://github.com/dl/sums.txt"}]}
+             {"name":"manifest.json","browser_download_url":"https://github.com/dl/manifest.json"},
+             {"name":"manifest.json.sig","browser_download_url":"https://github.com/dl/manifest.json.sig"}]}
             """;
-        var sums = $"{Hex(_agentZip)}  ServerPulse-Agent-3.0.1-win-x64.zip\n{hubHash ?? Hex(_hubZip)}  ServerPulse-Hub-3.0.1-win-x64.zip\n";
+        var manifest = TestRelease.Manifest("3.0.1", TestRelease.File("Agent", "3.0.1", _agentZip), TestRelease.File("Hub", "3.0.1", _hubZip, hubHash));
         var handler = new Stub(url => url.AbsolutePath switch
         {
             "/dl/agent.zip" => new ByteArrayContent(_agentZip),
             "/dl/hub.zip" => new ByteArrayContent(_hubZip),
-            "/dl/sums.txt" => new StringContent(sums),
+            "/dl/manifest.json" => new ByteArrayContent(manifest),
+            "/dl/manifest.json.sig" => new StringContent(TestRelease.Sign(manifest)),
             _ => new StringContent(release)
         });
-        var service = new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, new FakeTimeProvider(DateTimeOffset.Parse("2026-12-19T00:00:00Z")), current, _install);
+        var service = new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, new FakeTimeProvider(DateTimeOffset.Parse("2026-12-19T00:00:00Z")), current, _install, TestRelease.Keys);
         await service.CheckAsync(CancellationToken.None);
         return service;
     }
@@ -69,6 +72,7 @@ public sealed class HubUpdateTests : IDisposable
         var request = JsonDocument.Parse(File.ReadAllText(Path.Combine(_directory, "updates", "hub-update.request.json"))).RootElement;
         Assert.Equal("3.0.1", request.GetProperty("version").GetString());
         Assert.Equal(Hex(_hubZip), request.GetProperty("sha256").GetString());
+        Assert.NotNull(SignedRelease.Open(request.GetProperty("manifest").GetBytesFromBase64(), request.GetProperty("signature").GetString(), TestRelease.Keys));
         var zip = request.GetProperty("zip").GetString()!;
         Assert.Equal(_hubZip, await File.ReadAllBytesAsync(zip));
         Assert.StartsWith(Path.Combine(_directory, "updates"), zip);

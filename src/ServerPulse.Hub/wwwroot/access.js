@@ -232,22 +232,28 @@ function updateState(machine) {
   const reported = Object.entries(manage.agentVersions ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
   if (!update?.latestVersion) return { text: reported ? t("manage.agentVersion", { version: reported }) : "" };
   if (reported && versionAtLeast(reported, update.latestVersion)) return { text: t("manage.upToDate", { version: reported }) };
+  if (update.waiting?.some((name) => sameName(name, machine.name))) return { text: t("manage.notAsking") };
   if (update.queued?.some((name) => sameName(name, machine.name))) return { text: t("manage.queued") };
   if (update.installing?.some((name) => sameName(name, machine.name))) return { text: t("manage.installing") };
+  const refused = Object.entries(update.refused ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
+  if (refused) return { text: t(refused === "signature" ? "manage.refusedSignature" : "manage.refusedContent"), problem: true, canUpdate: true };
   const stalled = Object.entries(update.stalled ?? {}).find(([name]) => sameName(name, machine.name))?.[1];
   if (stalled && reported) {
     const when = timeFormat({ hour: "2-digit", minute: "2-digit" }).format(new Date(stalled));
-    return { text: t("manage.stalled", { time: when, version: reported }), canUpdate: true };
+    return { text: t("manage.stalled", { time: when, version: reported }), problem: true, canUpdate: true };
   }
   // The newest release is for this Agent when it reports an older version, whatever version the Hub runs.
   if (!reported) return { text: t("manage.waitingReport") };
   return { text: t("manage.agentVersion", { version: reported }), canUpdate: true };
 }
 
+// The button when there is something to do, and the text when there is nothing to do or the last attempt went wrong.
 function updateControl(machine) {
   const state = updateState(machine);
-  if (state.canUpdate) return button(t("manage.update"), "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`));
-  return state.text ? element("span", "muted quiet-detail", state.text) : null;
+  const parts = [];
+  if (state.text && (state.problem || !state.canUpdate)) parts.push(element("span", state.problem ? "form-error" : "muted quiet-detail", state.text));
+  if (state.canUpdate) parts.push(button(t("manage.update"), "", () => act("POST", `/api/admin/machines/${encodeURIComponent(machine.name)}/update`)));
+  return parts;
 }
 
 function ensureGroupDatalist() {
@@ -293,8 +299,7 @@ function machineRow(machine) {
   row.append(rowHead(machine.name, machine.role), input, groupInput,
     button(t("manage.save"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value, group: groupInput.value })),
     orderWrap);
-  const update = updateControl(machine);
-  if (update) row.append(update);
+  row.append(...updateControl(machine));
   row.append(button(t("manage.remove"), "danger", async () => {
     if (await askConfirm(t("manage.removeMachine", { name: machine.name }), t("manage.remove"))) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
   }), offlineAlertRow(machine), alertEditor(machine));
@@ -562,7 +567,7 @@ function updatesTab() {
     const list = section(t("manage.computers"));
     for (const machine of manage.machines) {
       const row = element("li", "manage-row");
-      row.append(rowHead(machine.displayName ?? machine.name, machine.displayName ? machine.name : null), ...[updateControl(machine)].filter(Boolean));
+      row.append(rowHead(machine.displayName ?? machine.name, machine.displayName ? machine.name : null), ...updateControl(machine));
       list.list.append(row);
     }
     parts.push(list.heading, list.list);

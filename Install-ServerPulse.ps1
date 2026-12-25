@@ -12,6 +12,8 @@ param(
     [string] $InstallCode,
     # Agent only: a file that holds the install code, so it never appears on a command line. The file is deleted after reading.
     [string] $InstallCodeFile,
+    # Agent only: whether the Hub may update this Agent (Agent:AllowRemoteUpdates). Without it the current setting stays.
+    [ValidateSet('Allow', 'Block')] [string] $RemoteUpdates,
     # Hub only: write these into the settings before installing. -Nodes are Windows computer names, each given the General role.
     [string] $HubApiKey,
     [string[]] $Nodes,
@@ -188,6 +190,16 @@ function Set-InstallCode([string] $Code, [string] $Path) {
     $settings.Agent.ApiKey = [string] $values.key
     $settings.Agent.HubCertificateSha256 = if ($values.pin) { [string] $values.pin } else { '' }
     $settings | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $Path
+}
+
+# Returns whether anything changed. Settings files from before 3.6 do not have the entry, which means "allowed".
+function Set-RemoteUpdates([bool] $Allowed, [string] $Path) {
+    $settings = Read-Settings $Path
+    $current = $settings.Agent.AllowRemoteUpdates
+    if ($current -is [bool] -and $current -eq $Allowed) { return $false }
+    $settings.Agent | Add-Member -NotePropertyName AllowRemoteUpdates -NotePropertyValue $Allowed -Force
+    $settings | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $Path
+    $true
 }
 
 function Set-HubSettings([string] $Key, [string[]] $Computers, [string] $Path, [string] $Address, [int] $Port) {
@@ -559,6 +571,11 @@ if ($InstallCode) {
     if ($Component -ne 'Agent') { throw '-InstallCode applies to the Agent only.' }
     if (!$CheckOnly -or $settingsPath -ne $targetSettings) { Set-InstallCode $InstallCode $settingsPath }
 }
+$remoteUpdatesChanged = $false
+if ($RemoteUpdates) {
+    if ($Component -ne 'Agent') { throw '-RemoteUpdates applies to the Agent only.' }
+    if (!$CheckOnly) { $remoteUpdatesChanged = Set-RemoteUpdates ($RemoteUpdates -eq 'Allow') $settingsPath }
+}
 if (($HubApiKey -or $Nodes -or $HubHost -or $HubPort) -and !$CheckOnly) {
     if ($Component -ne 'Hub') { throw '-HubApiKey, -Nodes, -HubHost and -HubPort apply to the Hub only.' }
     if ($settingsPath -eq $targetSettings -and ($HubApiKey -or $Nodes)) { throw 'The Hub is already installed; edit its appsettings.json instead of passing -HubApiKey or -Nodes.' }
@@ -713,7 +730,7 @@ try {
         $replacedBinary = $true
     }
 
-    if ($registration -and !$stoppedService -and ($InstallCode -or $HubHost -or $HubPort) -and (Get-Service -Name $serviceName).Status -eq 'Running') {
+    if ($registration -and !$stoppedService -and ($InstallCode -or $remoteUpdatesChanged -or $HubHost -or $HubPort) -and (Get-Service -Name $serviceName).Status -eq 'Running') {
         # New settings only take effect when the service starts again.
         Write-ProgressStep 70 "Restarting $serviceName service..."
         Restart-Service -Name $serviceName -Force

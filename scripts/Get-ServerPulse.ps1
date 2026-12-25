@@ -1,12 +1,12 @@
 #Requires -Version 5.1
 <#
-Downloads a ServerPulse release from GitHub, checks its SHA-256 and installs or updates a component.
+Downloads a ServerPulse release from GitHub, checks its signature and installs or updates a component.
   -Action Install  download, write settings (Agent: -InstallCodeFile or -InstallCode from the Hub, or -HubUrl and -ApiKey; the Hub generates a key if none), run Install-ServerPulse.ps1 (elevated)
   -Action Check    only report whether a newer release exists                                         (no elevation)
   -Action Update   download the newer release and run Install-ServerPulse.ps1 over the old install     (elevated)
 Updates keep the installed appsettings.json; the installer rolls back if the new version fails to start.
-The hash comes from the release notes on the same GitHub release, so it detects a damaged download,
-not a compromised repository. Executables are unsigned.
+The release manifest must be signed with one of the keys in this file, and the package must match the manifest; releases up to 3.5.0 are
+not signed and are refused. This protects against a changed release only when this script itself came from a source you trust.
 #>
 [CmdletBinding()]
 param(
@@ -20,6 +20,8 @@ param(
     [string] $InstallCode,
     # A file that holds the install code, so it does not stay in the command history. It is deleted after reading.
     [string] $InstallCodeFile,
+    # Agent only: whether the Hub may update this Agent. Without it an installed Agent keeps its setting and a new one allows it.
+    [ValidateSet('Allow', 'Block')][string] $RemoteUpdates,
     [ValidateSet('Prompt', 'LocalSystem', 'NetworkService', 'LocalService')][string] $ServiceAccount = 'Prompt',
     [pscredential] $Credential
 )
@@ -47,6 +49,57 @@ function Test-Elevated {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+#region Release signature
+# The public keys that may sign a release (RSA modulus, base64). scripts/New-SigningKey.ps1 writes them here and into
+# src/ServerPulse.Contracts/release-keys.txt. The same lines are in every script that needs them; a test compares them.
+$releaseKeys = @(
+)
+
+# Reads a release manifest, but only when one of the keys signed exactly these bytes (RSA, SHA-256, PKCS#1 v1.5).
+function Read-SignedManifest([byte[]] $Manifest, [string] $Signature, [string[]] $Keys) {
+    if (!$Keys) { throw 'This copy has no release keys, so it cannot accept any release.' }
+    if (!$Manifest -or !$Signature) { throw 'The release is not signed.' }
+    if ($Manifest.Length -gt 64KB) { throw 'The release manifest is too large.' }
+    $valid = $false
+    try { $signatureBytes = [Convert]::FromBase64String($Signature.Trim()) } catch { throw 'The signature of the release is not valid.' }
+    foreach ($key in $Keys) {
+        $rsa = [Security.Cryptography.RSACryptoServiceProvider]::new()
+        try {
+            $rsa.PersistKeyInCsp = $false
+            $parameters = [Security.Cryptography.RSAParameters]::new()
+            $parameters.Modulus = [Convert]::FromBase64String($key)
+            $parameters.Exponent = [byte[]] (1, 0, 1)
+            $rsa.ImportParameters($parameters)
+            if ($rsa.VerifyData($Manifest, 'SHA256', $signatureBytes)) { $valid = $true; break }
+        }
+        catch [Security.Cryptography.CryptographicException] { }
+        finally { $rsa.Dispose() }
+    }
+    if (!$valid) { throw 'The signature of the release is not valid.' }
+    $content = [Text.Encoding]::UTF8.GetString($Manifest) | ConvertFrom-Json
+    if ($content.product -cne 'ServerPulse' -or $content.format -ne 1 -or [string] $content.version -notmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') {
+        throw 'The signed text is not a ServerPulse release manifest.'
+    }
+    $content
+}
+
+# The one file of a component, with the name it must have for this version.
+function Get-ManifestFile($Manifest, [string] $Component) {
+    $files = @($Manifest.files | Where-Object { $_.component -ceq $Component })
+    if ($files.Count -ne 1 -or $files[0].name -cne "ServerPulse-$Component-$($Manifest.version)-win-x64.zip" -or
+        [string] $files[0].sha256 -notmatch '\A[0-9a-fA-F]{64}\z' -or [long] $files[0].size -le 0) {
+        throw "The signed release manifest has no valid $Component package."
+    }
+    $files[0]
+}
+#endregion
+
+function Save-Asset([string] $Name, [string] $Path) {
+    $asset = $release.assets | Where-Object name -eq $Name
+    if (!$asset) { throw "Release v$latest has no asset named $Name." }
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $Path -UseBasicParsing -Headers @{ 'User-Agent' = 'ServerPulse-Updater' }
+}
+
 $release = Get-Release
 $latest = $release.tag_name.TrimStart('v')
 $installed = Get-InstalledVersion
@@ -72,20 +125,20 @@ if ($Action -eq 'Install' -and $Component -eq 'Agent' -and !$InstallCode -and !$
 }
 
 $assetName = "ServerPulse-$Component-$latest-win-x64.zip"
-$asset = $release.assets | Where-Object name -eq $assetName
-if (!$asset) { throw "Release v$latest has no asset named $assetName." }
-$match = [regex]::Match([string] $release.body, [regex]::Escape($assetName) + '`: `([0-9a-f]{64})`')
-if (!$match.Success) { throw "Release v$latest lists no SHA-256 for $assetName; refusing to install." }
+if (!($release.assets | Where-Object name -eq 'manifest.json.sig')) { throw "Release v$latest is not signed; refusing to install it." }
 
 $work = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'ServerPulse-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $work | Out-Null
 try {
+    foreach ($name in 'manifest.json', 'manifest.json.sig') { Save-Asset $name ([IO.Path]::Combine($work, $name)) }
+    $manifest = Read-SignedManifest ([IO.File]::ReadAllBytes([IO.Path]::Combine($work, 'manifest.json'))) ([IO.File]::ReadAllText([IO.Path]::Combine($work, 'manifest.json.sig'))) $releaseKeys
+    if ($manifest.version -ne $latest) { throw "The signed manifest is for version $($manifest.version), not $latest; refusing to install." }
+    $expected = Get-ManifestFile $manifest $Component
     $zip = [IO.Path]::Combine($work, $assetName)
     Write-Host "Downloading $assetName ..."
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'ServerPulse-Updater' }
-    $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
-    if ($hash -ne $match.Groups[1].Value) { throw "SHA-256 mismatch for $assetName. Expected $($match.Groups[1].Value), got $hash." }
-    Write-Host 'SHA-256 matches the release notes.'
+    Save-Asset $assetName $zip
+    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash -ne $expected.sha256) { throw "$assetName does not match the signed release manifest." }
+    Write-Host 'The release is signed and the package matches it.'
 
     $package = [IO.Path]::Combine($work, 'package')
     Expand-Archive -LiteralPath $zip -DestinationPath $package
@@ -118,6 +171,7 @@ try {
     if ($Credential) { $arguments.Credential = $Credential }
     if ($InstallCode) { $arguments.InstallCode = $InstallCode }
     if ($InstallCodeFile) { $arguments.InstallCodeFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallCodeFile) }
+    if ($RemoteUpdates) { $arguments.RemoteUpdates = $RemoteUpdates }
     if ($ServiceAccount -ne 'Prompt') { $arguments.ServiceAccount = $ServiceAccount }
     if ($Component -eq 'Hub' -and $HubUrl) { $arguments.HubUrl = $HubUrl }
     & $installer @arguments

@@ -211,6 +211,7 @@ internal static class HubJson
 [JsonSerializable(typeof(ConnectState[]))]
 [JsonSerializable(typeof(ConnectTarget))]
 [JsonSerializable(typeof(AgentUpdateOffer))]
+[JsonSerializable(typeof(AgentUpdateProblem))]
 [JsonSerializable(typeof(AlertThresholds))]
 [JsonSerializable(typeof(ManageState))]
 [JsonSerializable(typeof(AlertState))]

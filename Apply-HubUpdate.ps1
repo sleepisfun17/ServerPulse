@@ -4,7 +4,9 @@ Applies a Hub update the Hub itself prepared. It is run once a minute by the "Se
 registered by Install-ServerPulse.ps1, and does nothing unless the Hub left a new request in <data>\updates.
 
 Trust: the Hub service account controls everything in the data folder, including links. This script therefore only reads there, and
-never writes, renames or deletes. It copies the package into a folder only administrators can open, checks that copy, and takes ONLY
+never writes, renames or deletes. The version, name and hash of the package come from the release manifest, and only after its signature
+was checked with the keys in this file, which the Hub account cannot change. It copies the package into a folder only administrators can
+open, compares that copy with the manifest, and takes ONLY
 ServerPulse.Hub.exe out of it: never scripts (which this task would later run as SYSTEM), settings or data. The outcome is written
 next to the installed Hub, where the Hub can read but not change it. Scripts are updated by the setup wizard.
 #>
@@ -37,7 +39,7 @@ function Copy-Limited([string] $From, [IO.Stream] $To, [long] $Limit) {
 
 # The request stays where it is, so remember which one was handled: the SHA-256 of its content is kept with the result.
 $memory = [IO.MemoryStream]::new()
-try { Copy-Limited $request $memory 64KB } catch { return }
+try { Copy-Limited $request $memory 256KB } catch { return }
 $sha = [Security.Cryptography.SHA256]::Create()
 $requestId = [BitConverter]::ToString($sha.ComputeHash($memory.ToArray())).Replace('-', '').ToLowerInvariant()
 $sha.Dispose()
@@ -119,6 +121,51 @@ function Initialize-LogFolder([string] $Path) {
     }
     if (![IO.Directory]::GetFileSystemEntries($previous)) { [IO.Directory]::Delete($previous) }
     else { Write-Warning "Unexpected files were left in '$previous'; look at them and delete the folder." }
+}
+#endregion
+
+#region Release signature
+# The public keys that may sign a release (RSA modulus, base64). scripts/New-SigningKey.ps1 writes them here and into
+# src/ServerPulse.Contracts/release-keys.txt. The same lines are in every script that needs them; a test compares them.
+$releaseKeys = @(
+)
+
+# Reads a release manifest, but only when one of the keys signed exactly these bytes (RSA, SHA-256, PKCS#1 v1.5).
+function Read-SignedManifest([byte[]] $Manifest, [string] $Signature, [string[]] $Keys) {
+    if (!$Keys) { throw 'This copy has no release keys, so it cannot accept any release.' }
+    if (!$Manifest -or !$Signature) { throw 'The release is not signed.' }
+    if ($Manifest.Length -gt 64KB) { throw 'The release manifest is too large.' }
+    $valid = $false
+    try { $signatureBytes = [Convert]::FromBase64String($Signature.Trim()) } catch { throw 'The signature of the release is not valid.' }
+    foreach ($key in $Keys) {
+        $rsa = [Security.Cryptography.RSACryptoServiceProvider]::new()
+        try {
+            $rsa.PersistKeyInCsp = $false
+            $parameters = [Security.Cryptography.RSAParameters]::new()
+            $parameters.Modulus = [Convert]::FromBase64String($key)
+            $parameters.Exponent = [byte[]] (1, 0, 1)
+            $rsa.ImportParameters($parameters)
+            if ($rsa.VerifyData($Manifest, 'SHA256', $signatureBytes)) { $valid = $true; break }
+        }
+        catch [Security.Cryptography.CryptographicException] { }
+        finally { $rsa.Dispose() }
+    }
+    if (!$valid) { throw 'The signature of the release is not valid.' }
+    $content = [Text.Encoding]::UTF8.GetString($Manifest) | ConvertFrom-Json
+    if ($content.product -cne 'ServerPulse' -or $content.format -ne 1 -or [string] $content.version -notmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') {
+        throw 'The signed text is not a ServerPulse release manifest.'
+    }
+    $content
+}
+
+# The one file of a component, with the name it must have for this version.
+function Get-ManifestFile($Manifest, [string] $Component) {
+    $files = @($Manifest.files | Where-Object { $_.component -ceq $Component })
+    if ($files.Count -ne 1 -or $files[0].name -cne "ServerPulse-$Component-$($Manifest.version)-win-x64.zip" -or
+        [string] $files[0].sha256 -notmatch '\A[0-9a-fA-F]{64}\z' -or [long] $files[0].size -le 0) {
+        throw "The signed release manifest has no valid $Component package."
+    }
+    $files[0]
 }
 #endregion
 
@@ -205,19 +252,27 @@ try {
         $requested = ([DateTime] $data.requestedUtc).ToUniversalTime()
     }
     catch { throw 'The update request could not be read.' }
-    if ([string] $data.version -notmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') { throw 'The update request has no valid version.' }
-    $version = [string] $data.version
+    try { $manifestBytes = [Convert]::FromBase64String([string] $data.manifest) } catch { throw 'The release is not signed.' }
+    $manifest = Read-SignedManifest $manifestBytes ([string] $data.signature) $releaseKeys
+    # From here on only the signed values are used, not what else the request says.
+    $version = [string] $manifest.version
+    $package = Get-ManifestFile $manifest 'Hub'
+    $installed = [Diagnostics.FileVersionInfo]::GetVersionInfo([IO.Path]::Combine($InstallDirectory, 'ServerPulse.Hub.exe'))
+    if ([version] $version -le [version]::new($installed.FileMajorPart, $installed.FileMinorPart, $installed.FileBuildPart)) {
+        throw 'That version is not newer than the installed one.'
+    }
     if ([Math]::Abs(([DateTime]::UtcNow - $requested).TotalMinutes) -gt 60) { throw 'The update request is older than an hour.' }
-    if (([string] $data.sha256) -notmatch '\A[0-9a-fA-F]{64}\z') { throw 'The update request has no valid checksum.' }
 
     New-ProtectedFolder $work
     $zip = [IO.Path]::Combine($work, 'hub.zip')
     try {
         $target = [IO.File]::Create($zip)
-        try { Copy-Limited ([IO.Path]::Combine($updates, "ServerPulse-Hub-$version-win-x64.zip")) $target 500MB } finally { $target.Dispose() }
+        try { Copy-Limited ([IO.Path]::Combine($updates, $package.name)) $target ([long] $package.size) } finally { $target.Dispose() }
     }
-    catch { throw 'The update package could not be copied.' }
-    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne [string] $data.sha256) { throw 'The update package does not match its checksum.' }
+    catch { throw 'The update package could not be copied, or it is larger than the signed release manifest says.' }
+    if ([IO.FileInfo]::new($zip).Length -ne [long] $package.size -or (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne [string] $package.sha256) {
+        throw 'The update package does not match the signed release manifest.'
+    }
 
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $newExe = [IO.Path]::Combine($work, 'ServerPulse.Hub.exe')

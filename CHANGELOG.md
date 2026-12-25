@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **Security:** releases are signed, with a key that is not on GitHub. The Hub, every Agent and the Hub updater each check the signature, version, component and SHA-256 before anything is installed, so a compromised Hub or GitHub account can no longer put its own program on your computers through an update. A release with a missing or wrong signature is refused, and Manage says why. Versions up to 3.5.0 do not check this, so the step to this version is made the old way: **install the Hub with its setup first, then update the Agents.**
+- New: turn off updates from the Hub on a computer with a checkbox in the Agent setup (`Agent:AllowRemoteUpdates`). The Hub cannot turn them back on.
+- Manage says when an Agent refused an update, when a queued computer does not ask for it, and, as intended before but never shown, when an update did not finish.
+- Fix: an unreadable answer from the Hub to an Agent's update request stopped the Agent service. It is refused and logged now.
+- `Get-ServerPulse.ps1` checks the signature too and refuses unsigned releases, including 3.5.0 and older.
 - **Security:** the Hub setup no longer writes the install code, which contains the API key, to `C:\ProgramData\ServerPulse\setup-Hub.log`. Until now every Windows user of the Hub computer could read it there. The setup removes codes and keys from older logs and limits the folder to administrators. If other people use the Hub computer, [change the shared key](https://github.com/sleepisfun17/ServerPulse#change-the-shared-key); every Agent then needs the new install code.
 - **Security:** `Get-ServerPulse.ps1` no longer prints the key it generates, and the Agent setup no longer puts the install code on a command line. Both scripts accept `-InstallCodeFile`.
 - **Security:** updates are prepared in a new folder that only SYSTEM and Administrators can open. The Agent used a fixed folder in the temp folder, and the Hub updater one that the Hub account can write to, so another account could have slipped files into an update. Only the program itself is installed now, and the Agent removes the copy of its settings, with the API key, that earlier updates left in the temp folder.

@@ -1,7 +1,9 @@
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
+using ServerPulse.Contracts;
 using ServerPulse.Hub;
 
 namespace ServerPulse.Tests;
@@ -10,6 +12,7 @@ public sealed class UpdateServiceTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "sp-update-" + Guid.NewGuid().ToString("N"));
     private readonly byte[] _zip = Encoding.UTF8.GetBytes("pretend zip bytes");
+    private readonly FakeTimeProvider _clock = new();
 
     public void Dispose()
     {
@@ -17,28 +20,107 @@ public sealed class UpdateServiceTests : IDisposable
             Directory.Delete(_directory, true);
     }
 
-    private string Release(string tag = "v3.0.0", bool draft = false, bool prerelease = false, string host = "github.com")
+    private static string Release(string tag = "v3.0.0", bool draft = false, bool prerelease = false, string host = "github.com", bool signed = true)
     {
         var version = tag.TrimStart('v');
-        return $$"""
-            {"tag_name":"{{tag}}","draft":{{draft.ToString().ToLowerInvariant()}},"prerelease":{{prerelease.ToString().ToLowerInvariant()}},
-             "assets":[{"name":"ServerPulse-Agent-Setup-{{version}}.exe","browser_download_url":"https://{{host}}/dl/setup.exe"},
-                       {"name":"ServerPulse-Agent-{{version}}-win-x64.zip","browser_download_url":"https://{{host}}/dl/agent.zip"},
-                       {"name":"SHA256SUMS.txt","browser_download_url":"https://{{host}}/dl/sums.txt"}]}
-            """;
+        string[] names = [$"ServerPulse-Agent-Setup-{version}.exe", $"ServerPulse-Agent-{version}-win-x64.zip", "SHA256SUMS.txt", "manifest.json", .. signed ? new[] { "manifest.json.sig" } : []];
+        return JsonSerializer.Serialize(new { tag_name = tag, draft, prerelease, assets = names.Select(name => new { name, browser_download_url = $"https://{host}/dl/{name}" }) });
     }
 
-    private UpdateService Create(string releaseJson, string? hash = null, string current = "2.3.0")
+    /// <summary>GitHub as the Hub sees it. By default the manifest is right and signed with a key the Hub knows.</summary>
+    private UpdateService Create(string releaseJson, string? hash = null, string current = "2.3.0", byte[]? manifest = null, string? signature = null, string[]? keys = null)
     {
-        hash ??= Convert.ToHexStringLower(SHA256.HashData(_zip));
-        var handler = new StubHandler(url => url.AbsolutePath switch
+        manifest ??= TestRelease.Manifest("3.0.0", TestRelease.File("Agent", "3.0.0", _zip, hash), TestRelease.File("AgentSetup", "3.0.0", _zip, hash));
+        signature ??= TestRelease.Sign(manifest);
+        var handler = new StubHandler(url => Path.GetFileName(url.AbsolutePath) switch
         {
-            "/dl/agent.zip" => new ByteArrayContent(_zip),
-            "/dl/setup.exe" => new ByteArrayContent(_zip),
-            "/dl/sums.txt" => new StringContent($"{hash}  ServerPulse-Agent-3.0.0-win-x64.zip\n{hash}  ServerPulse-Agent-Setup-3.0.0.exe\n"),
-            _ => new StringContent(releaseJson)
+            "manifest.json" => new ByteArrayContent(manifest),
+            "manifest.json.sig" => new StringContent(signature),
+            // What an attacker can write into a release must not matter.
+            "SHA256SUMS.txt" => new StringContent($"{TestRelease.Hex(_zip)}  ServerPulse-Agent-3.0.0-win-x64.zip\n"),
+            "latest" => new StringContent(releaseJson),
+            _ => new ByteArrayContent(_zip)
         });
-        return new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, new FakeTimeProvider(), current);
+        return new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, _clock, current, releaseKeys: keys ?? TestRelease.Keys);
+    }
+
+    private async Task AssertRefusedAsync(string error, UpdateService service)
+    {
+        await service.CheckAsync(CancellationToken.None);
+        Assert.Contains(error, service.Info.Error);
+        Assert.Null(service.LatestVersion);
+        Assert.False(service.Queue("PC-1"));
+        Assert.Contains("No newer", await service.RequestHubUpdateAsync(CancellationToken.None));
+        Assert.Null(await service.GetAgentSetupAsync(CancellationToken.None));
+        Assert.False(Directory.Exists(_directory));
+        // Shown on the dashboard, so it has to be there in every language.
+        Assert.Contains($"\"{service.Info.Error}\"", ScriptSandbox.Source("src/ServerPulse.Hub/wwwroot/i18n.js"));
+    }
+
+    [Fact]
+    public async Task AReleaseWithoutAValidSignatureIsNeitherOfferedNorDownloaded()
+    {
+        var valid = TestRelease.Manifest("3.0.0", TestRelease.File("Agent", "3.0.0", _zip));
+        await AssertRefusedAsync("is not signed", Create(Release(signed: false)));
+        await AssertRefusedAsync("signature of the newest release is not valid", Create(Release(), signature: ""));
+        await AssertRefusedAsync("signature of the newest release is not valid", Create(Release(), manifest: valid, signature: TestRelease.Sign(valid, wrongKey: true)));
+        await AssertRefusedAsync("signature of the newest release is not valid", Create(Release(), manifest: TestRelease.Tamper(valid, "3.0.0", "3.0.9"), signature: TestRelease.Sign(valid)));
+        await AssertRefusedAsync("signature of the newest release is not valid", Create(Release(), manifest: new byte[70_000]));
+        await AssertRefusedAsync("no release keys", Create(Release(), keys: []));
+    }
+
+    [Fact]
+    public async Task ASignedManifestOfAnotherVersionOrComponentIsRefused()
+    {
+        // An old release with its valid signature, published again under a higher number.
+        await AssertRefusedAsync("does not match its signed manifest", Create(Release("v9.0.0")));
+        await AssertRefusedAsync("does not match its signed manifest", Create(Release(), manifest: TestRelease.Manifest("3.0.0", TestRelease.File("Hub", "3.0.0", _zip))));
+    }
+
+    [Fact]
+    public async Task ThePackageIsOfferedWithTheManifestAndSignatureUnchanged()
+    {
+        var manifest = TestRelease.Manifest("3.0.0", TestRelease.File("Agent", "3.0.0", _zip));
+        var service = Create(Release(), manifest: manifest);
+        await service.CheckAsync(CancellationToken.None);
+        service.Queue("PC-1");
+        var offer = (await service.GetOfferAsync("PC-1", CancellationToken.None))!.Value.Offer;
+        Assert.Equal(manifest, Convert.FromBase64String(offer.Manifest));
+        Assert.NotNull(SignedRelease.Open(Convert.FromBase64String(offer.Manifest), offer.Signature, TestRelease.Keys));
+    }
+
+    [Fact]
+    public async Task ARefusalOfAnAgentIsShownUntilTheNextAttempt()
+    {
+        var service = Create(Release());
+        await service.CheckAsync(CancellationToken.None);
+        Assert.False(service.MarkRefused("PC-1", "signature"));   // nothing was sent to it
+        service.Queue("PC-1");
+        Assert.False(service.MarkRefused("PC-1", "<anything>"));
+        Assert.True(service.MarkRefused("pc-1", "signature"));
+        Assert.Equal("signature", service.Info.Refused!["PC-1"]);
+        Assert.Empty(service.Info.Queued);
+        Assert.Null(await service.GetOfferAsync("PC-1", CancellationToken.None));
+
+        service.Queue("PC-1");
+        Assert.Empty(service.Info.Refused!);
+        service.Unqueue("PC-1");
+        service.MarkDelivered("PC-1");
+        Assert.True(service.MarkRefused("PC-1", "content"));
+        Assert.Empty(service.Info.Installing!);
+    }
+
+    [Fact]
+    public async Task AQueuedComputerThatDoesNotAskIsPointedOut()
+    {
+        var service = Create(Release());
+        await service.CheckAsync(CancellationToken.None);
+        service.Queue("PC-1");
+        Assert.Empty(service.Info.Waiting!);
+        _clock.Advance(TimeSpan.FromMinutes(6));
+        Assert.Equal(["PC-1"], service.Info.Waiting!);
+        await service.GetOfferAsync("PC-1", CancellationToken.None);
+        Assert.Empty(service.Info.Waiting!);
     }
 
     [Fact]
@@ -104,14 +186,6 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Equal(_zip, await File.ReadAllBytesAsync(setup.Value.Path));
 
         Assert.Null(await Create(Release(), hash: new string('a', 64)).GetAgentSetupAsync(CancellationToken.None));
-    }
-
-    [Fact]
-    public void FindsHashesInChecksumFiles()
-    {
-        var hash = new string('b', 64);
-        Assert.Equal(hash, UpdateService.FindHash($"{hash} *a.zip\r\n{new string('c', 64)}  b.zip", "a.zip"));
-        Assert.Null(UpdateService.FindHash("nonsense", "a.zip"));
     }
 
     private sealed class StubHandler(Func<Uri, HttpContent> respond) : HttpMessageHandler

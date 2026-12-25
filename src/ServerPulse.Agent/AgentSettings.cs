@@ -19,6 +19,8 @@ internal sealed class AgentSettings
     public bool EnablePhysicalDiskMetrics { get; set; } = true;
     /// <summary>CPU temperature and GPU temperature, power and fan through LibreHardwareMonitor. CPU temperature needs the PawnIO driver.</summary>
     public bool EnableHardwareSensors { get; set; } = true;
+    /// <summary>When false, this Agent never asks the Hub for updates and never applies one. The Hub cannot change it.</summary>
+    public bool AllowRemoteUpdates { get; set; } = true;
     public string SqlInstanceName { get; set; } = "MSSQLSERVER";
     public string[] Services { get; set; } = [];
 

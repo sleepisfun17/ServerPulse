@@ -247,6 +247,20 @@ app.MapGet("/api/agent/update/package", async (string? hostname, HttpRequest req
     updates.MarkDelivered(hostname);
     return Results.File(offer.Path, "application/zip");
 });
+// An Agent checks the signature itself; when it refuses an update, the administrator should see that and why.
+app.MapPost("/api/agent/update/problem", async (string? hostname, HttpRequest request, UpdateService updates) =>
+{
+    if (string.IsNullOrWhiteSpace(hostname) || hostname.Length > 255 || !apiKeys.Authorizes(hostname, SuppliedKey(request)))
+        return Results.Unauthorized();
+    hostname = ComputerNames.Normalize(hostname);
+    AgentUpdateProblem? problem;
+    try { problem = await request.ReadFromJsonAsync(HubJson.Context.AgentUpdateProblem, request.HttpContext.RequestAborted); }
+    catch (Exception exception) when (exception is System.Text.Json.JsonException or InvalidOperationException or BadHttpRequestException) { problem = null; }
+    if (!updates.MarkRefused(hostname, problem?.Reason))
+        return Results.BadRequest();
+    app.Logger.LogWarning("{Computer} refused the update from this Hub ({Reason}).", hostname, problem!.Reason);
+    return Results.NoContent();
+});
 // Lets the dashboard tell which Agents are older than this Hub or than the newest published release.
 app.MapGet("/api/version", (UpdateService updates, HttpResponse response) =>
 {
