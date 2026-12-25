@@ -192,7 +192,17 @@ A target raises one alert when 3 of its last 10 attempts fail, and the alert end
 
 This needs ping checks for your router (the Hub's default gateway) and at least one internet address; otherwise the cause can stay unclear. The cause can become clearer while the alert is active, which changes the dashboard but sends no second notification.
 
-Settings under `Hub:Connect`: `IntervalSeconds` (15), `TimeoutSeconds` (3), `WindowAttempts` (10), `RaiseFailures` (3), `ClearSuccesses` (10) and `Enabled` (true).
+**Occasional drops** have an alert of their own, because failures that are far apart never reach 3 of 10. It covers all internet targets together and starts when at least 3 % of the attempts of the last 30 minutes failed or took 0.9 seconds or longer, in at least 5 different minutes. It ends after 30 minutes without a failed or slow connection. An outage that already has the alert above does not count as occasional drops too. The overview shows the failed and slow connections of the last 30 minutes for each target, and the alert history keeps when it started and how long it lasted, for example for your provider. The likely cause compares the drops with the pings of the same time:
+
+| Seen | Likely cause |
+|---|---|
+| The Hub had no free port or buffer | Problem on the Hub computer |
+| 1 % or more of the pings to the router are lost | Local network |
+| Only one of the targets has drops | Probably this target |
+| 1 % or more of the pings to every internet address are lost | Internet line |
+| Hardly any ping is lost | Only new connections: the router or the provider may be short of sessions or ports |
+
+Settings under `Hub:Connect`: `IntervalSeconds` (15), `TimeoutSeconds` (3), `WindowAttempts` (10), `RaiseFailures` (3), `ClearSuccesses` (10), `OccasionalPercent` (3; 0 turns the alert for occasional drops off), `OccasionalMinutes` (30; 10 to 60), `SlowMilliseconds` (900) and `Enabled` (true).
 
 ### Temperatures
 

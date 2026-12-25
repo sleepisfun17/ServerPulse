@@ -26,12 +26,12 @@ const percent = (value) => `${value > 0 && value < 1 ? "<1" : Math.round(value)}
 function badgeOf(state) {
   if (state.up === null) return ["unknown", t("ping.checking")];
   if (state.failing) return ["OFFLINE", t("connect.failing")];
-  return state.failures ? ["UNSTABLE", t("connect.unstable")] : ["ONLINE", t("ping.up")];
+  return state.failures || state.occasional ? ["UNSTABLE", t("connect.unstable")] : ["ONLINE", t("ping.up")];
 }
 
 function renderRows() {
   byId("connect-panel").hidden = states.length === 0;
-  const bad = states.filter((state) => state.failures > 0).length;
+  const bad = states.filter((state) => state.failures > 0 || state.occasional).length;
   byId("connect-summary").textContent = bad ? t("connect.summaryFailing", { bad, total: states.length }) : t("connect.summaryOk", { total: states.length });
   syncKeyed(byId("connect-list"), states, (state) => state.id, createRow, (item, state) => {
     const button = item.firstElementChild;
@@ -43,7 +43,10 @@ function renderRows() {
     name.append(element("strong", null, state.name), element("span", "muted quiet-detail", ` · ${state.address}`));
     if (state.failures && state.lastFailure)
       name.append(element("span", "connect-reason", t("connect.lastFailure", { reason: reasonText(state.lastFailure), time: timeShort.format(new Date(state.lastFailureUtc)) })));
-    const failed = state.failures ? t("connect.failedOf", { failed: state.failures, total: state.attempts }) : t("connect.noFailures");
+    const { minutes, attempts, failed: lost, slow } = state.recent;
+    if (lost + slow > 0)
+      name.append(element("span", "connect-recent", t("connect.recent", { minutes, failed: lost, slow, total: attempts })));
+    const failed = state.failures || lost ? t("connect.failedOf", { failed: state.failures, total: state.attempts }) : t("connect.noFailures");
     button.replaceChildren(badge, name, element("span", "ping-latency", state.up ? milliseconds(state.connectMs) : "—"),
       element("span", "muted quiet-detail ping-loss", state.up === null ? "" : failed));
   });

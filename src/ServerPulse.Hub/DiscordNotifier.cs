@@ -165,6 +165,7 @@ internal sealed class DiscordNotifier(Uri webhook, HttpMessageHandler handler, T
             "driveWear" => "Drive wear high",
             "pingDown" => "Not answering",
             "connectFailing" => "New connections failing",
+            "connectOccasional" => "Occasional connection drops",
             _ => alert.Type
         };
         var title = $"{transition.Name ?? alert.Hostname}: {name} {transition.Action}";

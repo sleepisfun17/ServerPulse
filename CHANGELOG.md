@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- New alert for occasional connection drops: at least 3 % of the new connections in the last 30 minutes failed or were slow, even when they are far apart. Until now an alert needed 3 failures in 10 attempts, so a line that lost every twentieth connection for an hour raised none.
+- The alert compares the drops with the pings and says whether the local network, the internet line, one target or only new connections are affected. The last means that the router or the provider may be short of sessions or ports.
+- The overview shows how many connections failed or were slow in the last 30 minutes for each target.
+- Only the Hub needs updating.
+
 ## [3.6.0]
 
 - **Security:** releases are signed, with a key that is not on GitHub. The Hub, every Agent and the Hub updater each check the signature, version, component and SHA-256 before anything is installed, so a compromised Hub or GitHub account can no longer put its own program on your computers through an update. A release with a missing or wrong signature is refused, and Manage says why. Versions up to 3.5.0 do not check this, so the step to this version is made the old way: **install the Hub with its setup first, then update the Agents.**

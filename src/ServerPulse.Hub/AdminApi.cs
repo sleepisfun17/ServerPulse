@@ -35,7 +35,8 @@ internal static class AdminApi
 
     /// <summary>The alerts that belong to a network check still on one of the lists.</summary>
     public static IEnumerable<string> CheckAlertIds(PingTargets? pings, ConnectTargets? connections) =>
-        [.. pings?.All.Select(target => PingWorker.AlertId(target.Id)) ?? [], .. connections?.All.Select(target => ConnectWorker.AlertId(target.Id)) ?? []];
+        [.. pings?.All.Select(target => PingWorker.AlertId(target.Id)) ?? [], .. connections?.All.Select(target => ConnectWorker.AlertId(target.Id)) ?? [],
+            .. connections?.All.Any(ConnectWorker.IsInternet) == true ? [ConnectWorker.OccasionalId] : Array.Empty<string>()];
 
     public static void Map(WebApplication app, string dataPath)
     {

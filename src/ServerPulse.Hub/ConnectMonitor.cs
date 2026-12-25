@@ -16,6 +16,15 @@ internal sealed class ConnectOptions
     public int RaiseFailures { get; set; } = 3;
     /// <summary>The alert ends after this many successes in a row.</summary>
     public int ClearSuccesses { get; set; } = 10;
+    /// <summary>
+    /// A second alert covers drops too far apart for the first one: at least this share of all attempts to internet targets within
+    /// <see cref="OccasionalMinutes"/> failed or was slow. 0 turns it off.
+    /// </summary>
+    public double OccasionalPercent { get; set; } = 3;
+    /// <summary>The time the second alert looks back, and how long it must stay quiet before that alert ends.</summary>
+    public int OccasionalMinutes { get; set; } = 30;
+    /// <summary>Windows repeats an unanswered first packet after about a second, so a connection this slow lost one.</summary>
+    public int SlowMilliseconds { get; set; } = 900;
 
     public void Validate()
     {
@@ -28,6 +37,12 @@ internal sealed class ConnectOptions
             throw new InvalidOperationException("Hub:Connect requires WindowAttempts 1-100 and RaiseFailures between 1 and WindowAttempts.");
         if (ClearSuccesses is < 1 or > 100)
             throw new InvalidOperationException("Hub:Connect:ClearSuccesses must be between 1 and 100.");
+        if (OccasionalPercent is not (>= 0 and <= 100))
+            throw new InvalidOperationException("Hub:Connect:OccasionalPercent must be between 0 and 100.");
+        if (OccasionalMinutes is < 10 or > 60)
+            throw new InvalidOperationException("Hub:Connect:OccasionalMinutes must be between 10 and 60.");
+        if (SlowMilliseconds < 100)
+            throw new InvalidOperationException("Hub:Connect:SlowMilliseconds must be at least 100.");
     }
 }
 
@@ -41,8 +56,14 @@ internal sealed record ConnectPoint(long T, double? Ms, string? Failure);
 
 /// <param name="Failures">Failed attempts among the last <paramref name="Attempts"/> (at most the alert window).</param>
 /// <param name="Failing">True while the alert of this target is active.</param>
+/// <param name="Occasional">True while the alert for occasional drops is active and this target had some.</param>
+/// <param name="Recent">What happened within the time that alert looks back.</param>
 internal sealed record ConnectState(string Id, string Name, string Address, bool? Up, double? ConnectMs, int Failures, int Attempts,
-    bool Failing, string? LastFailure, DateTimeOffset? LastFailureUtc, DateTimeOffset? CheckedUtc, ConnectPoint[] Points);
+    bool Failing, string? LastFailure, DateTimeOffset? LastFailureUtc, DateTimeOffset? CheckedUtc, ConnectPoint[] Points,
+    bool Occasional, ConnectRecent Recent);
+
+/// <param name="Slow">Connected, but only after a lost packet.</param>
+internal sealed record ConnectRecent(int Minutes, int Attempts, int Failed, int Slow);
 
 /// <summary>Why an attempt failed. The names are also the last part of the history keys and are translated by the dashboard.</summary>
 internal static class ConnectFailure
@@ -192,6 +213,10 @@ internal static class ConnectCause
     public const string NewConnections = "newConnections";
     public const string OneTarget = "oneTarget";
     public const string Unknown = "unknown";
+    // Only for occasional drops, where pings are not dead but may lose packets too.
+    public const string LocalLoss = "localLoss";
+    public const string InternetLoss = "internetLoss";
+    public const string OnlyNew = "onlyNew";
 
     /// <summary>English text for notifications.</summary>
     public static string Describe(string cause) => cause switch
@@ -201,6 +226,9 @@ internal static class ConnectCause
         InternetDown => "Internet line down: the router answers, but internet pings and new connections fail",
         NewConnections => "New connections failing: pings still work, but new connections to every target fail",
         OneTarget => "Probably this target: other new connections work",
+        LocalLoss => "Local network: pings to the router are lost too",
+        InternetLoss => "Internet line: pings to the internet are lost too",
+        OnlyNew => "Only new connections are affected, pings are not: the router or the provider may be short of sessions or ports",
         _ => "Unclear: there is no recent ping of the router or of an internet address to compare with"
     };
 
@@ -215,6 +243,15 @@ internal static class ConnectCause
         : everyTargetFails is null ? Unknown
         : internetAnswers == true ? NewConnections
         : internetAnswers == false && routerAnswers == true ? InternetDown
+        : Unknown;
+
+    /// <summary>The same for occasional drops. "Clean" means that hardly any ping was lost; null when there are no pings to compare with.</summary>
+    public static string JudgeOccasional(bool localPorts, bool onlyOneTarget, bool? routerClean, bool? internetClean) =>
+        localPorts ? LocalPorts
+        : routerClean == false ? LocalLoss
+        : onlyOneTarget ? OneTarget
+        : internetClean == false ? InternetLoss
+        : internetClean == true ? OnlyNew
         : Unknown;
 
     /// <summary>A vaguer finding never replaces a clear one while the alert lasts.</summary>
@@ -239,10 +276,17 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
     : RecoverableHubWorker(logger)
 {
     public const string HistoryHost = "connect";
+    /// <summary>One alert for all internet targets: they share the line, and together they show a pattern sooner.</summary>
+    public const string OccasionalId = "connect-occasional";
+    // Problems in fewer different minutes are a short disturbance, not a pattern.
+    private const int OccasionalSpreadMinutes = 5;
+    // Pings count as clean below this mean loss in percent.
+    private const double CleanLoss = 1;
     private static readonly TimeSpan Retention = TimeSpan.FromHours(1);
     private readonly Func<IReadOnlyCollection<IPAddress>> _gateways = gateways ?? DefaultGateways;
     private readonly object _gate = new();
     private readonly Dictionary<string, Track> _tracks = [];
+    private ActiveAlert? _occasional = alerts?.Find(OccasionalId);
 
     private sealed class Track
     {
@@ -256,11 +300,17 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
         public ActiveAlert? Alert;
         public readonly Queue<(DateTimeOffset At, string? Failure)> Window = new();
         public readonly Queue<ConnectPoint> Points = new();
+        /// <summary>The attempts the alert for occasional drops looks at: those that the alert of this target does not cover.</summary>
+        public readonly List<(DateTimeOffset At, bool Problem, string? Failure)> Recent = [];
+        /// <summary>The last failed or slow attempt, or the start of the check.</summary>
+        public DateTimeOffset QuietSince;
 
         public int Failures => Window.Count(attempt => attempt.Failure is not null);
     }
 
     public static string AlertId(string targetId) => $"connect/{targetId}";
+
+    public static bool IsInternet(ConnectTarget target) => !PingPolicy.IsLocal(ConnectTargets.Parse(target.Address)!.Address);
 
     public static string[] HistoryKeys(string targetId) =>
         [$"connect:{targetId}:ms", $"connect:{targetId}:fail", .. ConnectFailure.All.Select(failure => $"connect:{targetId}:{failure}")];
@@ -269,14 +319,19 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
     {
         if (!options.Enabled)
             return [];
+        var since = (clock.GetUtcNow() - TimeSpan.FromMinutes(options.OccasionalMinutes)).ToUnixTimeSeconds();
         lock (_gate)
         {
             return [.. targets.All.Select(target =>
             {
                 _tracks.TryGetValue(target.Id, out var track);
+                var points = track?.Points.Where(point => point.T >= since).ToArray() ?? [];
+                var recent = new ConnectRecent(options.OccasionalMinutes, points.Length, points.Count(point => point.Failure is not null),
+                    points.Count(point => point.Ms >= options.SlowMilliseconds));
                 return new ConnectState(target.Id, target.Name, target.Address, track?.Last is { } last ? last.Failure is null : null,
                     track?.Last?.Ms, track?.Failures ?? 0, track?.Window.Count ?? 0, track?.Alert is not null, track?.LastFailure,
-                    track?.LastFailureAt, track?.Checked, track is null ? [] : [.. track.Points]);
+                    track?.LastFailureAt, track?.Checked, track is null ? [] : [.. track.Points],
+                    _occasional is not null && IsInternet(target) && recent.Failed + recent.Slow > 0, recent);
             })];
         }
     }
@@ -302,13 +357,16 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
         {
             foreach (var stale in _tracks.Keys.Where(id => current.All(target => target.Id != id)).ToArray())
                 _tracks.Remove(stale);
+            // Without an internet target the alert is dropped from the list as well, see AdminApi.CheckAlertIds.
+            if (!current.Any(IsInternet))
+                _occasional = null;
             for (var index = 0; index < current.Count; index++)
             {
                 var target = current[index];
                 if (!_tracks.TryGetValue(target.Id, out var track))
                 {
                     // Spread over the interval instead of opening every connection at once. An alert from before a Hub restart goes on.
-                    _tracks[target.Id] = track = new Track { Due = now + interval * index / current.Count, Alert = alerts?.Find(AlertId(target.Id)) };
+                    _tracks[target.Id] = track = new Track { Due = now + interval * index / current.Count, Alert = alerts?.Find(AlertId(target.Id)), QuietSince = now };
                 }
                 // A clock that was set back must not pause the check.
                 if (track.Due > now + interval)
@@ -351,7 +409,9 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
     {
         var now = clock.GetUtcNow();
         AlertTransition? transition = null;
+        AlertTransition? occasional = null;
         ActiveAlert? updated = null;
+        ActiveAlert? occasionalUpdate = null;
         lock (_gate)
         {
             // The target can be removed while its answer is awaited.
@@ -362,6 +422,10 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
             track.Points.Enqueue(new ConnectPoint(now.ToUnixTimeSeconds(), result.Ms, result.Failure));
             while (track.Points.Count > 0 && now.ToUnixTimeSeconds() - track.Points.Peek().T > Retention.TotalSeconds)
                 track.Points.Dequeue();
+            var problem = result.Failure is not null || result.Ms >= options.SlowMilliseconds;
+            if (problem)
+                track.QuietSince = now;
+            var covered = track.Alert is not null;
             track.Window.Enqueue((now, result.Failure));
             while (track.Window.Count > options.WindowAttempts)
                 track.Window.Dequeue();
@@ -392,8 +456,16 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
                     track.Alert = new ActiveAlert(AlertId(target.Id), target.Name, AlertCenter.ConnectType, target.Address,
                         track.Window.First(attempt => attempt.Failure is not null).At, Judge(target, track));
                     transition = new AlertTransition("raised", track.Alert, now);
+                    // From here on this is an outage with its own alert, so its failures are not occasional drops as well.
+                    covered = true;
+                    track.Recent.RemoveAll(attempt => attempt.At >= track.Alert.StartedAtUtc);
                 }
             }
+
+            if (!covered)
+                track.Recent.Add((now, problem, result.Failure));
+            if (IsInternet(target))
+                (occasional, occasionalUpdate) = CheckOccasional(now, problem, covered);
         }
 
         List<(string Key, double? Value)> values = [($"connect:{target.Id}:ms", result.Ms), ($"connect:{target.Id}:fail", result.Failure is null ? 0 : 100)];
@@ -405,7 +477,68 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
             notifier.Enqueue(transition);
         if (updated is not null)
             notifier.Update(updated);
+        if (occasional is not null)
+            notifier.Enqueue(occasional);
+        if (occasionalUpdate is not null)
+            notifier.Update(occasionalUpdate);
     }
+
+    // Called inside the lock after every attempt to an internet target.
+    private (AlertTransition? Transition, ActiveAlert? Update) CheckOccasional(DateTimeOffset now, bool problem, bool covered)
+    {
+        var since = now - TimeSpan.FromMinutes(options.OccasionalMinutes);
+        var internet = targets.All.Where(IsInternet).Select(target => (Target: target, Track: _tracks.GetValueOrDefault(target.Id)))
+            .Where(entry => entry.Track is not null).Select(entry => (entry.Target, Track: entry.Track!)).ToArray();
+        foreach (var (_, track) in internet)
+            track.Recent.RemoveAll(attempt => attempt.At < since);
+
+        if (!problem)
+        {
+            // A target with an alert of its own can stay down for days and must not keep this one alive.
+            if (_occasional is not { } ended || (options.OccasionalPercent > 0
+                && (covered || internet.Any(entry => entry.Track.Alert is null && entry.Track.QuietSince > since))))
+                return default;
+            _occasional = null;
+            return (new AlertTransition("recovered", ended, now), null);
+        }
+
+        var attempts = internet.Sum(entry => entry.Track.Recent.Count);
+        var problems = internet.SelectMany(entry => entry.Track.Recent.Where(attempt => attempt.Problem)).ToArray();
+        if (options.OccasionalPercent <= 0 || problems.Length < attempts * options.OccasionalPercent / 100
+            || problems.Select(attempt => attempt.At.ToUnixTimeSeconds() / 60).Distinct().Count() < OccasionalSpreadMinutes)
+            return default;
+
+        var affected = internet.Where(entry => entry.Track.Recent.Any(attempt => attempt.Problem)).Select(entry => entry.Target.Address).ToArray();
+        var first = problems.Min(attempt => attempt.At);
+        var pings = RecentPings(first.ToUnixTimeSeconds() - options.TimeoutSeconds);
+        var routers = _gateways();
+        var cause = ConnectCause.JudgeOccasional(problems.Any(attempt => attempt.Failure == ConnectFailure.LocalPorts),
+            affected.Length == 1 && internet.Count(entry => entry.Track.Recent.Count > 0) > 1,
+            AnyClean(pings.Where(ping => routers.Contains(ping.Address))),
+            AnyClean(pings.Where(ping => !PingPolicy.IsLocal(ping.Address))));
+        var subject = string.Join(", ", affected);
+        if (_occasional is { } active)
+        {
+            if (active.Cause == cause && active.Subject == subject)
+                return default;
+            return (null, _occasional = active with { Cause = cause, Subject = subject });
+        }
+        _occasional = new ActiveAlert(OccasionalId, "Internet", AlertCenter.OccasionalType, subject, first, cause);
+        return (new AlertTransition("raised", _occasional, now), null);
+
+        static bool? AnyClean(IEnumerable<(IPAddress Address, PingPoint[] Points)> group)
+        {
+            var list = group.ToArray();
+            return list.Length == 0 ? null : list.Any(ping => ping.Points.Average(point => point.Loss) < CleanLoss);
+        }
+    }
+
+    /// <summary>The pinged addresses with their results since a time; those without any are left out.</summary>
+    private (IPAddress Address, PingPoint[] Points)[] RecentPings(long since) =>
+        [.. (pings?.Invoke() ?? [])
+            .Select(ping => (Address: IPAddress.TryParse(ping.Address, out var address) ? address : null, Points: ping.Points.Where(point => point.T >= since).ToArray()))
+            .Where(ping => ping.Address is not null && ping.Points.Length > 0)
+            .Select(ping => (ping.Address!, ping.Points))];
 
     // Called inside the lock.
     private string Judge(ConnectTarget target, Track track)
@@ -423,11 +556,7 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
 
         // Only pings from the time of these failures count; one from before them would look fine.
         var since = track.Window.First(attempt => attempt.Failure is not null).At.ToUnixTimeSeconds() - options.TimeoutSeconds;
-        var checks = (pings?.Invoke() ?? [])
-            .Select(ping => (Address: IPAddress.TryParse(ping.Address, out var address) ? address : null, Recent: ping.Points.Where(point => point.T >= since).ToArray()))
-            .Where(ping => ping.Address is not null && ping.Recent.Length > 0)
-            .Select(ping => (Address: ping.Address!, Answers: ping.Recent.All(point => point.Loss < 100)))
-            .ToArray();
+        var checks = RecentPings(since).Select(ping => (ping.Address, Answers: ping.Points.All(point => point.Loss < 100))).ToArray();
         var routers = _gateways();
         return ConnectCause.Judge(
             track.Window.Any(attempt => attempt.Failure == ConnectFailure.LocalPorts),

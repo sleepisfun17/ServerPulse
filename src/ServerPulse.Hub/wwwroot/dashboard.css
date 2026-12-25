@@ -507,6 +507,7 @@ input:focus-visible, textarea:focus-visible { outline: 2px solid var(--focus); o
 .ping-latency { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .ping-loss { text-align: right; }
 .connect-reason { display: block; color: var(--danger); font-size: .8rem; }
+.connect-recent { display: block; color: var(--quiet); font-size: .8rem; }
 .connect-legend { display: flex; gap: 1rem; margin: .2rem 0 0; }
 .connect-legend span::before { content: ""; display: inline-block; width: .7rem; height: .2rem; margin-right: .4rem; vertical-align: middle; background: var(--network-download); }
 .connect-legend .legend-failed::before { height: .7rem; background: var(--danger); }

@@ -22,6 +22,7 @@ internal sealed class AlertCenter
     public const int MaxHistory = 100;
     public const string PingType = "pingDown";
     public const string ConnectType = "connectFailing";
+    public const string OccasionalType = "connectOccasional";
     private readonly object _gate = new();
     private readonly object _saveGate = new();
     private readonly string? _path;
@@ -33,7 +34,7 @@ internal sealed class AlertCenter
     private bool _saveFailed;
 
     /// <summary>Alerts of the Hub's own network checks; their "hostname" is the name of a target, not a computer.</summary>
-    public static bool IsNetworkCheck(string type) => type is PingType or ConnectType;
+    public static bool IsNetworkCheck(string type) => type is PingType or ConnectType or OccasionalType;
 
     public AlertCenter(string? path, ILogger logger)
     {

@@ -20,12 +20,15 @@ public sealed class ConnectTests : IDisposable
     private bool _routerAnswers = true;
     private bool _internetAnswers = true;
     private bool _pinging = true;
+    private double _routerLoss;
+    private double _internetLoss;
 
     public void Dispose() => _folder.Delete(recursive: true);
 
     private sealed class FakeConnector : IConnector
     {
         public Dictionary<string, string?> Failures { get; } = [];
+        public HashSet<string> Slow { get; } = [];
         public TaskCompletionSource<ConnectResult>? HangingGoogle { get; set; }
         public List<string> Attempts { get; } = [];
 
@@ -35,7 +38,7 @@ public sealed class ConnectTests : IDisposable
             Attempts.Add(name);
             if (name.StartsWith("8.8.8.8", StringComparison.Ordinal) && HangingGoogle is { } hanging)
                 return hanging.Task;
-            return Task.FromResult(Failures.GetValueOrDefault(name) is { } failure ? new ConnectResult(null, failure) : new ConnectResult(15, null));
+            return Task.FromResult(Failures.GetValueOrDefault(name) is { } failure ? new ConnectResult(null, failure) : new ConnectResult(Slow.Contains(name) ? 1027 : 15, null));
         }
     }
 
@@ -56,19 +59,24 @@ public sealed class ConnectTests : IDisposable
 
     private IReadOnlyList<PingState> Pings()
     {
-        return _pinging ? [State(Router, _routerAnswers), State("1.1.1.1", _internetAnswers), State("8.8.8.8", _internetAnswers)] : [];
+        return _pinging ? [State(Router, _routerAnswers, _routerLoss), State("1.1.1.1", _internetAnswers, _internetLoss), State("8.8.8.8", _internetAnswers, _internetLoss)] : [];
 
-        PingState State(string address, bool answers) => new(address, address, address, answers, null, null, null, null,
-            [new PingPoint(_clock.GetUtcNow().ToUnixTimeSeconds() - 1, answers ? 15 : null, answers ? 0 : 100)]);
+        PingState State(string address, bool answers, double loss) => new(address, address, address, answers, null, null, null, null,
+            [new PingPoint(_clock.GetUtcNow().ToUnixTimeSeconds() - 1, answers ? 15 : null, answers ? loss : 100)]);
     }
 
-    /// <summary>One interval in which every target is tried once. "x" fails both, "c" and "g" only Cloudflare or Google, "." nothing.</summary>
+    /// <summary>One interval in which every target is tried once. "x" fails both, "c" and "g" only Cloudflare or Google, "." nothing; "S", "C" and "G" are slow instead.</summary>
     private async Task Run(ConnectWorker worker, string pattern, string reason = ConnectFailure.Timeout)
     {
         foreach (var step in pattern)
         {
             _network.Failures[Cloudflare] = step is 'x' or 'c' ? reason : null;
             _network.Failures[Google] = step is 'x' or 'g' ? reason : null;
+            _network.Slow.Clear();
+            if (step is 'S' or 'C')
+                _network.Slow.Add(Cloudflare);
+            if (step is 'S' or 'G')
+                _network.Slow.Add(Google);
             // The targets take turns within the interval.
             for (var second = 0; second < 15; second++)
             {
@@ -158,10 +166,125 @@ public sealed class ConnectTests : IDisposable
     }
 
     [Fact]
-    public async Task FailuresSpreadWiderThanTheWindowRaiseNothing()
+    public async Task FailuresSpreadWiderThanTheWindowRaiseOnlyTheAlertForOccasionalDrops()
     {
         await Run(Create(), "x....x....x....x....x");
+        Assert.Equal(AlertCenter.OccasionalType, Assert.Single(_sent.Sent).Alert.Type);
+    }
+
+    private static string Quiet(int minutes) => new('.', minutes * 4);
+
+    // The spacing of a real case: about 4 % failed and 5 % slow, never three failures close together, and no ping lost.
+    private const string RealDrops = "..C..g..G......g....c....C.C...c...";
+
+    [Fact]
+    public async Task OccasionalDropsRaiseOneAlertForTheWholeLineAndHalfAnHourWithoutThemClearsIt()
+    {
+        var worker = Create();
+        await Run(worker, Quiet(30) + RealDrops);
+        var raised = Assert.Single(_sent.Sent);
+        Assert.Equal(("raised", ConnectWorker.OccasionalId, AlertCenter.OccasionalType, ConnectCause.OnlyNew),
+            (raised.Action, raised.Alert.Id, raised.Alert.Type, raised.Alert.Cause));
+        Assert.Equal($"{Cloudflare}, {Google}", raised.Alert.Subject);
+        // It starts with the first drop, not with the moment there were enough of them.
+        Assert.InRange((raised.OccurredAtUtc - raised.Alert.StartedAtUtc).TotalMinutes, 5, 9);
+        Assert.True(AlertCenter.IsNetworkCheck(raised.Alert.Type));
+        Assert.All(worker.States(), state => Assert.True(state is { Occasional: true, Failing: false }));
+        Assert.Equal((30, 2, 3), (worker.States()[0].Recent.Minutes, worker.States()[0].Recent.Failed, worker.States()[0].Recent.Slow));
+
+        await Run(worker, Quiet(25) + "c" + Quiet(28));
+        Assert.Single(_sent.Sent);
+        await Run(worker, Quiet(3));
+        Assert.Equal(["raised", "recovered"], _sent.Sent.Select(transition => transition.Action));
+        Assert.All(worker.States(), state => Assert.False(state.Occasional));
+        Assert.Equal(0, worker.States()[0].Recent.Failed + worker.States()[0].Recent.Slow);
+    }
+
+    [Theory]
+    [InlineData("x")]
+    [InlineData("SSSSSSSSSSSS")]
+    public async Task AFewDropsAnHourOrAShortDisturbanceRaiseNothing(string disturbance)
+    {
+        await Run(Create(), string.Concat(Enumerable.Repeat(disturbance + Quiet(35), 4)));
         Assert.Empty(_sent.Sent);
+    }
+
+    [Fact]
+    public async Task AnOutageIsNotAnOccasionalDropAsWell()
+    {
+        await Run(Create(), Quiet(10) + new string('x', 60) + Quiet(35));
+        Assert.Equal(4, _sent.Sent.Count);
+        Assert.All(_sent.Sent, transition => Assert.Equal(AlertCenter.ConnectType, transition.Alert.Type));
+    }
+
+    [Fact]
+    public async Task ATargetThatStaysDownDoesNotKeepTheAlertAlive()
+    {
+        var worker = Create();
+        await Run(worker, Quiet(30) + RealDrops);
+        await Run(worker, new string('g', 31 * 4));
+        Assert.Equal([ConnectWorker.OccasionalId, "connect/google", ConnectWorker.OccasionalId], _sent.Sent.Select(transition => transition.Alert.Id));
+        Assert.Equal("recovered", _sent.Sent[^1].Action);
+    }
+
+    [Theory]
+    [InlineData(0, 0, "S", ConnectFailure.Timeout, ConnectCause.OnlyNew)]
+    [InlineData(5, 5, "S", ConnectFailure.Timeout, ConnectCause.LocalLoss)]
+    [InlineData(0, 5, "S", ConnectFailure.Timeout, ConnectCause.InternetLoss)]
+    [InlineData(0, 0, "G", ConnectFailure.Timeout, ConnectCause.OneTarget)]
+    [InlineData(0, 0, "x", ConnectFailure.LocalPorts, ConnectCause.LocalPorts)]
+    public async Task OccasionalDropsAreComparedWithTheLossOfThePings(double routerLoss, double internetLoss, string who, string reason, string cause)
+    {
+        (_routerLoss, _internetLoss) = (routerLoss, internetLoss);
+        await Run(Create(), string.Concat(Enumerable.Repeat(who + "....", 6)), reason);
+        Assert.Equal(cause, Assert.Single(_sent.Sent).Alert.Cause);
+    }
+
+    [Fact]
+    public async Task OnlyInternetTargetsCountAsOccasionalDrops()
+    {
+        foreach (var target in _targets.All)
+            _targets.Remove(target.Id);
+        Assert.Null(_targets.Add("NAS", "192.168.1.5:445", out _));
+        _network.Failures["192.168.1.5:445"] = null;
+        var worker = Create();
+        for (var round = 0; round < 6; round++)
+        {
+            _network.Slow.Add("192.168.1.5:445");
+            for (var second = 0; second < 90; second++)
+            {
+                await Task.WhenAll(worker.StartDue(CancellationToken.None));
+                _clock.Advance(TimeSpan.FromSeconds(1));
+            }
+        }
+        Assert.Empty(_sent.Sent);
+        Assert.True(worker.States()[0].Recent.Slow > 10);
+        Assert.DoesNotContain(ConnectWorker.OccasionalId, AdminApi.CheckAlertIds(null, _targets));
+    }
+
+    [Fact]
+    public async Task TheAlertForOccasionalDropsSurvivesARestartAndEndsWhenItIsTurnedOff()
+    {
+        var path = Path.Combine(_folder.FullName, "alerts.json");
+        (AlertCenter Center, ConnectWorker Worker) Start(ConnectOptions options)
+        {
+            var center = new AlertCenter(path, NullLogger.Instance);
+            var store = new NodeStore(new Dictionary<string, string>(), _clock, NullLogger<NodeStore>.Instance, notifier: _sent, alertCenter: center);
+            store.DropUnwatchedAlerts(AdminApi.CheckAlertIds(null, _targets));
+            return (center, Create(options, notifier: new StoreAlertNotifier(store), alerts: center));
+        }
+
+        await Run(Start(new ConnectOptions()).Worker, Quiet(30) + RealDrops);
+        var restarted = Start(new ConnectOptions());
+        await Run(restarted.Worker, Quiet(20));
+        // Too early to say that it is over: the Hub has only looked for 20 minutes.
+        Assert.Equal(ConnectWorker.OccasionalId, Assert.Single(restarted.Center.State.Active).Id);
+        Assert.Single(_sent.Sent);
+
+        var off = Start(new ConnectOptions { OccasionalPercent = 0 });
+        await Run(off.Worker, "." + RealDrops);
+        Assert.Empty(off.Center.State.Active);
+        Assert.Equal(["raised", "recovered"], _sent.Sent.Select(transition => transition.Action));
     }
 
     [Fact]
@@ -176,7 +299,9 @@ public sealed class ConnectTests : IDisposable
         foreach (var invalid in new[]
         {
             new ConnectOptions { TimeoutSeconds = 15 }, new ConnectOptions { IntervalSeconds = 1 },
-            new ConnectOptions { RaiseFailures = 11 }, new ConnectOptions { ClearSuccesses = 0 }
+            new ConnectOptions { RaiseFailures = 11 }, new ConnectOptions { ClearSuccesses = 0 },
+            new ConnectOptions { OccasionalPercent = -1 }, new ConnectOptions { OccasionalPercent = double.NaN },
+            new ConnectOptions { OccasionalMinutes = 61 }, new ConnectOptions { SlowMilliseconds = 0 }
         })
             Assert.Throws<InvalidOperationException>(invalid.Validate);
         new ConnectOptions().Validate();

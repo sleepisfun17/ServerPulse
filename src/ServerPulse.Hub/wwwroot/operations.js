@@ -27,11 +27,12 @@ const alertTypes = {
   driveHealth: () => t("alerts.type.driveHealth"),
   driveWear: () => t("alerts.type.driveWear"),
   pingDown: () => t("alerts.type.pingDown"),
-  connectFailing: () => t("alerts.type.connectFailing")
+  connectFailing: () => t("alerts.type.connectFailing"),
+  connectOccasional: () => t("alerts.type.connectOccasional")
 };
 
 // Alerts of the Hub's own network checks name a target instead of a computer. Each type has its panel.
-const checkPanels = { pingDown: "ping-panel", connectFailing: "connect-panel" };
+const checkPanels = { pingDown: "ping-panel", connectFailing: "connect-panel", connectOccasional: "connect-panel" };
 const isCheck = (alert) => alert.type in checkPanels;
 const causes = {
   localPorts: () => t("connect.cause.localPorts"),
@@ -39,6 +40,9 @@ const causes = {
   internetDown: () => t("connect.cause.internetDown"),
   newConnections: () => t("connect.cause.newConnections"),
   oneTarget: () => t("connect.cause.oneTarget"),
+  localLoss: () => t("connect.cause.localLoss"),
+  internetLoss: () => t("connect.cause.internetLoss"),
+  onlyNew: () => t("connect.cause.onlyNew"),
   unknown: () => t("connect.cause.unknown")
 };
 const checkDetail = (alert) => [alert.subject, causes[alert.cause]?.()].filter(Boolean).join(" · ");
@@ -222,7 +226,7 @@ const roleCharts = [
 import { getPref, setPref } from "./prefs.js";
 
 export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, labelOf, readingOf, isAdmin, mute, unmute, liveGap }) {
-  const nameOf = (alert) => (!isCheck(alert) && nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
+  const nameOf = (alert) => alert.type === "connectOccasional" ? t("connect.internet") : (!isCheck(alert) && nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
   const hourly = { endpoint: "hourly-peaks", intervalMs: 15000 };
   const roles = { endpoint: "role-history", intervalMs: 60000 };
   const vmChoices = new Map(Object.entries(getPref("vm", {})));
