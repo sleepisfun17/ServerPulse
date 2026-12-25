@@ -16,6 +16,9 @@
     <None Update="appsettings.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Apply-AgentUpdate.ps1" LogicalName="ServerPulse.Agent.Apply-AgentUpdate.ps1" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="ServerPulse.Tests" />
   </ItemGroup>
 </Project>

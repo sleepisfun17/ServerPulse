@@ -1,16 +1,17 @@
 using System.Diagnostics;
-using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Security.Principal;
+using System.Text;
 using System.Text.Json.Serialization;
 
 namespace ServerPulse.Agent;
 
 /// <summary>
 /// Asks the Hub once a minute whether an administrator queued an update for this computer. If so it downloads the package from the
-/// Hub, checks its SHA-256, unpacks it and hands over to a short PowerShell script that swaps the files and restarts the service,
-/// restoring the old files if the new version does not stay running. appsettings.json is never replaced.
+/// Hub into a folder only administrators can open, checks its SHA-256, takes the Agent program out of it and hands over to a short PowerShell script that swaps it and restarts the service,
+/// restoring the old program if the new version does not stay running. appsettings.json is never replaced.
 /// </summary>
 internal sealed class UpdateWorker(AgentSettings settings, HubEndpoints endpoints, ILogger<UpdateWorker> logger) : AgentWorker(logger)
 {
@@ -18,7 +19,25 @@ internal sealed class UpdateWorker(AgentSettings settings, HubEndpoints endpoint
 
     protected override async Task RunAsync(CancellationToken stoppingToken)
     {
+        // Longer than the script of an update that just installed this version still needs its folder.
         await Task.Delay(TimeSpan.FromMinutes(2), stoppingToken);
+        using (var identity = WindowsIdentity.GetCurrent())
+        {
+            if (!new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
+            {
+                logger.LogWarning("Updates from the Hub are off because the Agent does not run as LocalSystem or an administrator. Use the Agent setup.");
+                return;
+            }
+        }
+        try
+        {
+            UpdateStaging.RemoveLegacy(Path.GetTempPath());
+            UpdateStaging.RemoveOld(StagingParent, DateTime.UtcNow);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            logger.LogWarning("Files of an earlier update could not be removed: {Reason}", exception.GetType().Name);
+        }
         using var client = HubClient.Create(settings.ApiKey, settings.CertificatePin);
         client.Timeout = TimeSpan.FromMinutes(10);
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
@@ -29,7 +48,7 @@ internal sealed class UpdateWorker(AgentSettings settings, HubEndpoints endpoint
                 if (await TryUpdateAsync(client, stoppingToken))
                     return;
             }
-            catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException
+            catch (Exception exception) when (exception is HttpRequestException or IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException
                 or System.ComponentModel.Win32Exception or TaskCanceledException && !stoppingToken.IsCancellationRequested)
             {
                 logger.LogWarning("The update could not be applied: {Reason}", exception.GetType().Name);
@@ -49,12 +68,24 @@ internal sealed class UpdateWorker(AgentSettings settings, HubEndpoints endpoint
         if (offer is null || !IsAcceptable(offer, CurrentVersion))
             return false;
 
-        var work = Path.Combine(Path.GetTempPath(), "ServerPulse-update");
-        if (Directory.Exists(work))
-            Directory.Delete(work, true);
-        Directory.CreateDirectory(work);
+        var work = UpdateStaging.Create(StagingParent);
+        var handedOver = false;
+        try
+        {
+            return handedOver = await PrepareAndApplyAsync(client, offer, new Uri(endpoints.CheckUrl, "update/package" + query), work, cancellationToken);
+        }
+        finally
+        {
+            // Once the script runs, it needs the folder and removes it itself.
+            if (!handedOver)
+                Directory.Delete(work, recursive: true);
+        }
+    }
+
+    private async Task<bool> PrepareAndApplyAsync(HttpClient client, UpdateOffer offer, Uri packageUrl, string work, CancellationToken cancellationToken)
+    {
         var zip = Path.Combine(work, "agent.zip");
-        using (var package = await client.GetAsync(new Uri(endpoints.CheckUrl, "update/package" + query), HttpCompletionOption.ResponseHeadersRead, cancellationToken))
+        using (var package = await client.GetAsync(packageUrl, HttpCompletionOption.ResponseHeadersRead, cancellationToken))
         {
             if (package.StatusCode != HttpStatusCode.OK)
                 return false;
@@ -72,27 +103,27 @@ internal sealed class UpdateWorker(AgentSettings settings, HubEndpoints endpoint
             }
         }
 
-        var staging = Path.Combine(work, "files");
-        ZipFile.ExtractToDirectory(zip, staging);
-        if (!File.Exists(Path.Combine(staging, "ServerPulse.Agent.exe")))
+        if (!UpdateStaging.ExtractExecutable(zip, work))
         {
-            logger.LogWarning("The update package does not contain ServerPulse.Agent.exe and was discarded.");
+            logger.LogWarning("The update package does not contain exactly one ServerPulse.Agent.exe and was discarded.");
             return false;
         }
 
         var script = Path.Combine(work, "apply-update.ps1");
-        await File.WriteAllTextAsync(script, ApplyScript, cancellationToken);
+        await File.WriteAllTextAsync(script, ApplyScript, new UTF8Encoding(true), cancellationToken);
         logger.LogInformation("Applying update {Version}; the service will restart.", offer.Version);
         Process.Start(new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe"),
             ArgumentList = { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script,
-                "-InstallDirectory", AppContext.BaseDirectory.TrimEnd('\\'), "-Staging", staging, "-ServiceName", ServiceName },
+                "-InstallDirectory", AppContext.BaseDirectory.TrimEnd('\\'), "-Work", work, "-ServiceName", ServiceName },
             UseShellExecute = false,
             CreateNoWindow = true
         })?.Dispose();
         return true;
     }
+
+    private static string StagingParent => Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
 
     internal static Version CurrentVersion => typeof(UpdateWorker).Assembly.GetName().Version ?? new Version(0, 0);
 
@@ -101,50 +132,15 @@ internal sealed class UpdateWorker(AgentSettings settings, HubEndpoints endpoint
         Version.TryParse(offer.Version, out var version) && version.Major >= 0 && version > new Version(current.Major, current.Minor, Math.Max(current.Build, 0))
         && offer.Sha256.Length == 64 && offer.Sha256.All(Uri.IsHexDigit);
 
-    private const string ApplyScript = """
-        param([string] $InstallDirectory, [string] $Staging, [string] $ServiceName)
-        $ErrorActionPreference = 'Stop'
-        $log = Join-Path $env:ProgramData 'ServerPulse\update.log'
-        New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
-        function Write-Log($text) { Add-Content -Path $log -Value "$(Get-Date -Format s) $text" -Encoding UTF8 }
-        # Windows reports the service as stopped a moment before its process lets go of the exe; copying then fails.
-        function Wait-ForExit($processId) {
-            if (-not $processId) { return }
-            $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
-            if ($process -and -not $process.WaitForExit(30000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+    internal static string ApplyScript
+    {
+        get
+        {
+            using var stream = typeof(UpdateWorker).Assembly.GetManifestResourceStream("ServerPulse.Agent.Apply-AgentUpdate.ps1")!;
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
         }
-        function Copy-WithRetry($from, $to) {
-            for ($attempt = 1; ; $attempt++) {
-                try { Copy-Item -Path $from -Destination $to -Recurse -Force; return }
-                catch { if ($attempt -ge 15) { throw }; Start-Sleep -Seconds 1 }
-            }
-        }
-        $backup = "$Staging.backup"
-        try {
-            Write-Log "Updating $ServiceName in $InstallDirectory"
-            $servicePid = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'").ProcessId
-            Stop-Service -Name $ServiceName -Force
-            (Get-Service -Name $ServiceName).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(30))
-            Wait-ForExit $servicePid
-            New-Item -ItemType Directory -Force $backup | Out-Null
-            Copy-WithRetry "$InstallDirectory\*" $backup
-            Get-ChildItem -Path $Staging -Force | Where-Object { $_.Name -ne 'appsettings.json' } |
-                ForEach-Object { Copy-WithRetry $_.FullName $InstallDirectory }
-            Start-Service -Name $ServiceName
-            Start-Sleep -Seconds 20
-            if ((Get-Service -Name $ServiceName).Status -ne 'Running') { throw 'The new version did not stay running.' }
-            Write-Log 'Update finished.'
-        } catch {
-            Write-Log "Update failed: $($_.Exception.Message). Restoring the previous version."
-            try {
-                try { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue } catch { }
-                Wait-ForExit $servicePid
-                if (Test-Path $backup) { Copy-WithRetry "$backup\*" $InstallDirectory }
-            } catch { Write-Log "Could not restore the previous files: $($_.Exception.Message)" }
-            # Whatever happened above, the Agent must not be left stopped.
-            try { Start-Service -Name $ServiceName; Write-Log 'Service started again.' } catch { Write-Log "Could not start the service: $($_.Exception.Message)" }
-        }
-        """;
+    }
 }
 
 internal sealed record UpdateOffer(string Version, string Sha256);

@@ -1,0 +1,162 @@
+#Requires -Version 5.1
+<#
+Started by the Agent (UpdateWorker) after it checked and unpacked an update. Swaps ServerPulse.Agent.exe and restarts the service, or
+puts the old version back. $Work is a folder only SYSTEM and Administrators can open; it holds this script and the new executable.
+Nothing else is installed or copied: appsettings.json, which holds the API key, stays where it is.
+#>
+param(
+    [Parameter(Mandatory)] [string] $InstallDirectory,
+    [Parameter(Mandatory)] [string] $Work,
+    [Parameter(Mandatory)] [string] $ServiceName
+)
+$ErrorActionPreference = 'Stop'
+
+#region Protected folders
+# Folders only SYSTEM and Administrators can open. C:\ProgramData lets every user create files and folders, so a folder that is
+# already there may belong to someone else or be a link. The same lines are in every script that needs them; a test compares them.
+$trustedSids = @('S-1-5-18', 'S-1-5-32-544')
+
+function Get-PathAttributes([string] $Path) {
+    # Unlike Test-Path and Exists, this also sees a link whose target is gone. Null when there is nothing at all.
+    try { [IO.File]::GetAttributes($Path) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $null }
+}
+
+function Test-TrustedOwner([string] $Path) {
+    (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value -in $trustedSids
+}
+
+function Test-ProtectedFolder([string] $Path) {
+    $attributes = Get-PathAttributes $Path
+    if ($null -eq $attributes -or !($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $acl = Get-Acl -LiteralPath $Path
+    if (!$acl.AreAccessRulesProtected -or !(Test-TrustedOwner $Path)) { return $false }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trustedSids) { return $false }
+    }
+    $true
+}
+
+function New-ProtectedFolder([string] $Path) {
+    if ($null -ne (Get-PathAttributes $Path)) { throw "'$Path' already exists." }
+    $security = [Security.AccessControl.DirectorySecurity]::new()
+    $security.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $trustedSids) {
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),
+            'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    $security.SetOwner([Security.Principal.SecurityIdentifier]::new($trustedSids[-1]))
+    # The permissions are part of the creation, so there is no moment in which others can get in.
+    if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($security, $Path) }
+    else { $null = [IO.Directory]::CreateDirectory($Path, $security) }
+    if (!(Test-ProtectedFolder $Path)) { throw "'$Path' could not be limited to administrators." }
+}
+
+function Hide-InstallCode([string] $Text) { $Text -replace 'SP1\.[A-Za-z0-9_-]+', 'SP1.(removed)' }
+
+# Makes the ServerPulse log folder safe to write to. A folder with other permissions, a link or a file in its place is moved aside
+# and never written to. Logs come along only from a folder that administrators own, without the install codes older versions wrote.
+function Initialize-LogFolder([string] $Path) {
+    if (Test-ProtectedFolder $Path) { return }
+    $previous = $null
+    if ($null -ne (Get-PathAttributes $Path)) {
+        $previous = "$Path.old-$([Guid]::NewGuid().ToString('N'))"
+        [IO.Directory]::Move($Path, $previous)
+    }
+    New-ProtectedFolder $Path
+    if (!$previous) { return }
+    $attributes = Get-PathAttributes $previous
+    if (!($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-TrustedOwner $previous)) {
+        Write-Warning "'$Path' was not created by an administrator. It was moved to '$previous' and is not used; look at it and delete it."
+        return
+    }
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    foreach ($name in 'setup-Hub.log', 'setup-Agent.log', 'check-Hub.log', 'check-Agent.log', 'update.log') {
+        $file = [IO.Path]::Combine($previous, $name)
+        $attributes = Get-PathAttributes $file
+        if ($null -eq $attributes) { continue }
+        # A link or folder with a log's name is not a log.
+        if ($attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) { continue }
+        if ([IO.FileInfo]::new($file).Length -le 20MB) {
+            [IO.File]::WriteAllText([IO.Path]::Combine($Path, $name), (Hide-InstallCode ([IO.File]::ReadAllText($file, $latin1))), $latin1)
+        }
+        [IO.File]::Delete($file)
+    }
+    if (![IO.Directory]::GetFileSystemEntries($previous)) { [IO.Directory]::Delete($previous) }
+    else { Write-Warning "Unexpected files were left in '$previous'; look at them and delete the folder." }
+}
+#endregion
+
+#region Executable swap
+# Replaces one service executable and puts the old one back if the new version does not keep running. The same lines are in both
+# update scripts; a test compares them.
+function Get-ServiceProcessId([string] $Name) { (Get-CimInstance Win32_Service -Filter "Name='$Name'").ProcessId }
+
+function Stop-ServiceAndWait([string] $Name) {
+    $processId = Get-ServiceProcessId $Name
+    if ((Get-Service -Name $Name).Status -ne 'Stopped') {
+        Stop-Service -Name $Name -Force
+        (Get-Service -Name $Name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(40))
+    }
+    # Windows reports the service as stopped a moment before its process lets go of the exe; copying then fails.
+    if (!$processId) { return }
+    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($process -and !$process.WaitForExit(30000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+}
+
+function Copy-WithRetry([string] $From, [string] $To) {
+    for ($attempt = 1; ; $attempt++) {
+        try { [IO.File]::Copy($From, $To, $true); return }
+        catch { if ($attempt -ge 15) { throw }; Start-Sleep -Seconds 1 }
+    }
+}
+
+function Update-Executable([string] $Name, [string] $NewExe, [string] $TargetExe, [string] $BackupExe) {
+    $touched = $false
+    try {
+        [IO.File]::Copy($TargetExe, $BackupExe)
+        $touched = $true
+        Stop-ServiceAndWait $Name
+        Copy-WithRetry $NewExe $TargetExe
+        Start-Service -Name $Name
+        (Get-Service -Name $Name).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+        # Windows restarts a crashed service after a few seconds, so "Running" alone is not enough: it must still be the same process.
+        $processId = Get-ServiceProcessId $Name
+        Start-Sleep -Seconds 25
+        if (!$processId -or (Get-Service -Name $Name).Status -ne 'Running' -or (Get-ServiceProcessId $Name) -ne $processId) { throw 'The new version did not stay running.' }
+        @{ State = 'ok'; Message = 'Update finished.' }
+    }
+    catch {
+        $reason = $_.Exception.Message
+        if (!$touched) { return @{ State = 'failed'; Message = "The update was not applied: $reason" } }
+        try {
+            try { Stop-ServiceAndWait $Name } catch { }
+            Copy-WithRetry $BackupExe $TargetExe
+            Start-Service -Name $Name
+            (Get-Service -Name $Name).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+            @{ State = 'restored'; Message = "The update failed ($reason). The previous version was put back." }
+        }
+        catch {
+            $problem = $_.Exception.Message
+            # Whatever happened above, the service must not be left stopped.
+            try { Start-Service -Name $Name -ErrorAction SilentlyContinue } catch { }
+            @{ State = 'failed'; Message = "The update failed ($reason) and the previous version could not be restored: $problem. It is kept in '$BackupExe'." }
+        }
+    }
+}
+#endregion
+
+$logFolder = [IO.Path]::Combine($env:ProgramData, 'ServerPulse')
+$canLog = $false
+try { Initialize-LogFolder $logFolder; $canLog = $true } catch { }
+function Write-Log([string] $Text) {
+    # A log that cannot be written must not stop an update or a rollback.
+    if ($canLog) { try { [IO.File]::AppendAllText([IO.Path]::Combine($logFolder, 'update.log'), "$(Get-Date -Format s) $Text`r`n") } catch { } }
+}
+
+if (!(Test-ProtectedFolder $Work)) { Write-Log "The update was not applied: '$Work' is not limited to administrators."; return }
+Write-Log "Updating $ServiceName in $InstallDirectory"
+$result = Update-Executable $ServiceName ([IO.Path]::Combine($Work, 'ServerPulse.Agent.exe')) ([IO.Path]::Combine($InstallDirectory, 'ServerPulse.Agent.exe')) ([IO.Path]::Combine($Work, 'previous.exe'))
+Write-Log $result.Message
+# After a failed restore the backup is the only good copy, so the folder stays.
+if ($result.State -ne 'failed' -or ![IO.File]::Exists([IO.Path]::Combine($Work, 'previous.exe'))) { [IO.Directory]::Delete($Work, $true) }

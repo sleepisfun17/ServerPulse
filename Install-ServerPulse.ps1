@@ -783,19 +783,15 @@ function Register-HubUpdater {
     if ($source -ine $target) { [IO.File]::Copy($source, $target, $true) }
     $configured = if ($serviceOverrides.ContainsKey('Hub__DataPath')) { $serviceOverrides['Hub__DataPath'] } else { $settings.Hub.DataPath }
     $dataDirectory = if ([string]::IsNullOrWhiteSpace($configured)) { [IO.Path]::Combine($destination, 'data') } else { [IO.Path]::GetFullPath([IO.Path]::Combine($destination, $configured)) }
-    $updates = [IO.Path]::Combine($dataDirectory, 'updates')
-    $null = [IO.Directory]::CreateDirectory($updates)
-    # The Hub service account must be able to leave requests here; the script itself and the install folder stay administrator-only.
-    $acl = Get-Acl -LiteralPath $updates
-    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($accountSid, 'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
-    Set-Acl -LiteralPath $updates -AclObject $acl
+    # Nothing is written to the data folder here: the Hub account controls it. The Hub makes its own "updates" folder there.
     $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -InstallDirectory "{1}" -DataDirectory "{2}" -ServiceName {3}' -f $target, $destination, $dataDirectory, $serviceName
     $action = New-ScheduledTaskAction -Execute ([IO.Path]::Combine($env:SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')) -Argument $arguments
     $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Days 3650)
     $principal = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
     $taskSettings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 20) -MultipleInstances IgnoreNew -StartWhenAvailable
     $null = Register-ScheduledTask -TaskName 'ServerPulse Hub Updater' -Action $action -Trigger $trigger -Principal $principal -Settings $taskSettings -Force
-    [IO.File]::WriteAllText([IO.Path]::Combine($updates, 'updater-installed.txt'), "installed $([DateTime]::UtcNow.ToString('o'))")
+    # Tells the Hub which updater is installed (UpdaterVersion in UpdateService.cs).
+    [IO.File]::WriteAllText([IO.Path]::Combine($destination, 'hub-updater.txt'), '2')
     Write-Output 'Registered the "ServerPulse Hub Updater" task (runs as SYSTEM, acts only on a request from the Hub).'
 }
 

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Runtime.CompilerServices;
 using System.Security.Principal;
 using System.Text;
@@ -105,6 +106,19 @@ internal sealed class ScriptSandbox : IDisposable
             Assert.Fail("The script did not finish in 90 seconds.");
         }
         return (process.ExitCode, output.Result + error.Result);
+    }
+
+    public static void Zip(string path, params (string Name, string Content)[] entries) =>
+        Zip(path, entries.Select(entry => (entry.Name, Encoding.UTF8.GetBytes(entry.Content))).ToArray());
+
+    public static void Zip(string path, params (string Name, byte[] Content)[] entries)
+    {
+        using var archive = new ZipArchive(File.Create(path), ZipArchiveMode.Create);
+        foreach (var (name, content) in entries)
+        {
+            using var stream = archive.CreateEntry(name).Open();
+            stream.Write(content);
+        }
     }
 
     public static void Junction(string link, string target)

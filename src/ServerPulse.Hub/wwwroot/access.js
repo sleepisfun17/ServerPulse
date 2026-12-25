@@ -528,6 +528,8 @@ function hubUpdateBlock() {
   } else if (hub?.resultState === "ok") {
     parts.push(element("p", "update-status", t("manage.hubUpdated", { version: hub.resultVersion })));
   }
+  // Said even without a newer version: the old updater trusts files the Hub account can change.
+  if (hub?.updaterOutdated) return [...parts, element("p", "form-error", t("manage.updaterOutdated"))];
   if (!update?.available) return parts;
   if (hub?.pending) {
     parts.push(element("p", "update-status", t("manage.hubPending")));

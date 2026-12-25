@@ -1,11 +1,12 @@
 #Requires -Version 5.1
 <#
 Applies a Hub update the Hub itself prepared. It is run once a minute by the "ServerPulse Hub Updater" scheduled task (SYSTEM),
-registered by Install-ServerPulse.ps1, and does nothing unless the Hub left a request in <data>\updates.
+registered by Install-ServerPulse.ps1, and does nothing unless the Hub left a new request in <data>\updates.
 
-Trust: the Hub service account can write the request and the zip, so this script treats both as untrusted. It checks the file
-name, location, age and SHA-256, refuses zip entries that could escape the folder, and copies ONLY ServerPulse.Hub.exe into the
-install folder: never scripts (which this task would later run as SYSTEM), settings or data. Scripts are updated by the setup wizard.
+Trust: the Hub service account controls everything in the data folder, including links. This script therefore only reads there, and
+never writes, renames or deletes. It copies the package into a folder only administrators can open, checks that copy, and takes ONLY
+ServerPulse.Hub.exe out of it: never scripts (which this task would later run as SYSTEM), settings or data. The outcome is written
+next to the installed Hub, where the Hub can read but not change it. Scripts are updated by the setup wizard.
 #>
 [CmdletBinding()]
 param(
@@ -17,28 +18,127 @@ param(
 $ErrorActionPreference = 'Stop'
 $updates = [IO.Path]::Combine([IO.Path]::GetFullPath($DataDirectory), 'updates')
 $request = [IO.Path]::Combine($updates, 'hub-update.request.json')
+$resultFile = [IO.Path]::Combine($InstallDirectory, 'hub-update.result.json')
 if (![IO.File]::Exists($request)) { return }
 
-$resultFile = [IO.Path]::Combine($updates, 'hub-update.result.json')
-$logFile = [IO.Path]::Combine($env:ProgramData, 'ServerPulse', 'update.log')
-function Write-Log([string] $Text) {
+function Copy-Limited([string] $From, [IO.Stream] $To, [long] $Limit) {
+    $source = [IO.FileStream]::new($From, 'Open', 'Read', 'ReadWrite,Delete')
     try {
-        $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($logFile))
-        [IO.File]::AppendAllText($logFile, "$(Get-Date -Format s) [hub] $Text`r`n")
-    } catch { }
-}
-function Write-Result([string] $State, [string] $Version, [string] $Message) {
-    $json = @{ state = $State; version = $Version; message = $Message; finishedUtc = [DateTime]::UtcNow.ToString('o') } | ConvertTo-Json -Compress
-    [IO.File]::WriteAllText($resultFile, $json)
-    Write-Log "$State $Version $Message"
+        $buffer = [byte[]]::new(1MB)
+        $total = 0L
+        while (($read = $source.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $total += $read
+            if ($total -gt $Limit) { throw 'The file is too large.' }
+            $To.Write($buffer, 0, $read)
+        }
+    }
+    finally { $source.Dispose() }
 }
 
-# Windows reports the service as stopped a moment before its process lets go of the exe; copying then fails.
-function Wait-ForExit($processId) {
-    if (-not $processId) { return }
-    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
-    if ($process -and -not $process.WaitForExit(30000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+# The request stays where it is, so remember which one was handled: the SHA-256 of its content is kept with the result.
+$memory = [IO.MemoryStream]::new()
+try { Copy-Limited $request $memory 64KB } catch { return }
+$sha = [Security.Cryptography.SHA256]::Create()
+$requestId = [BitConverter]::ToString($sha.ComputeHash($memory.ToArray())).Replace('-', '').ToLowerInvariant()
+$sha.Dispose()
+if ([IO.File]::Exists($resultFile)) {
+    try { $handled = ([IO.File]::ReadAllText($resultFile) | ConvertFrom-Json).request } catch { $handled = $null }
+    if ($handled -eq $requestId) { return }
 }
+
+#region Protected folders
+# Folders only SYSTEM and Administrators can open. C:\ProgramData lets every user create files and folders, so a folder that is
+# already there may belong to someone else or be a link. The same lines are in every script that needs them; a test compares them.
+$trustedSids = @('S-1-5-18', 'S-1-5-32-544')
+
+function Get-PathAttributes([string] $Path) {
+    # Unlike Test-Path and Exists, this also sees a link whose target is gone. Null when there is nothing at all.
+    try { [IO.File]::GetAttributes($Path) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $null }
+}
+
+function Test-TrustedOwner([string] $Path) {
+    (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value -in $trustedSids
+}
+
+function Test-ProtectedFolder([string] $Path) {
+    $attributes = Get-PathAttributes $Path
+    if ($null -eq $attributes -or !($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $acl = Get-Acl -LiteralPath $Path
+    if (!$acl.AreAccessRulesProtected -or !(Test-TrustedOwner $Path)) { return $false }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trustedSids) { return $false }
+    }
+    $true
+}
+
+function New-ProtectedFolder([string] $Path) {
+    if ($null -ne (Get-PathAttributes $Path)) { throw "'$Path' already exists." }
+    $security = [Security.AccessControl.DirectorySecurity]::new()
+    $security.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $trustedSids) {
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),
+            'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    $security.SetOwner([Security.Principal.SecurityIdentifier]::new($trustedSids[-1]))
+    # The permissions are part of the creation, so there is no moment in which others can get in.
+    if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($security, $Path) }
+    else { $null = [IO.Directory]::CreateDirectory($Path, $security) }
+    if (!(Test-ProtectedFolder $Path)) { throw "'$Path' could not be limited to administrators." }
+}
+
+function Hide-InstallCode([string] $Text) { $Text -replace 'SP1\.[A-Za-z0-9_-]+', 'SP1.(removed)' }
+
+# Makes the ServerPulse log folder safe to write to. A folder with other permissions, a link or a file in its place is moved aside
+# and never written to. Logs come along only from a folder that administrators own, without the install codes older versions wrote.
+function Initialize-LogFolder([string] $Path) {
+    if (Test-ProtectedFolder $Path) { return }
+    $previous = $null
+    if ($null -ne (Get-PathAttributes $Path)) {
+        $previous = "$Path.old-$([Guid]::NewGuid().ToString('N'))"
+        [IO.Directory]::Move($Path, $previous)
+    }
+    New-ProtectedFolder $Path
+    if (!$previous) { return }
+    $attributes = Get-PathAttributes $previous
+    if (!($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-TrustedOwner $previous)) {
+        Write-Warning "'$Path' was not created by an administrator. It was moved to '$previous' and is not used; look at it and delete it."
+        return
+    }
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    foreach ($name in 'setup-Hub.log', 'setup-Agent.log', 'check-Hub.log', 'check-Agent.log', 'update.log') {
+        $file = [IO.Path]::Combine($previous, $name)
+        $attributes = Get-PathAttributes $file
+        if ($null -eq $attributes) { continue }
+        # A link or folder with a log's name is not a log.
+        if ($attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) { continue }
+        if ([IO.FileInfo]::new($file).Length -le 20MB) {
+            [IO.File]::WriteAllText([IO.Path]::Combine($Path, $name), (Hide-InstallCode ([IO.File]::ReadAllText($file, $latin1))), $latin1)
+        }
+        [IO.File]::Delete($file)
+    }
+    if (![IO.Directory]::GetFileSystemEntries($previous)) { [IO.Directory]::Delete($previous) }
+    else { Write-Warning "Unexpected files were left in '$previous'; look at them and delete the folder." }
+}
+#endregion
+
+#region Executable swap
+# Replaces one service executable and puts the old one back if the new version does not keep running. The same lines are in both
+# update scripts; a test compares them.
+function Get-ServiceProcessId([string] $Name) { (Get-CimInstance Win32_Service -Filter "Name='$Name'").ProcessId }
+
+function Stop-ServiceAndWait([string] $Name) {
+    $processId = Get-ServiceProcessId $Name
+    if ((Get-Service -Name $Name).Status -ne 'Stopped') {
+        Stop-Service -Name $Name -Force
+        (Get-Service -Name $Name).WaitForStatus('Stopped', [TimeSpan]::FromSeconds(40))
+    }
+    # Windows reports the service as stopped a moment before its process lets go of the exe; copying then fails.
+    if (!$processId) { return }
+    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if ($process -and !$process.WaitForExit(30000)) { Stop-Process -Id $processId -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+}
+
 function Copy-WithRetry([string] $From, [string] $To) {
     for ($attempt = 1; ; $attempt++) {
         try { [IO.File]::Copy($From, $To, $true); return }
@@ -46,81 +146,96 @@ function Copy-WithRetry([string] $From, [string] $To) {
     }
 }
 
-$version = ''
-$running = $request + '.running'
-$backup = [IO.Path]::Combine($updates, 'hub-backup')
-$staging = [IO.Path]::Combine($updates, 'hub-staging')
-$targetExe = [IO.Path]::Combine($InstallDirectory, 'ServerPulse.Hub.exe')
-$stopped = $false
-$replaced = $false
-try {
-    # Take the request so a failure cannot repeat every minute.
-    [IO.File]::Move($request, $running)
-    $data = [IO.File]::ReadAllText($running) | ConvertFrom-Json
-    $version = [string] $data.version
-    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'The update request has no valid version.' }
-    if (([DateTime]::UtcNow - [DateTime]::Parse($data.requestedUtc).ToUniversalTime()).TotalMinutes -gt 60) { throw 'The update request is older than an hour.' }
-    $zip = [IO.Path]::GetFullPath([string] $data.zip)
-    if (!$zip.StartsWith($updates + '\', [StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($zip) -ne "ServerPulse-Hub-$version-win-x64.zip") {
-        throw 'The update package is not where the Hub puts it.'
+function Update-Executable([string] $Name, [string] $NewExe, [string] $TargetExe, [string] $BackupExe) {
+    $touched = $false
+    try {
+        [IO.File]::Copy($TargetExe, $BackupExe)
+        $touched = $true
+        Stop-ServiceAndWait $Name
+        Copy-WithRetry $NewExe $TargetExe
+        Start-Service -Name $Name
+        (Get-Service -Name $Name).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+        # Windows restarts a crashed service after a few seconds, so "Running" alone is not enough: it must still be the same process.
+        $processId = Get-ServiceProcessId $Name
+        Start-Sleep -Seconds 25
+        if (!$processId -or (Get-Service -Name $Name).Status -ne 'Running' -or (Get-ServiceProcessId $Name) -ne $processId) { throw 'The new version did not stay running.' }
+        @{ State = 'ok'; Message = 'Update finished.' }
     }
-    if (([string] $data.sha256) -notmatch '^[0-9a-fA-F]{64}$') { throw 'The update request has no valid checksum.' }
-    $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-    if ($actual -ne ([string] $data.sha256).ToUpperInvariant()) { throw 'The update package does not match its checksum.' }
+    catch {
+        $reason = $_.Exception.Message
+        if (!$touched) { return @{ State = 'failed'; Message = "The update was not applied: $reason" } }
+        try {
+            try { Stop-ServiceAndWait $Name } catch { }
+            Copy-WithRetry $BackupExe $TargetExe
+            Start-Service -Name $Name
+            (Get-Service -Name $Name).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
+            @{ State = 'restored'; Message = "The update failed ($reason). The previous version was put back." }
+        }
+        catch {
+            $problem = $_.Exception.Message
+            # Whatever happened above, the service must not be left stopped.
+            try { Start-Service -Name $Name -ErrorAction SilentlyContinue } catch { }
+            @{ State = 'failed'; Message = "The update failed ($reason) and the previous version could not be restored: $problem. It is kept in '$BackupExe'." }
+        }
+    }
+}
+#endregion
 
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
+$logFolder = [IO.Path]::Combine($env:ProgramData, 'ServerPulse')
+$canLog = $false
+try { Initialize-LogFolder $logFolder; $canLog = $true } catch { }
+function Write-Log([string] $Text) {
+    if ($canLog) { try { [IO.File]::AppendAllText([IO.Path]::Combine($logFolder, 'update.log'), "$(Get-Date -Format s) [hub] $Text`r`n") } catch { } }
+}
+function Write-Result([string] $State, [string] $Version, [string] $Message) {
+    $json = @{ state = $State; version = $Version; message = $Message; finishedUtc = [DateTime]::UtcNow.ToString('o'); request = $requestId } | ConvertTo-Json -Compress
+    [IO.File]::WriteAllText($resultFile, $json)
+    Write-Log "$State $Version $Message"
+}
+
+$version = ''
+$work = [IO.Path]::Combine($env:ProgramData, "ServerPulse-Hub-update-$([Guid]::NewGuid().ToString('N'))")
+$backup = [IO.Path]::Combine($work, 'previous.exe')
+$keepWork = $false
+# Written before anything else, so a crash cannot repeat the same request every minute.
+Write-Result 'working' '' 'The update is being applied.'
+try {
+    try {
+        $data = [Text.Encoding]::UTF8.GetString($memory.ToArray()) | ConvertFrom-Json
+        $requested = ([DateTime] $data.requestedUtc).ToUniversalTime()
+    }
+    catch { throw 'The update request could not be read.' }
+    if ([string] $data.version -notmatch '\A\d{1,5}\.\d{1,5}\.\d{1,5}\z') { throw 'The update request has no valid version.' }
+    $version = [string] $data.version
+    if ([Math]::Abs(([DateTime]::UtcNow - $requested).TotalMinutes) -gt 60) { throw 'The update request is older than an hour.' }
+    if (([string] $data.sha256) -notmatch '\A[0-9a-fA-F]{64}\z') { throw 'The update request has no valid checksum.' }
+
+    New-ProtectedFolder $work
+    $zip = [IO.Path]::Combine($work, 'hub.zip')
+    try {
+        $target = [IO.File]::Create($zip)
+        try { Copy-Limited ([IO.Path]::Combine($updates, "ServerPulse-Hub-$version-win-x64.zip")) $target 500MB } finally { $target.Dispose() }
+    }
+    catch { throw 'The update package could not be copied.' }
+    if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne [string] $data.sha256) { throw 'The update package does not match its checksum.' }
+
+    Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+    $newExe = [IO.Path]::Combine($work, 'ServerPulse.Hub.exe')
     $archive = [IO.Compression.ZipFile]::OpenRead($zip)
     try {
-        foreach ($entry in $archive.Entries) {
-            $name = $entry.FullName
-            if ($name.StartsWith('/') -or $name.StartsWith('\') -or $name.Contains(':') -or ($name -split '[\\/]') -contains '..') { throw "The update package contains an unsafe path ($name)." }
-        }
-    } finally { $archive.Dispose() }
-    if ([IO.Directory]::Exists($staging)) { [IO.Directory]::Delete($staging, $true) }
-    [IO.Compression.ZipFile]::ExtractToDirectory($zip, $staging)
-    $newExe = [IO.Path]::Combine($staging, 'ServerPulse.Hub.exe')
-    if (![IO.File]::Exists($newExe)) { throw 'The update package does not contain ServerPulse.Hub.exe.' }
+        $entries = @($archive.Entries | Where-Object { $_.FullName -eq 'ServerPulse.Hub.exe' })
+        if ($entries.Count -ne 1 -or $entries[0].Length -gt 500MB) { throw 'The update package does not contain exactly one ServerPulse.Hub.exe.' }
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entries[0], $newExe)
+    }
+    finally { $archive.Dispose() }
 
     Write-Log "Updating $ServiceName in $InstallDirectory to $version"
-    if ([IO.Directory]::Exists($backup)) { [IO.Directory]::Delete($backup, $true) }
-    $null = [IO.Directory]::CreateDirectory($backup)
-    [IO.File]::Copy($targetExe, [IO.Path]::Combine($backup, 'ServerPulse.Hub.exe'))
-
-    $service = Get-Service -Name $ServiceName
-    $servicePid = (Get-CimInstance Win32_Service -Filter "Name='$ServiceName'").ProcessId
-    if ($service.Status -ne 'Stopped') {
-        Stop-Service -Name $ServiceName -Force
-        $stopped = $true
-        $service.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(40))
-    }
-    Wait-ForExit $servicePid
-    Copy-WithRetry $newExe $targetExe
-    $replaced = $true
-    Start-Service -Name $ServiceName
-    (Get-Service -Name $ServiceName).WaitForStatus('Running', [TimeSpan]::FromSeconds(30))
-    # The new version must keep running for a while, or the old one comes back.
-    Start-Sleep -Seconds 25
-    if ((Get-Service -Name $ServiceName).Status -ne 'Running') { throw 'The new version did not stay running.' }
-    Write-Result 'ok' $version 'Hub updated.'
+    $result = Update-Executable $ServiceName $newExe ([IO.Path]::Combine($InstallDirectory, 'ServerPulse.Hub.exe')) $backup
+    # After a failed restore the backup is the only good copy, so the folder stays.
+    $keepWork = $result.State -eq 'failed' -and [IO.File]::Exists($backup)
+    Write-Result $result.State $version $result.Message
 }
-catch {
-    $reason = $_.Exception.Message
-    if ($replaced -or $stopped) {
-        try {
-            try { Stop-Service -Name $ServiceName -Force -ErrorAction SilentlyContinue } catch { }
-            Wait-ForExit $servicePid
-            $previous = [IO.Path]::Combine($backup, 'ServerPulse.Hub.exe')
-            if ([IO.File]::Exists($previous)) { Copy-WithRetry $previous $targetExe }
-            Start-Service -Name $ServiceName
-            Write-Result 'restored' $version "The update failed ($reason). The previous version was put back."
-        } catch {
-            Write-Result 'failed' $version "The update failed ($reason) and the previous version could not be restored: $($_.Exception.Message)"
-            try { Start-Service -Name $ServiceName -ErrorAction SilentlyContinue } catch { }
-        }
-    }
-    else { Write-Result 'failed' $version "The update was not applied: $reason" }
-}
+catch { Write-Result 'failed' $version "The update was not applied: $($_.Exception.Message)" }
 finally {
-    foreach ($path in $running) { if ([IO.File]::Exists($path)) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue } }
-    if ([IO.Directory]::Exists($staging)) { Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue }
+    if (!$keepWork -and (Test-ProtectedFolder $work)) { [IO.Directory]::Delete($work, $true) }
 }

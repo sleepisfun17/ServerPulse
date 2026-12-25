@@ -27,17 +27,19 @@ internal sealed record UpdateInfo(string CurrentVersion, string? LatestVersion, 
 
 internal sealed record AgentUpdateOffer(string Version, string Sha256);
 
-internal sealed record HubUpdateState(bool UpdaterInstalled, bool Pending, string? ResultState, string? ResultVersion, string? Message);
+internal sealed record HubUpdateState(bool UpdaterInstalled, bool Pending, string? ResultState, string? ResultVersion, string? Message,
+    bool UpdaterOutdated = false);
 
 internal sealed record HubUpdateRequest(string Version, string Zip, string Sha256, string RequestedUtc);
 
-internal sealed record HubUpdateResult(string State, string? Version, string? Message, string? FinishedUtc);
+internal sealed record HubUpdateResult(string State, string? Version, string? Message, string? FinishedUtc, string? Request = null);
 
 /// <summary>
 /// Looks for a newer published release on GitHub and hands the Agent package to computers an administrator queued for update.
 /// The package is only ever used after its SHA-256 matches the release's SHA256SUMS.txt.
 /// </summary>
-internal sealed class UpdateService(HttpClient http, UpdateOptions options, string dataDirectory, TimeProvider clock, string currentVersion)
+internal sealed class UpdateService(HttpClient http, UpdateOptions options, string dataDirectory, TimeProvider clock, string currentVersion,
+    string? installDirectory = null)
 {
     private const string ApiHost = "api.github.com";
     private readonly object _gate = new();
@@ -247,30 +249,70 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         return path;
     }
 
-    private string UpdaterMarker => Path.Combine(UpdatesFolder, "updater-installed.txt");
+    // The updater runs as SYSTEM and never writes to the data folder, which this account controls. What it has to say is in the install
+    // folder, where this account can only read. The files in the data folder are from updaters before 3.6 and are only looked at.
+    private const int UpdaterVersion = 2;
+    private string InstallDirectory => installDirectory ?? AppContext.BaseDirectory;
+    private string UpdaterMarker => Path.Combine(InstallDirectory, "hub-updater.txt");
+    private string ResultFile => Path.Combine(InstallDirectory, "hub-update.result.json");
+    private string OldUpdaterMarker => Path.Combine(UpdatesFolder, "updater-installed.txt");
+    private string OldResultFile => Path.Combine(UpdatesFolder, "hub-update.result.json");
     private string RequestFile => Path.Combine(UpdatesFolder, "hub-update.request.json");
-    private string ResultFile => Path.Combine(UpdatesFolder, "hub-update.result.json");
+
+    private bool UpdaterInstalled
+    {
+        get
+        {
+            try { return File.Exists(UpdaterMarker) && int.TryParse(File.ReadAllText(UpdaterMarker), out var version) && version >= UpdaterVersion; }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { return false; }
+        }
+    }
+
+    private HubUpdateResult? ReadResult()
+    {
+        try
+        {
+            var path = File.Exists(ResultFile) ? ResultFile : OldResultFile;
+            return File.Exists(path) ? JsonSerializer.Deserialize(File.ReadAllText(path), UpdateJson.Default.HubUpdateResult) : null;
+        }
+        catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The updater leaves the request in place and names the one it handled by the SHA-256 of its content. It ignores a request after an hour.</summary>
+    private bool IsPending(HubUpdateResult? result)
+    {
+        try
+        {
+            var request = new FileInfo(RequestFile);
+            if (!request.Exists || clock.GetUtcNow() - request.LastWriteTimeUtc > TimeSpan.FromHours(1))
+                return false;
+            return result?.State == "working" || result?.Request != Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(RequestFile)));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
+    }
 
     /// <summary>What the Manage page shows about updating this Hub: whether the SYSTEM-side updater exists, a pending request and the last outcome.</summary>
     public HubUpdateState HubUpdate
     {
         get
         {
-            HubUpdateResult? result = null;
-            try
-            {
-                if (File.Exists(ResultFile))
-                    result = JsonSerializer.Deserialize(File.ReadAllText(ResultFile), UpdateJson.Default.HubUpdateResult);
-            }
-            catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
-            {
-            }
-            // A success is shown for a day, and only while it is the version that runs; a failure stays until the next attempt.
+            var result = ReadResult();
+            var pending = IsPending(result);
+            // A success is shown for a day, and only while it is the version that runs; a failure stays until the next attempt or until
+            // that version runs after all.
             var stale = result is { State: "ok" } && (result.Version != CurrentVersion
-                || !DateTimeOffset.TryParse(result.FinishedUtc, out var finished) || clock.GetUtcNow() - finished > TimeSpan.FromDays(1));
-            if (stale)
+                || !DateTimeOffset.TryParse(result.FinishedUtc, out var finished) || clock.GetUtcNow() - finished > TimeSpan.FromDays(1))
+                || result is { State: "working" } || result?.State != "ok" && result?.Version == CurrentVersion;
+            if (stale || pending)
                 result = null;
-            return new HubUpdateState(File.Exists(UpdaterMarker), File.Exists(RequestFile), result?.State, result?.Version, result?.Message);
+            var installed = UpdaterInstalled;
+            return new HubUpdateState(installed, pending, result?.State, result?.Version, result?.Message, !installed && File.Exists(OldUpdaterMarker));
         }
     }
 
@@ -286,9 +328,9 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         }
         if (release.HubUrl is null || release.HubSha256 is null)
             return "That release has no verifiable Hub package. Use the Hub setup wizard.";
-        if (!File.Exists(UpdaterMarker))
+        if (!UpdaterInstalled)
             return "This Hub has no updater yet. Run the Hub setup of this version once (it installs the updater), then use this button next time.";
-        if (File.Exists(RequestFile))
+        if (IsPending(ReadResult()))
             return "An update is already waiting to be applied.";
 
         await _download.WaitAsync(cancellationToken);
@@ -297,9 +339,12 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             var path = await DownloadVerifiedAsync(release.HubUrl, release.HubName, release.HubSha256, cancellationToken);
             if (path is null)
                 return _error ?? "The Hub package could not be downloaded.";
-            File.Delete(ResultFile);
+            RemoveOldUpdaterFiles();
             var request = new HubUpdateRequest(release.Version, path, release.HubSha256, clock.GetUtcNow().ToString("o"));
-            await File.WriteAllTextAsync(RequestFile, JsonSerializer.Serialize(request, UpdateJson.Default.HubUpdateRequest), cancellationToken);
+            // Moved into place, so the updater never reads half a request.
+            await File.WriteAllTextAsync(RequestFile + ".tmp", JsonSerializer.Serialize(request, UpdateJson.Default.HubUpdateRequest), cancellationToken);
+            File.Move(RequestFile + ".tmp", RequestFile, overwrite: true);
+            File.SetLastWriteTimeUtc(RequestFile, clock.GetUtcNow().UtcDateTime);
             return null;
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or UnauthorizedAccessException)
@@ -309,6 +354,16 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         finally
         {
             _download.Release();
+        }
+    }
+
+    private void RemoveOldUpdaterFiles()
+    {
+        File.Delete(OldResultFile);
+        foreach (var folder in new[] { "hub-backup", "hub-staging" }.Select(name => Path.Combine(UpdatesFolder, name)).Where(Directory.Exists))
+        {
+            try { Directory.Delete(folder, recursive: true); }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { }
         }
     }
 

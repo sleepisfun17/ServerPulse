@@ -10,6 +10,8 @@ namespace ServerPulse.Tests;
 public sealed class HubUpdateTests : IDisposable
 {
     private readonly string _directory = Path.Combine(Path.GetTempPath(), "sp-hubupd-" + Guid.NewGuid().ToString("N"));
+    private string _install => Path.Combine(_directory, "install");
+    private string Request => Path.Combine(_directory, "updates", "hub-update.request.json");
     private readonly byte[] _hubZip = Encoding.UTF8.GetBytes("pretend hub zip");
     private readonly byte[] _agentZip = Encoding.UTF8.GetBytes("pretend agent zip");
 
@@ -37,15 +39,15 @@ public sealed class HubUpdateTests : IDisposable
             "/dl/sums.txt" => new StringContent(sums),
             _ => new StringContent(release)
         });
-        var service = new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, new FakeTimeProvider(DateTimeOffset.Parse("2026-12-19T00:00:00Z")), current);
+        var service = new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, new FakeTimeProvider(DateTimeOffset.Parse("2026-12-19T00:00:00Z")), current, _install);
         await service.CheckAsync(CancellationToken.None);
         return service;
     }
 
     private void InstallUpdater()
     {
-        Directory.CreateDirectory(Path.Combine(_directory, "updates"));
-        File.WriteAllText(Path.Combine(_directory, "updates", "updater-installed.txt"), "installed");
+        Directory.CreateDirectory(_install);
+        File.WriteAllText(Path.Combine(_install, "hub-updater.txt"), "2");
     }
 
     [Fact]
@@ -92,15 +94,51 @@ public sealed class HubUpdateTests : IDisposable
     {
         var service = await ReadyAsync();
         InstallUpdater();
-        File.WriteAllText(Path.Combine(_directory, "updates", "hub-update.result.json"),
+        File.WriteAllText(Path.Combine(_install, "hub-update.result.json"),
             """{"state":"restored","version":"3.0.1","message":"The update failed. The previous version was put back.","finishedUtc":"2026-12-19T00:00:00Z"}""");
         var state = service.HubUpdate;
         Assert.Equal("restored", state.ResultState);
         Assert.Contains("previous version", state.Message);
 
-        File.WriteAllText(Path.Combine(_directory, "updates", "hub-update.result.json"),
+        File.WriteAllText(Path.Combine(_install, "hub-update.result.json"),
             """{"state":"ok","version":"3.0.1","message":"Hub updated.","finishedUtc":"2026-12-19T00:00:00Z"}""");
         Assert.Null(service.HubUpdate.ResultState);   // 3.0.1 is not the version that runs, so a success from an older attempt is hidden
+    }
+
+    [Fact]
+    public async Task ARequestIsPendingUntilTheUpdaterNamesItInItsResult()
+    {
+        var service = await ReadyAsync();
+        InstallUpdater();
+        Assert.Null(await service.RequestHubUpdateAsync(CancellationToken.None));
+        var id = Hex(await File.ReadAllBytesAsync(Request));
+        var result = Path.Combine(_install, "hub-update.result.json");
+
+        File.WriteAllText(result, $$"""{"state":"working","request":"{{id}}"}""");
+        Assert.True(service.HubUpdate.Pending);
+        File.WriteAllText(result, """{"state":"failed","version":"3.0.1","message":"An earlier one.","request":"other"}""");
+        Assert.True(service.HubUpdate.Pending);
+        Assert.Null(service.HubUpdate.ResultState);
+
+        File.WriteAllText(result, $$"""{"state":"restored","version":"3.0.1","message":"Put back.","request":"{{id}}"}""");
+        Assert.False(service.HubUpdate.Pending);
+        Assert.Equal("restored", service.HubUpdate.ResultState);
+        Assert.Null(await service.RequestHubUpdateAsync(CancellationToken.None));   // and it can be tried again
+    }
+
+    [Fact]
+    public async Task TheUpdaterOfAnOlderVersionIsNotUsed()
+    {
+        var service = await ReadyAsync();
+        Directory.CreateDirectory(Path.Combine(_directory, "updates"));
+        File.WriteAllText(Path.Combine(_directory, "updates", "updater-installed.txt"), "installed");
+        Assert.True(service.HubUpdate.UpdaterOutdated);
+        Assert.False(service.HubUpdate.UpdaterInstalled);
+        Assert.Contains("no updater", await service.RequestHubUpdateAsync(CancellationToken.None));
+        Assert.False(File.Exists(Request));
+
+        InstallUpdater();
+        Assert.False(service.HubUpdate.UpdaterOutdated);
     }
 
     private sealed class Stub(Func<Uri, HttpContent> respond) : HttpMessageHandler

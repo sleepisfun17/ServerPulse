@@ -83,6 +83,8 @@ Type: files; Name: "{app}\ServerPulse.{#Component}.exe"
 Type: files; Name: "{app}\Install-ServerPulse.ps1"
 #if Component == "Hub"
 Type: files; Name: "{app}\Apply-HubUpdate.ps1"
+Type: files; Name: "{app}\hub-updater.txt"
+Type: files; Name: "{app}\hub-update.result.json"
 #endif
 
 [Code]
