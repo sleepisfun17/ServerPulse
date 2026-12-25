@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.7.0]
 
 - New alert for occasional connection drops: at least 3 % of the new connections in the last 30 minutes failed or were slow, even when they are far apart. Until now an alert needed 3 failures in 10 attempts, so a line that lost every twentieth connection for an hour raised none.
 - The alert compares the drops with the pings and says whether the local network, the internet line, one target or only new connections are affected. The last means that the router or the provider may be short of sessions or ports.
