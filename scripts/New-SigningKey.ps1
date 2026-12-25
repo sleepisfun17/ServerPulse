@@ -4,7 +4,8 @@
   Creates the two keys that sign ServerPulse releases (main and spare) and puts their public halves into the source code.
 .DESCRIPTION
   Run this yourself, on your own computer, in PowerShell 7. The private keys are written to -Directory, encrypted with a passphrase you
-  type. They must never be in the repository, on GitHub or in a synchronised folder. Move spare.pem to a USB stick kept somewhere else.
+  type. They must never be in the repository or on GitHub. Keep copies away from this computer, in a
+  password manager or private cloud storage, and never keep the passphrase in the same place.
   Only the public keys go into the repository: src/ServerPulse.Contracts/release-keys.txt, Apply-HubUpdate.ps1 and
   scripts/Get-ServerPulse.ps1. Review and commit those three files.
 .PARAMETER Add
@@ -83,5 +84,5 @@ foreach ($script in $scripts) {
 }
 
 Write-Host "Private keys: $Directory (main.pem and spare.pem, encrypted with your passphrase)."
-Write-Host 'Now: 1. keep the passphrase in your password manager; 2. move spare.pem to a USB stick kept somewhere else;'
+Write-Host 'Now: 1. keep the passphrase in your password manager; 2. copy both .pem files to a safe place away from this computer, not together with the passphrase, and delete spare.pem here;'
 Write-Host '     3. commit release-keys.txt, Apply-HubUpdate.ps1 and scripts/Get-ServerPulse.ps1. Never commit a .pem file.'

@@ -75,7 +75,7 @@ The Hub only offers a *published* release newer than itself, and since 3.6 both 
 
 In this order. Versions up to 3.5.0 cannot check signatures, so this one step is still made the old way.
 
-- [ ] Create the keys on your PC: `pwsh scripts/New-SigningKey.ps1`. Move `spare.pem` to a USB stick, keep the passphrase in a password manager, commit the three changed files (never a `.pem` file).
+- [x] Create the keys on your PC: `pwsh scripts/New-SigningKey.ps1`. Copy both `.pem` files to a safe place away from the PC, keep the passphrase somewhere else (a password manager), delete `spare.pem` from the PC, commit the three changed files (never a `.pem` file).
 - [ ] Set the version and the changelog section, merge to `main`, push, wait for green CI, then run `pwsh scripts/Sign-Release.ps1`. The draft on GitHub has two zips, two setups, `manifest.json`, `manifest.json.sig`, `SHA256SUMS.txt` and `Get-ServerPulse.ps1`.
 - [ ] Run the Hub setup from `artifacts\release\<version>` on the home server and look at the dashboard. Only then publish the draft.
 - [ ] Manage > Updates > **Check now** shows no error. Update one spare Agent, then the others.

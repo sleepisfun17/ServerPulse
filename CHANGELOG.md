@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.6.0]
 
 - **Security:** releases are signed, with a key that is not on GitHub. The Hub, every Agent and the Hub updater each check the signature, version, component and SHA-256 before anything is installed, so a compromised Hub or GitHub account can no longer put its own program on your computers through an update. A release with a missing or wrong signature is refused, and Manage says why. Versions up to 3.5.0 do not check this, so the step to this version is made the old way: **install the Hub with its setup first, then update the Agents.**
 - New: turn off updates from the Hub on a computer with a checkbox in the Agent setup (`Agent:AllowRemoteUpdates`). The Hub cannot turn them back on.
