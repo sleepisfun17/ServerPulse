@@ -43,7 +43,7 @@ Installers: `artifacts\installers\ServerPulse-Hub-Setup-3.0.0.exe` and `ServerPu
 
 - [ ] Add the router and 1.1.1.1; both show Up with a latency and the chart fills over a few minutes.
 - [ ] A public address such as 93.184.216.34 is refused with a plain message.
-- [ ] Add a made-up address on your LAN (for example 192.168.17.250): it shows Down; after three checks an alert reaches Discord (if configured) and the Windows Application log, and one more when it recovers.
+- [ ] Add a made-up address on your LAN (for example 192.168.1.250): it shows Down; after three checks an alert reaches Discord (if configured) and the Windows Application log, and one more when it recovers.
 
 ## 6. Update from the Hub (needs a second, newer published release)
 
@@ -52,14 +52,24 @@ The Hub only offers a *published* release newer than itself, and Agents only tru
 - [ ] Publish v3.0.0 (draft > publish), install it everywhere, then bump to 3.0.1 and publish that as well.
 - [ ] Manage > Updates > **Check now** shows 3.0.1 and an "Update available" badge appears on every card.
 - [ ] Update the Hub with its wizard first, then press **Update** on one spare Agent. Within two minutes its card shows the new version; `C:\ProgramData\ServerPulse\update.log` says "Update finished."
-- [ ] Failure case: stop the Agent service manually right after pressing Update on another spare computer is not a valid test. Instead break a copy deliberately (a 3.0.1 build whose exe exits immediately) only if you want to see the rollback; the log should say it restored the previous version.
+- [x] Failure case: a build whose exe exits immediately was rolled back in Windows Sandbox on 2026-12-25; the log says the previous version was put back.
 - [ ] Then press **Update all**.
 
 ## 6b. Update the Hub from the dashboard (3.0.2 and later)
 
-- [ ] Run the 3.0.2 Hub setup once; "ServerPulse Hub Updater" appears in Task Scheduler (runs as SYSTEM, repeats every minute) and `data\updates\updater-installed.txt` exists.
+- [ ] Run the 3.0.2 Hub setup once; "ServerPulse Hub Updater" appears in Task Scheduler (runs as SYSTEM, repeats every minute) and `hub-updater.txt` exists in the install folder.
 - [ ] With a newer published release (3.0.3), Manage > Updates shows **Update the Hub to 3.0.3**. Press it: the page says it is ready, the dashboard disconnects for about half a minute, reconnects, and the Hub version is the new one. `C:\ProgramData\ServerPulse\update.log` has "[hub] ok".
-- [ ] Rollback: not testable without a broken build; if an update ever fails the log says "[hub] restored" and the Updates tab shows the reason.
+- [x] Rollback: a broken build was rolled back by the real task in Windows Sandbox on 2026-12-25 ("[hub] restored" in the log). The message on the Updates tab was not looked at.
+
+## 8. Security fixes after 3.5.0
+
+- [ ] Run the Hub **setup** (not the dashboard update) over 3.5.0. Sign in as a normal Windows user on the Hub computer: `C:\ProgramData\ServerPulse` cannot be opened. As an administrator: no log there contains `SP1.` followed by a code.
+- [ ] No folder named `C:\ProgramData\ServerPulse.old-...` is left. If there is one, look at it before deleting it.
+- [ ] If the dashboard was open to everyone, it still is, and **Manage** shows a notice whose button turns the sign-in on.
+- [ ] Before updating the Hub by setup, or with the program alone replaced: Manage > Updates says the updater is from an older version. After the setup the message is gone.
+- [ ] Update one Agent from the dashboard. Two minutes after it is back, `ServerPulse-update` is gone from `C:\Windows\SystemTemp` and `C:\Windows\Temp`.
+- [ ] Agent setup with a wrong install code: one plain sentence, nothing installed; the right code then works on the same page.
+- [ ] Change the shared key as described in the README; every Agent goes offline and comes back with the new install code.
 
 ## 7. Known gaps (not bugs)
 
