@@ -421,6 +421,8 @@ body[data-locked] main { display: none; }
 .order-buttons button { min-width: var(--tap-size); padding-inline: .5rem; }
 .manage-panel { display: grid; gap: .55rem; }
 .manage-panel > h3 { margin: .7rem 0 0; }
+.open-viewing { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem .8rem; }
+.open-viewing p { flex: 1 1 16rem; margin: 0; }
 .update-status { font-size: .9rem; }
 .update-status:empty { display: none; }
 .install-steps { margin: 0; padding-inline-start: 1.3rem; display: grid; gap: .5rem; font-size: .9rem; }

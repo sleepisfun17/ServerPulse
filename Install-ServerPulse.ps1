@@ -332,6 +332,21 @@ function Get-ServerPulseNodes([uri] $Address) {
     $result
 }
 
+function Test-SignInRequired($Failure) {
+    $response = $Failure.Exception.Response
+    $response -and [int] $response.StatusCode -eq 401
+}
+
+# A Hub that requires a sign-in does not show its list to this script. Its sign-in state is public and proves that it is a Hub.
+function Get-HubAnswer([uri] $Address) {
+    try { return "with $(@(Get-ServerPulseNodes $Address).Count) roster entries" }
+    catch { if (!(Test-SignInRequired $_)) { throw } }
+    $response = Invoke-WebRequest -Uri ($Address.AbsoluteUri.TrimEnd('/') + '/api/auth/state') -UseBasicParsing -TimeoutSec 3
+    try { $state = [string] $response.Content | ConvertFrom-Json } catch { $state = $null }
+    if ($state.requireViewerLogin -isnot [bool]) { throw 'The address asks for a sign-in but does not answer like a ServerPulse Hub.' }
+    'and asks for a sign-in'
+}
+
 function Get-LocalNode([uri] $Address) {
     Get-ServerPulseNodes $Address | Where-Object { $_.hostname -ieq [Environment]::MachineName }
 }
@@ -481,7 +496,7 @@ function Wait-ForApplication([uri] $Address, $PreviousReport) {
     do {
         try {
             if ($Component -eq 'Hub') {
-                $null = Get-ServerPulseNodes $Address
+                $null = Get-HubAnswer $Address
                 return
             }
 
@@ -498,10 +513,11 @@ function Wait-ForApplication([uri] $Address, $PreviousReport) {
         }
         catch {
             if ((Get-Service -Name $serviceName).Status -ne 'Running') { throw }
-            # The dashboard asks for a sign-in: the Hub is answering, it just will not show its list to this script.
-            if ($_.Exception.Response -and [int] $_.Exception.Response.StatusCode -eq 401) {
+            # The dashboard asks for a sign-in, so this script cannot see the report. The Hub accepted the key before the installation;
+            # what is left to check is that the Agent keeps running.
+            if ($Component -eq 'Agent' -and (Test-SignInRequired $_)) {
                 Start-Sleep -Seconds 3
-                if ((Get-Service -Name $serviceName).Status -eq 'Running') { return }
+                if ((Get-Service -Name $serviceName).Status -eq 'Running') { $script:ReportUnseen = $true; return }
             }
         }
         Start-Sleep -Milliseconds 500
@@ -596,8 +612,7 @@ else {
 
 if ($CheckOnly) {
     if ($Component -eq 'Hub') {
-        $members = @(Get-ServerPulseNodes $probeAddress)
-        Write-Output "Hub responded at $probeAddress with $($members.Count) roster entries."
+        Write-Output "Hub responded at $probeAddress $(Get-HubAnswer $probeAddress)."
     }
     return
 }
@@ -739,7 +754,8 @@ try {
     Write-ProgressStep 92 'Configuring service recovery...'
     Set-ServiceRecovery
     Set-Service -Name $serviceName -StartupType Automatic
-    Write-Output "$serviceName is running and verified at $probeAddress."
+    if ($script:ReportUnseen) { Write-Output "$serviceName is running. The dashboard requires a sign-in, so sign in at $probeAddress to see its reports." }
+    else { Write-Output "$serviceName is running and verified at $probeAddress." }
 }
 catch {
     $failure = $_

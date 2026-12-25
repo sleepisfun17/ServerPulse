@@ -145,7 +145,7 @@ Settled 2026-12-18: the repository goes public before 2.7; CPU temperature comes
 - Setup wizards now show a progress page with step text (built 2026-12-19); still to confirm on a real install that the bar advances and the window stays responsive.
 
 - `NodeStore` lock cost was measured on 2026-12-17 (release build, 20 nodes with a full hour of samples): `Subscribe` holds the lock about 1-2 ms, an ingest about 2 microseconds and `GetNodes` 7 microseconds, so the single lock is not a bottleneck and was left alone. The real cost of an SSE connect is the initial snapshot: about 11.7 MiB of JSON and 50-80 ms CPU per client at 20 nodes (roughly 1.7 MiB and under 10 ms at 3 nodes), serialized outside the lock for each client. 2.3 changes the snapshot; until then, if nodes grow well beyond a handful, cache the serialized history for a second.
-- When viewing is open, read endpoints are unauthenticated by design (LAN only); `/api/stream` allows 32 clients with no per-address limit. Viewers cannot change their own password; an administrator sets it.
+- When an administrator opens viewing, read endpoints are unauthenticated by design (LAN only); `/api/stream` allows 32 clients with no per-address limit. Viewers cannot change their own password; an administrator sets it.
 - Plain `http://` on the Hub port gets no answer (the port speaks only HTTPS); a redirect needs protocol sniffing on the listener.
 - P/Invoke uses `DllImport` and raw `IntPtr` counter handles; migrate to `LibraryImport` only if AOT or trimming becomes a goal.
 

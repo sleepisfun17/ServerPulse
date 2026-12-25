@@ -14,7 +14,8 @@ internal sealed class UserStore
     private static readonly string DummyHash = HashPassword("not-a-real-password");
     private readonly object _gate = new();
     private readonly string? _path;
-    private bool _requireViewerLogin;
+    // A Hub without saved accounts is new: viewing needs a sign-in until an administrator decides otherwise.
+    private bool _requireViewerLogin = true;
     private readonly List<UserEntry> _users = [];
 
     public UserStore(string? path)
@@ -24,7 +25,7 @@ internal sealed class UserStore
             return;
         var file = JsonSerializer.Deserialize(File.ReadAllText(path), HubJson.Context.UsersFile)
             ?? throw new InvalidDataException("data/users.json is empty.");
-        _requireViewerLogin = file.RequireViewerLogin;
+        _requireViewerLogin = file.RequireViewerLogin ?? true;
         _users.AddRange(file.Users ?? []);
     }
 
@@ -197,7 +198,7 @@ internal sealed record UserEntry(string Name, string Role, string Hash);
 
 internal sealed record UserSummary(string Name, string Role);
 
-internal sealed record UsersFile(int Version, bool RequireViewerLogin, UserEntry[]? Users);
+internal sealed record UsersFile(int Version, bool? RequireViewerLogin, UserEntry[]? Users);
 
 /// <summary>Slows down password guessing: too many failures for one address or one account lock it out for a while.</summary>
 internal sealed class LoginThrottle(TimeProvider clock)

@@ -571,6 +571,15 @@ function updatesTab() {
   return parts;
 }
 
+// Hubs from before 3.6 were open to the whole network unless someone changed it, so say it once Manage is open.
+function openViewingNotice() {
+  if (manage.requireViewerLogin) return [];
+  const notice = element("div", "notice open-viewing");
+  notice.append(element("p", null, t("manage.openViewing")),
+    button(t("manage.requireLoginNow"), "", () => act("PUT", "/api/admin/settings/view-mode", { requireViewerLogin: true })));
+  return [notice];
+}
+
 function settingsTab() {
   const row = element("label", "check-row");
   const box = element("input");
@@ -604,7 +613,7 @@ function renderManage() {
   const panel = element("div", "manage-panel");
   panel.setAttribute("role", "tabpanel");
   panel.append(...{ computers: computersTab, checks: checksTab, accounts: accountsTab, updates: updatesTab, settings: settingsTab }[manageTab]());
-  byId("manage-body").replaceChildren(tabs, panel);
+  byId("manage-body").replaceChildren(...openViewingNotice(), tabs, panel);
 }
 
 async function openManage() {
@@ -656,7 +665,8 @@ export async function startAccess() {
   byId("auth-cancel").addEventListener("click", () => byId("auth-dialog").close());
   byId("auth-dialog").addEventListener("cancel", (event) => { if (locked()) event.preventDefault(); });
   if (locked()) {
-    openAuth("login");
+    // On a new Hub nobody can sign in yet: start with creating the administrator.
+    openAuth(state.setupRequired ? "setup" : "login");
     return { locked: true };
   }
   if (isAdmin()) {

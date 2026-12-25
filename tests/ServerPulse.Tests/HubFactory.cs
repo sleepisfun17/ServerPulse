@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 
 namespace ServerPulse.Tests;
 
-public sealed class HubFactory(string apiKey = HubFactory.ApiKey, IReadOnlyDictionary<string, string>? settings = null) : WebApplicationFactory<Program>
+public sealed class HubFactory(string apiKey = HubFactory.ApiKey, IReadOnlyDictionary<string, string>? settings = null, bool newInstall = false) : WebApplicationFactory<Program>
 {
     public const string ApiKey = "test-key-0123456789";
     private readonly DirectoryInfo _data = Directory.CreateTempSubdirectory("serverpulse-tests-");
@@ -13,6 +13,12 @@ public sealed class HubFactory(string apiKey = HubFactory.ApiKey, IReadOnlyDicti
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
+        // Most tests look at the dashboard without an account, like an existing Hub with open viewing. A new Hub has no users.json.
+        if (!newInstall)
+        {
+            Directory.CreateDirectory(DataDirectory);
+            File.WriteAllText(Path.Combine(DataDirectory, "users.json"), """{"version":1,"requireViewerLogin":false,"users":[]}""");
+        }
         // UseSetting values reach the entry point before it validates its configuration.
         builder.UseSetting("Hub:ApiKey", apiKey);
         builder.UseSetting("Hub:Nodes:NODE-A", "General");

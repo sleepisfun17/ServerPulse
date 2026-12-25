@@ -5,6 +5,8 @@
 - **Security:** the Hub setup no longer writes the install code, which contains the API key, to `C:\ProgramData\ServerPulse\setup-Hub.log`. Until now every Windows user of the Hub computer could read it there. The setup removes codes and keys from older logs and limits the folder to administrators. If other people use the Hub computer, [change the shared key](README.md#change-the-shared-key); every Agent then needs the new install code.
 - **Security:** `Get-ServerPulse.ps1` no longer prints the key it generates, and the Agent setup no longer puts the install code on a command line. Both scripts accept `-InstallCodeFile`.
 - **Security:** updates are prepared in a new folder that only SYSTEM and Administrators can open. The Agent used a fixed folder in the temp folder, and the Hub updater one that the Hub account can write to, so another account could have slipped files into an update. Only the program itself is installed now, and the Agent removes the copy of its settings, with the API key, that earlier updates left in the temp folder.
+- **Security:** a new Hub shows its dashboard only after a sign-in. Existing Hubs keep their choice; while viewing is open to the whole network, Manage shows administrators a notice with a button to change it.
+- `Install-ServerPulse.ps1 -Component Hub -CheckOnly` works with a Hub that requires a sign-in.
 - **Run the Hub setup once for this version** instead of updating the Hub from the dashboard: only the setup replaces the old updater. Manage > Updates reminds you.
 - An update also counts as failed when Windows keeps restarting the new version after crashes; the previous version is put back.
 

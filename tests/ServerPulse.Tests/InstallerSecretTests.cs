@@ -26,10 +26,12 @@ public sealed class InstallerSecretTests : IDisposable
         return package;
     }
 
-    [Fact]
-    public void InstallingTheHubPrintsWhereTheCodeIsButNeverTheCodeOrKey()
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    public void InstallingTheHubPrintsWhereTheCodeIsButNeverTheCodeOrKey(HttpStatusCode nodes)
     {
-        using var hub = new FakeHub(HttpStatusCode.OK);
+        using var hub = new FakeHub(nodes);
         var install = Path.Combine(_sandbox.ProgramFiles, "ServerPulse", "Hub");
         Directory.CreateDirectory(Path.Combine(install, "data"));
         File.WriteAllText(Path.Combine(install, "data", "install-code.txt"), Code + "\n");
@@ -42,6 +44,19 @@ public sealed class InstallerSecretTests : IDisposable
         Assert.Contains(Path.Combine(install, "data", "install-code.txt"), output);
         Assert.DoesNotContain("SP1.", output);
         Assert.DoesNotContain(Key, output);
+    }
+
+    [Theory]
+    [InlineData(200, true, "with 0 roster entries")]
+    [InlineData(401, true, "and asks for a sign-in")]
+    [InlineData(401, false, "does not answer like a ServerPulse Hub")]
+    [InlineData(500, true, "500")]
+    public void CheckOnlyAcceptsAHubThatAsksForASignIn(int nodes, bool isHub, string expected)
+    {
+        using var hub = new FakeHub((HttpStatusCode)nodes, isHub ? """{"requireViewerLogin":true}""" : "<html>");
+        var (exitCode, output) = _sandbox.Run($"$LASTEXITCODE = 0; & '{_sandbox.Prepare("Install-ServerPulse.ps1")}' -Component Hub -CheckOnly -PublishDirectory '{HubPackage()}' -HubUrl '{hub.Url}'");
+        Assert.Contains(expected, output);
+        Assert.Equal(isHub && nodes != 500, exitCode == 0);
     }
 
     [Fact]

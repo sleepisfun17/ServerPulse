@@ -91,7 +91,7 @@ public sealed class AccessTests : IDisposable
     }
 
     [Fact]
-    public async Task FirstVisitRequiresSetupAndDashboardStaysOpen()
+    public async Task AnExistingOpenHubStaysOpenAfterAnUpdate()
     {
         using var client = _factory.CookieClient();
         var state = await client.GetFromJsonAsync<JsonElement>("/api/auth/state");
@@ -99,6 +99,44 @@ public sealed class AccessTests : IDisposable
         Assert.False(state.GetProperty("signedIn").GetBoolean());
         Assert.False(state.GetProperty("requireViewerLogin").GetBoolean());
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/nodes")).StatusCode);
+    }
+
+    [Fact]
+    public async Task ANewHubNeedsASignInAndCanStillBeSetUp()
+    {
+        using var factory = new HubFactory(newInstall: true);
+        using var client = factory.CookieClient();
+        var state = await client.GetFromJsonAsync<JsonElement>("/api/auth/state");
+        Assert.True(state.GetProperty("setupRequired").GetBoolean());
+        Assert.True(state.GetProperty("requireViewerLogin").GetBoolean());
+        foreach (var path in new[] { "/api/nodes", "/api/stream", "/api/ping", "/api/connect", "/api/version", "/api/nodes/NODE-A/history" })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync(path)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/")).StatusCode);
+
+        var code = File.ReadAllText(Path.Combine(factory.DataDirectory, "setup-code.txt")).Trim();
+        using var setup = await client.SendJsonAsync(HttpMethod.Post, "/api/auth/setup", new { code, name = "boss", password = Password });
+        Assert.Equal(HttpStatusCode.OK, setup.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/nodes")).StatusCode);
+        using var other = factory.CookieClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await other.GetAsync("/api/nodes")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("""{"version":1,"requireViewerLogin":false,"users":[]}""", false)]
+    [InlineData("""{"version":1,"requireViewerLogin":true,"users":[]}""", true)]
+    [InlineData("""{"version":1,"users":[]}""", true)]
+    [InlineData(null, true)]
+    public void TheSavedViewingChoiceIsKeptAndNoChoiceMeansASignIn(string? saved, bool required)
+    {
+        var path = Path.Combine(_factory.DataDirectory, "users-choice.json");
+        Directory.CreateDirectory(_factory.DataDirectory);
+        if (saved is not null)
+            File.WriteAllText(path, saved);
+        Assert.Equal(required, new UserStore(path).RequireViewerLogin);
+
+        // Creating an account saves the file; the choice must survive that and a restart.
+        new UserStore(path).Add("boss", Password, UserStore.Admin);
+        Assert.Equal(required, new UserStore(path).RequireViewerLogin);
     }
 
     [Fact]
