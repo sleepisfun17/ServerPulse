@@ -78,9 +78,10 @@ In this order. Versions up to 3.5.0 cannot check signatures, so this one step is
 - [x] Create the keys on your PC: `pwsh scripts/New-SigningKey.ps1`. Copy both `.pem` files to a safe place away from the PC, keep the passphrase somewhere else (a password manager), delete `spare.pem` from the PC, commit the three changed files (never a `.pem` file).
 - [x] Set the version and the changelog section, merge to `main`, push, wait for green CI, then run `pwsh scripts/Sign-Release.ps1`. The draft on GitHub has two zips, two setups, `manifest.json`, `manifest.json.sig`, `SHA256SUMS.txt` and `Get-ServerPulse.ps1`.
 - [x] Run the Hub setup from `artifacts\release\<version>` on the home server and look at the dashboard. Only then publish the draft.
-- [ ] Manage > Updates > **Check now** shows no error. Update one spare Agent (done 2026-12-25), then the others.
+- [x] Manage > Updates > **Check now** shows no error. Update one spare Agent, then the others.
 - [ ] Run the Agent setup on one computer and clear **Let the Hub update the Agent on this computer**; the other settings are kept.
-- [ ] With the next release: the Hub updates itself from the dashboard, an Agent updates from the dashboard, and the computer with updates turned off does not. After five minutes Manage says that it has not asked.
+- [x] With the next release: the Hub updates itself from the dashboard, and an Agent updates from the dashboard (3.6.0 to 3.7.0, Hub and four Agents).
+- [ ] With a later release: the computer with updates turned off does not update. After five minutes Manage says that it has not asked.
 
 ## 7. Known gaps (not bugs)
 
