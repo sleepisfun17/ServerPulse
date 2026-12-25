@@ -10,6 +10,8 @@ param(
     [pscredential] $Credential,
     # Agent only: the code the Hub writes to data\install-code.txt (carries the Hub address, key and certificate fingerprint).
     [string] $InstallCode,
+    # Agent only: a file that holds the install code, so it never appears on a command line. The file is deleted after reading.
+    [string] $InstallCodeFile,
     # Hub only: write these into the settings before installing. -Nodes are Windows computer names, each given the General role.
     [string] $HubApiKey,
     [string[]] $Nodes,
@@ -26,6 +28,8 @@ param(
     # Agent only: also install the PawnIO driver (the official signed setup from namazso/PawnIO.Setup, checked against a pinned SHA-256),
     # which lets the Agent read CPU temperatures. If this fails the Agent is still installed, just without CPU temperature.
     [switch] $InstallPawnIO,
+    # Used by the setup wizards: only makes the log folder safe to write to and removes secrets from older logs.
+    [switch] $PrepareLogs,
     [switch] $CheckOnly
 )
 
@@ -63,6 +67,109 @@ $targetExe = [IO.Path]::Combine($destination, "$serviceName.exe")
 $sourceSettings = [IO.Path]::Combine($source, 'appsettings.json')
 $targetSettings = [IO.Path]::Combine($destination, 'appsettings.json')
 $settingsPath = if ([IO.File]::Exists($targetSettings)) { $targetSettings } else { $sourceSettings }
+
+#region Protected folders
+# Folders only SYSTEM and Administrators can open. C:\ProgramData lets every user create files and folders, so a folder that is
+# already there may belong to someone else or be a link. The same lines are in every script that needs them; a test compares them.
+$trustedSids = @('S-1-5-18', 'S-1-5-32-544')
+
+function Get-PathAttributes([string] $Path) {
+    # Unlike Test-Path and Exists, this also sees a link whose target is gone. Null when there is nothing at all.
+    try { [IO.File]::GetAttributes($Path) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $null }
+}
+
+function Test-TrustedOwner([string] $Path) {
+    (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value -in $trustedSids
+}
+
+function Test-ProtectedFolder([string] $Path) {
+    $attributes = Get-PathAttributes $Path
+    if ($null -eq $attributes -or !($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $acl = Get-Acl -LiteralPath $Path
+    if (!$acl.AreAccessRulesProtected -or !(Test-TrustedOwner $Path)) { return $false }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trustedSids) { return $false }
+    }
+    $true
+}
+
+function New-ProtectedFolder([string] $Path) {
+    if ($null -ne (Get-PathAttributes $Path)) { throw "'$Path' already exists." }
+    $security = [Security.AccessControl.DirectorySecurity]::new()
+    $security.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $trustedSids) {
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),
+            'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    $security.SetOwner([Security.Principal.SecurityIdentifier]::new($trustedSids[-1]))
+    # The permissions are part of the creation, so there is no moment in which others can get in.
+    if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($security, $Path) }
+    else { $null = [IO.Directory]::CreateDirectory($Path, $security) }
+    if (!(Test-ProtectedFolder $Path)) { throw "'$Path' could not be limited to administrators." }
+}
+
+function Hide-InstallCode([string] $Text) { $Text -replace 'SP1\.[A-Za-z0-9_-]+', 'SP1.(removed)' }
+
+# Makes the ServerPulse log folder safe to write to. A folder with other permissions, a link or a file in its place is moved aside
+# and never written to. Logs come along only from a folder that administrators own, without the install codes older versions wrote.
+function Initialize-LogFolder([string] $Path) {
+    if (Test-ProtectedFolder $Path) { return }
+    $previous = $null
+    if ($null -ne (Get-PathAttributes $Path)) {
+        $previous = "$Path.old-$([Guid]::NewGuid().ToString('N'))"
+        [IO.Directory]::Move($Path, $previous)
+    }
+    New-ProtectedFolder $Path
+    if (!$previous) { return }
+    $attributes = Get-PathAttributes $previous
+    if (!($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-TrustedOwner $previous)) {
+        Write-Warning "'$Path' was not created by an administrator. It was moved to '$previous' and is not used; look at it and delete it."
+        return
+    }
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    foreach ($name in 'setup-Hub.log', 'setup-Agent.log', 'check-Hub.log', 'check-Agent.log', 'update.log') {
+        $file = [IO.Path]::Combine($previous, $name)
+        $attributes = Get-PathAttributes $file
+        if ($null -eq $attributes) { continue }
+        # A link or folder with a log's name is not a log.
+        if ($attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) { continue }
+        if ([IO.FileInfo]::new($file).Length -le 20MB) {
+            [IO.File]::WriteAllText([IO.Path]::Combine($Path, $name), (Hide-InstallCode ([IO.File]::ReadAllText($file, $latin1))), $latin1)
+        }
+        [IO.File]::Delete($file)
+    }
+    if (![IO.Directory]::GetFileSystemEntries($previous)) { [IO.Directory]::Delete($previous) }
+    else { Write-Warning "Unexpected files were left in '$previous'; look at them and delete the folder." }
+}
+#endregion
+
+# Older versions wrote the install code to the setup log. Protects the folder first, then also removes this computer's keys.
+function Protect-Logs {
+    $folder = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'ServerPulse')
+    Initialize-LogFolder $folder
+    $programs = [IO.Path]::Combine([Environment]::GetFolderPath('ProgramFiles'), 'ServerPulse')
+    $keys = foreach ($path in $targetSettings, "$programs\Hub\appsettings.json", "$programs\Agent\appsettings.json") {
+        if (![IO.File]::Exists($path)) { continue }
+        try { $saved = Read-Settings $path } catch { continue }
+        $saved.Hub.ApiKey
+        $saved.Agent.ApiKey
+        if ($saved.Hub.NodeKeys) { $saved.Hub.NodeKeys.PSObject.Properties.Value }
+    }
+    $keys = @($keys | Where-Object { $_ -is [string] -and $_.Length -ge 16 } | Select-Object -Unique)
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    foreach ($file in [IO.Directory]::GetFiles($folder, '*.log')) {
+        try {
+            # The wizard may be writing one of these right now.
+            $stream = [IO.FileStream]::new($file, 'Open', 'Read', 'ReadWrite,Delete')
+            try { $text = [IO.StreamReader]::new($stream, $latin1).ReadToEnd() } finally { $stream.Dispose() }
+            $clean = Hide-InstallCode $text
+            foreach ($key in $keys) { $clean = $clean.Replace($key, '(removed)') }
+            if ($clean -cne $text) { [IO.File]::WriteAllText($file, $clean, $latin1) }
+        }
+        catch { Write-Warning "Could not check '$file' for old install codes. Delete it." }
+    }
+}
 
 function Read-Settings([string] $Path) {
     try { Get-Content -Raw -LiteralPath $Path | ConvertFrom-Json }
@@ -361,11 +468,11 @@ function Initialize-HubDataDirectory([string] $ConfiguredPath, [Security.Princip
     Set-Acl -LiteralPath $defaultDirectory -AclObject $acl
 
     # install-code.txt has inheritance disabled; ensure the Hub service account can overwrite it after manual runs or upgrades.
-    $installCodeFile = [IO.Path]::Combine($defaultDirectory, 'install-code.txt')
-    if ([IO.File]::Exists($installCodeFile)) {
-        $fileAcl = Get-Acl -LiteralPath $installCodeFile
+    $savedCode = [IO.Path]::Combine($defaultDirectory, 'install-code.txt')
+    if ([IO.File]::Exists($savedCode) -and !([IO.File]::GetAttributes($savedCode) -band [IO.FileAttributes]::ReparsePoint)) {
+        $fileAcl = Get-Acl -LiteralPath $savedCode
         $fileAcl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($ServiceSid, 'FullControl', 'Allow'))
-        Set-Acl -LiteralPath $installCodeFile -AclObject $fileAcl
+        Set-Acl -LiteralPath $savedCode -AclObject $fileAcl
     }
 }
 
@@ -406,11 +513,26 @@ function Wait-ForApplication([uri] $Address, $PreviousReport) {
     throw "The Hub did not answer at '$Address'. Check the listener, certificate and Windows Application log."
 }
 
+if ($InstallCodeFile) {
+    if ($InstallCode) { throw 'Use either -InstallCode or -InstallCodeFile.' }
+    $InstallCodeFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallCodeFile)
+    try { $InstallCode = [IO.File]::ReadAllText($InstallCodeFile).Trim() }
+    catch { throw 'The file with the install code could not be read.' }
+    finally { try { [IO.File]::Delete($InstallCodeFile) } catch { Write-Warning 'Delete the file with the install code; it contains the API key.' } }
+    if (!$InstallCode) { throw 'The file with the install code is empty.' }
+}
+
 if (!$CheckOnly) {
     $principal = [Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent())
     if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'Run service installation from an elevated Windows PowerShell prompt.'
     }
+    if ($PrepareLogs) {
+        Protect-Logs
+        return
+    }
+    try { Protect-Logs }
+    catch { Write-Warning "The ServerPulse log folder could not be protected: $($_.Exception.Message)" }
 }
 $checkExe = if ($CheckOnly -and ![IO.File]::Exists($sourceExe)) { $targetExe } else { $sourceExe }
 if ((!$CheckOnly -or $Component -eq 'Agent') -and ![IO.File]::Exists($checkExe)) {
@@ -705,6 +827,7 @@ if ($Component -eq 'Hub' -and $settings.Hub.Tls -and $settings.Hub.Tls.SelfSigne
     }
     $codeFile = [IO.Path]::Combine($destination, 'data', 'install-code.txt')
     if ([IO.File]::Exists($codeFile)) {
-        Write-Output "Agent install code (paste into the Agent installer; it contains the API key, keep it private): $((Get-Content -LiteralPath $codeFile -TotalCount 1).Trim())"
+        # Never print the code itself: this output ends up in a log.
+        Write-Output "The Agent install code is in '$codeFile'. It contains the API key, so keep it private."
     }
 }

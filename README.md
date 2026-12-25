@@ -15,17 +15,17 @@ The release also has two setup programs:
 1. Run `ServerPulse-Hub-Setup-<version>.exe` on the Hub computer. It asks for the address the Agents use to reach the Hub (its computer name, or its IP address if other computers cannot resolve the name; give the Hub a fixed IP in your router if you use an IP) and checks that it resolves. It creates the secret key and HTTPS certificate, installs the Hub as a service running as Network Service, and opens the Hub port to the local subnet only. On the last page tick **Show the setup code** and **Open the dashboard** (accept the browser's certificate warning once), then create the administrator account with the setup code. Optionally also show the Agent install code.
 2. Run `ServerPulse-Agent-Setup-<version>.exe` on each monitored computer and paste the install code. Both are on the dashboard: sign in as the administrator, open **Manage > Computers** and use **Download Agent setup** and **Copy install code** (the code is also in `data\install-code.txt` on the Hub). The wizard checks the code against the Hub before it installs anything, so a wrong code or an unreachable Hub is fixed on the same page. The code (`SP1.…`) carries the Hub address, key and certificate fingerprint; the Agent installs as a service running as Local System. The computer then appears on the Hub dashboard as **waiting for approval**: sign in as the administrator, open **Manage** and click **Approve**.
 
-Both need an administrator, are unsigned (Windows SmartScreen shows "Windows protected your PC": choose **More info**, **Run anyway**), and re-running a wizard of a newer version updates the install and keeps its settings; tick **Change** on its first page to fix the Hub address or paste a different install code. If the install itself fails, the wizard stays open: click Back to change the settings or Install to try again (the log is in `C:\ProgramData\ServerPulse`). The install code contains the Hub's key, so treat it like a password. The wizards call `Install-ServerPulse.ps1`, so the checks and automatic rollback described below still apply. Uninstall from Windows **Installed apps**; the settings and `data` folder stay behind.
+Both need an administrator, are unsigned (Windows SmartScreen shows "Windows protected your PC": choose **More info**, **Run anyway**), and re-running a wizard of a newer version updates the install and keeps its settings; tick **Change** on its first page to fix the Hub address or paste a different install code. If the install itself fails, the wizard stays open: click Back to change the settings or Install to try again (the log is in `C:\ProgramData\ServerPulse`, which only administrators can open). The install code contains the Hub's key, so treat it like a password. The wizards call `Install-ServerPulse.ps1`, so the checks and automatic rollback described below still apply. Uninstall from Windows **Installed apps**; the settings and `data` folder stay behind.
 
 ### One-command install and update
 
 Each release also carries `Get-ServerPulse.ps1`, which downloads the release zip, checks its SHA-256 against the release notes and runs `Install-ServerPulse.ps1` for you. From an elevated Windows PowerShell prompt:
 
 ```powershell
-# Hub (generates Hub:ApiKey if you omit -ApiKey and prints it once)
+# Hub (generates Hub:ApiKey if you omit -ApiKey and saves it in the installed appsettings.json)
 .\Get-ServerPulse.ps1 -Component Hub
-# Agent (use the Hub's key and the fingerprint the Hub installer printed)
-.\Get-ServerPulse.ps1 -Component Agent -HubUrl 'https://hub-pc:7043' -ApiKey '<key>' -HubCertificateSha256 '<fingerprint>'
+# Agent (save the install code from Manage > Computers in a text file first; the script deletes the file after reading it)
+.\Get-ServerPulse.ps1 -Component Agent -InstallCodeFile .\code.txt
 # Later: see whether a newer release exists, then apply it
 .\Get-ServerPulse.ps1 -Component Agent -Action Check
 .\Get-ServerPulse.ps1 -Component Agent -Action Update
@@ -126,6 +126,28 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 ### Sign-in and accounts
 
 The first visit to the dashboard shows **Set up sign-in**. Creating the first administrator needs the one-time setup code the Hub writes to `data\setup-code.txt` (readable only by Administrators of the Hub computer; the Hub wizard can show it), so nobody else on the network can claim the Hub first. Administrators can approve, rename and remove computers, add accounts and choose who can view. Viewing is open to the LAN by default; tick **Require a sign-in to view the dashboard** under Manage to make every visitor sign in. Viewer accounts only see dashboards. Passwords are stored as salted PBKDF2 hashes in `data\users.json`, sign-in is rate-limited (5 failures in 5 minutes lock the address and the account for a while), sessions last 8 hours and every change request needs the `X-ServerPulse-Request` header. Agents keep using the API key. If the administrator password is lost, run `ServerPulse.Hub.exe reset-admin` in an elevated console on the Hub computer, restart the service and use the new setup code.
+
+### Change the shared key
+
+Do this when the key or an install code may have leaked. Up to 3.5.0 the Hub setup wrote the install code to `C:\ProgramData\ServerPulse\setup-Hub.log`, which every Windows user of the Hub computer could read. Later setups remove it from that log, but cannot tell whether someone already read it.
+
+**Every Agent needs the new install code afterwards.** Until then it shows as offline and cannot update from the Hub. Keys under `Hub:NodeKeys` are not changed by these steps, but the install code never contained them.
+
+1. On the Hub computer, run this in an elevated Windows PowerShell. It saves a new random key without showing it and restarts the Hub:
+
+   ```powershell
+   $file = "$env:ProgramFiles\ServerPulse\Hub\appsettings.json"
+   $settings = Get-Content -Raw -LiteralPath $file | ConvertFrom-Json
+   $bytes = [byte[]]::new(24); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+   $settings.Hub.ApiKey = [Convert]::ToBase64String($bytes).Replace('+', 'A').Replace('/', 'B')
+   $settings | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 -LiteralPath $file
+   Restart-Service ServerPulse.Hub
+   ```
+
+   If you set the key with a `Hub__ApiKey` variable instead, change it there.
+2. In the dashboard, open **Manage > Computers** and click **Copy install code**.
+3. On every monitored computer, run the Agent setup, tick **Connect to a different Hub** and paste the new code.
+4. Check that every computer is online again.
 
 ### Updates from the Hub
 

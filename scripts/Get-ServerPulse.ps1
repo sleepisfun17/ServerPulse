@@ -1,7 +1,7 @@
 #Requires -Version 5.1
 <#
 Downloads a ServerPulse release from GitHub, checks its SHA-256 and installs or updates a component.
-  -Action Install  download, write settings (Agent: -InstallCode from the Hub, or -HubUrl and -ApiKey; the Hub generates a key if none), run Install-ServerPulse.ps1 (elevated)
+  -Action Install  download, write settings (Agent: -InstallCodeFile or -InstallCode from the Hub, or -HubUrl and -ApiKey; the Hub generates a key if none), run Install-ServerPulse.ps1 (elevated)
   -Action Check    only report whether a newer release exists                                         (no elevation)
   -Action Update   download the newer release and run Install-ServerPulse.ps1 over the old install     (elevated)
 Updates keep the installed appsettings.json; the installer rolls back if the new version fails to start.
@@ -18,6 +18,8 @@ param(
     [string] $ApiKey,
     [string] $HubCertificateSha256,
     [string] $InstallCode,
+    # A file that holds the install code, so it does not stay in the command history. It is deleted after reading.
+    [string] $InstallCodeFile,
     [ValidateSet('Prompt', 'LocalSystem', 'NetworkService', 'LocalService')][string] $ServiceAccount = 'Prompt',
     [pscredential] $Credential
 )
@@ -65,8 +67,8 @@ if ($Action -eq 'Update') {
 if ($Action -eq 'Install' -and $installed) {
     throw "$Component $installed is already installed. Use -Action Update."
 }
-if ($Action -eq 'Install' -and $Component -eq 'Agent' -and !$InstallCode -and (!$HubUrl -or !$ApiKey)) {
-    throw 'Installing the Agent needs -InstallCode (the contents of install-code.txt in the Hub data folder) or both -HubUrl and -ApiKey.'
+if ($Action -eq 'Install' -and $Component -eq 'Agent' -and !$InstallCode -and !$InstallCodeFile -and (!$HubUrl -or !$ApiKey)) {
+    throw 'Installing the Agent needs -InstallCodeFile (a copy of install-code.txt from the Hub data folder), -InstallCode (its contents) or both -HubUrl and -ApiKey.'
 }
 
 $assetName = "ServerPulse-$Component-$latest-win-x64.zip"
@@ -91,7 +93,7 @@ try {
     if ($Action -eq 'Install') {
         $settingsPath = [IO.Path]::Combine($package, 'appsettings.json')
         $settings = Get-Content -Raw -LiteralPath $settingsPath | ConvertFrom-Json
-        if ($Component -eq 'Agent' -and $InstallCode) { }
+        if ($Component -eq 'Agent' -and ($InstallCode -or $InstallCodeFile)) { }
         elseif ($Component -eq 'Agent') {
             $settings.Agent.HubUrl = $HubUrl.AbsoluteUri.TrimEnd('/')
             $settings.Agent.ApiKey = $ApiKey
@@ -103,7 +105,7 @@ try {
                 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()
                 $rng.GetBytes($bytes)
                 $ApiKey = [Convert]::ToBase64String($bytes).Replace('+', 'A').Replace('/', 'B').Replace('=', '')
-                Write-Host "Generated Hub:ApiKey (give this to every Agent install): $ApiKey"
+                Write-Host "Generated Hub:ApiKey. It is saved in '$([IO.Path]::Combine($installDirectory, 'appsettings.json'))'; Agents get it from the install code."
             }
             $settings.Hub.ApiKey = $ApiKey
             Write-Host 'Edit Hub:Nodes in the installed appsettings.json to list your real machines, then restart the service.'
@@ -115,6 +117,7 @@ try {
     $arguments = @{ Component = $Component; PublishDirectory = $package }
     if ($Credential) { $arguments.Credential = $Credential }
     if ($InstallCode) { $arguments.InstallCode = $InstallCode }
+    if ($InstallCodeFile) { $arguments.InstallCodeFile = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InstallCodeFile) }
     if ($ServiceAccount -ne 'Prompt') { $arguments.ServiceAccount = $ServiceAccount }
     if ($Component -eq 'Hub' -and $HubUrl) { $arguments.HubUrl = $HubUrl }
     & $installer @arguments

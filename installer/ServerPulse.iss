@@ -96,6 +96,7 @@ var
   PawnPage: TInputOptionWizardPage;
 #endif
   Staged: Boolean;
+  LogFolder: String;
 
 function ExistingSettingsPath: String;
 begin
@@ -224,6 +225,45 @@ begin
   end;
 end;
 
+// The folder for the setup logs. The script first makes sure only administrators can open it and removes install codes that older
+// versions wrote there. If that fails, the logs stay in Setup's own temporary folder and disappear with it.
+function LogPath(const Name: String): String;
+var
+  ResultCode: Integer;
+begin
+  if LogFolder = '' then
+  begin
+    EnsureStaged;
+    if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'), '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
+        ExpandConstant('{tmp}') + '\Install-ServerPulse.ps1" -Component {#Component} -PrepareLogs', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+       and (ResultCode = 0) then
+      LogFolder := ExpandConstant('{commonappdata}\ServerPulse\')
+    else
+      LogFolder := ExpandConstant('{tmp}\');
+  end;
+  Result := LogFolder + Name;
+end;
+
+#if Component == "Agent"
+// The install code contains the API key, so it goes to the script in a file only administrators can open, not on a command line.
+// The file is restricted while it is still empty; writing the text afterwards keeps those permissions.
+function WriteInstallCodeFile(var CodeFile: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  CodeFile := ExpandConstant('{tmp}\install-code.tmp');
+  DeleteFile(CodeFile);
+  Result := SaveStringToFile(CodeFile, '', False) and
+    Exec(ExpandConstant('{sys}\icacls.exe'), '"' + CodeFile + '" /inheritance:r /grant:r *S-1-5-18:F *S-1-5-32-544:F', '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and
+    (ResultCode = 0) and SaveStringToFile(CodeFile, AnsiString(Trim(InputPage.Values[0])), True);
+  if not Result then
+  begin
+    DeleteFile(CodeFile);
+    MsgBox('Setup could not write a protected temporary file for the install code. Nothing has been changed.', mbError, MB_OK);
+  end;
+end;
+#endif
+
 // Runs Install-ServerPulse.ps1 asynchronously with a progress page and log file; returns the exit code.
 function RunInstallScript(const Extra, Log, InitialMessage: String): Integer;
 var
@@ -234,7 +274,6 @@ var
 begin
   EnsureStaged;
   Folder := ExpandConstant('{tmp}');
-  ForceDirectories(ExtractFilePath(Log));
   ProgressFile := Folder + '\install-progress.txt';
   DoneFile := Folder + '\install-done.txt';
   DoneTmp := Folder + '\install-done.tmp';
@@ -302,11 +341,6 @@ begin
   Result := Trim(String(Output));
   if Length(Result) > 700 then
     Result := '...' + Copy(Result, Length(Result) - 699, 700);
-end;
-
-function LogPath(const Name: String): String;
-begin
-  Result := ExpandConstant('{commonappdata}\ServerPulse\') + Name;
 end;
 
 procedure InitializeWizard;
@@ -384,7 +418,7 @@ var
 #if Component == "Hub"
   Port: Integer;
 #else
-  Log: String;
+  Log, CodeFile: String;
 #endif
 begin
   Result := True;
@@ -423,11 +457,17 @@ begin
   end;
   // Ask the Hub, with the Agent itself, whether it can connect with this code.
   Log := LogPath('check-{#Component}.log');
+  if not WriteInstallCodeFile(CodeFile) then
+  begin
+    Result := False;
+    Exit;
+  end;
   WizardForm.NextButton.Enabled := False;
   WizardForm.Repaint;
   try
-    ResultCode := RunInstallScript('-CheckOnly -InstallDirectory "' + ExpandConstant('{tmp}') + '\no-install" -InstallCode ' + Trim(InputPage.Values[0]), Log, 'Testing connection to the Hub...');
+    ResultCode := RunInstallScript('-CheckOnly -InstallDirectory "' + ExpandConstant('{tmp}') + '\no-install" -InstallCodeFile "' + CodeFile + '"', Log, 'Testing connection to the Hub...');
   finally
+    DeleteFile(CodeFile);
     WizardForm.NextButton.Enabled := True;
   end;
   if ResultCode <> 0 then
@@ -441,9 +481,11 @@ end;
 
 function InstallNow: Boolean;
 var
-  Extra, Log: String;
+  Extra, Log, CodeFile: String;
   ResultCode: Integer;
 begin
+  Result := False;
+  CodeFile := '';
   Extra := '-ServiceAccount {#ServiceAccount}';
   if ApplySettings then
 #if Component == "Hub"
@@ -453,7 +495,10 @@ begin
       Extra := Extra + ' -AllowTailscale';
   end;
 #else
-    Extra := Extra + ' -InstallCode ' + Trim(InputPage.Values[0]);
+  begin
+    if not WriteInstallCodeFile(CodeFile) then Exit;
+    Extra := Extra + ' -InstallCodeFile "' + CodeFile + '"';
+  end;
   if PawnPage.Values[0] and not RegKeyExists(HKLM, 'SYSTEM\CurrentControlSet\Services\PawnIO') then
     Extra := Extra + ' -InstallPawnIO';
 #endif
@@ -465,6 +510,7 @@ begin
   try
     ResultCode := RunInstallScript(Extra, Log, 'Starting ServerPulse {#Component} installation...');
   finally
+    if CodeFile <> '' then DeleteFile(CodeFile);
     WizardForm.NextButton.Enabled := True;
     WizardForm.BackButton.Enabled := True;
     WizardForm.NextButton.Caption := SetupMessage(msgButtonInstall);

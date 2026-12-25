@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+- **Security:** the Hub setup no longer writes the install code, which contains the API key, to `C:\ProgramData\ServerPulse\setup-Hub.log`. Until now every Windows user of the Hub computer could read it there. The setup removes codes and keys from older logs and limits the folder to administrators. If other people use the Hub computer, [change the shared key](README.md#change-the-shared-key); every Agent then needs the new install code.
+- **Security:** `Get-ServerPulse.ps1` no longer prints the key it generates, and the Agent setup no longer puts the install code on a command line. Both scripts accept `-InstallCodeFile`.
+
 ## [3.5.0]
 
 - New connection check: the Hub opens a brand-new TCP connection to 1.1.1.1:443 and 8.8.8.8:443 every 15 seconds and closes it right away. It finds drops where new connections fail while pings and existing connections keep working, for example a full NAT session table.
