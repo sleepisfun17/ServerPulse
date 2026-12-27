@@ -1109,4 +1109,6 @@ export function applyTranslations(root = document) {
   for (const el of root.querySelectorAll("[data-i18n-title]")) {
     el.title = t(el.dataset.i18nTitle);
   }
+  // querySelectorAll does not look inside a <template>, so the computer card needs its own pass.
+  for (const template of root.querySelectorAll("template")) applyTranslations(template.content);
 }
