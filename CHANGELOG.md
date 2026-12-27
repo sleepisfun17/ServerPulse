@@ -2,8 +2,11 @@
 
 ## [Unreleased]
 
+## [3.7.1]
+
 - Fix: the "Update available" badge on a computer card stayed in English when the dashboard was in Japanese.
-- Only the Hub needs updating.
+- Fix: the Agent service stopped (Windows started it again) when an AMD graphics driver restarted while the Agent was reading the card. It now asks the driver for a copy of the readings instead of using memory that disappears with the driver, and connects again afterwards.
+- Update the Hub, and the Agents on computers with an AMD graphics card.
 
 ## [3.7.0]
 

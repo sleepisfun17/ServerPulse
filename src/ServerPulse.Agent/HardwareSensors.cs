@@ -11,6 +11,7 @@ internal sealed record HardwareGpu(string Name, double? Temperature, double? Pow
 internal sealed class HardwareMonitor : IDisposable
 {
     private Computer? _computer;
+    private readonly HashSet<IHardware> _unsafe = [], _answered = [];
 
     public static bool IsElevated() =>
         OperatingSystem.IsWindows() && new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent())
@@ -26,12 +27,21 @@ internal sealed class HardwareMonitor : IDisposable
             {
                 _computer = new Computer { IsCpuEnabled = true, IsGpuEnabled = true };
                 _computer.Open();
+                foreach (var hardware in _computer.Hardware)
+                    if (!AmdGpuGuard.Apply(hardware)) _unsafe.Add(hardware);
             }
 
+            var lostGpu = false;
             var sawCpu = false;
             foreach (var hardware in _computer.Hardware)
             {
+                if (_unsafe.Contains(hardware)) continue;
                 Refresh(hardware);
+                if (hardware.HardwareType == HardwareType.GpuAmd)
+                {
+                    if (AmdGpuGuard.HasAnswer(hardware)) _answered.Add(hardware);
+                    else if (_answered.Contains(hardware)) { lostGpu = true; continue; } // the library would repeat its last numbers
+                }
                 switch (hardware.HardwareType)
                 {
                     case HardwareType.Cpu:
@@ -46,6 +56,9 @@ internal sealed class HardwareMonitor : IDisposable
 
             if (sawCpu && sensors.Count == 0)
                 diagnostics.Report("hardware.cpuTemperature", null, IsElevated() ? DiagnosticReasons.ProviderMissing : DiagnosticReasons.AccessDenied, now);
+            // The driver restarted: connect again at the next reading.
+            if (lostGpu)
+                Dispose();
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -98,5 +111,7 @@ internal sealed class HardwareMonitor : IDisposable
     {
         try { _computer?.Close(); } catch (Exception exception) when (exception is not OutOfMemoryException) { }
         _computer = null;
+        _unsafe.Clear();
+        _answered.Clear();
     }
 }
