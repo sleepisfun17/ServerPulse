@@ -46,3 +46,11 @@ body { margin: 0; font: 500 34px "Caption", "Yu Gothic UI", "Noto Sans JP", sans
 .tour .outro .name { top: 460px; left: 240px; }
 .tour .outro .line { top: 650px; left: 240px; }
 .tour .outro .more { top: 470px; left: 1160px; right: 160px; padding-top: 40px; }
+
+/* Japanese: letters are as wide as they are high, and lines break between phrases. */
+:lang(ja) body { font-family: "Noto Sans JP", "Yu Gothic UI", sans-serif; word-break: auto-phrase; }
+:lang(ja) .heading { font-size: 82px; line-height: 1.16; letter-spacing: -.02em; }
+:lang(ja) .detail { line-height: 1.45; text-wrap: balance; }
+:lang(ja) .outro .name { font-family: "Caption"; }
+:lang(ja) .tour .heading { font-size: 48px; line-height: 1.25; }
+:lang(ja) .tour .detail { font-size: 27px; line-height: 1.55; }

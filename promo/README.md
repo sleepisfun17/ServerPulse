@@ -13,6 +13,8 @@ node promo/build.mjs short            # 1080 x 1920
 node promo/build.mjs tour             # 1920 x 1080
 ```
 
+Add `--ja` to `record.mjs` and `build.mjs` for the Japanese videos: the dashboard, captions and end card are Japanese. Their scenes go to `clips/ja` and the videos end in `-ja`. The captions are in `translated` in `build.mjs`; they use Noto Sans JP, which comes with Windows 11.
+
 | File | What it does |
 | --- | --- |
 | `app.mjs` | Product texts, the date shown, the chosen sound set, and the small web server |

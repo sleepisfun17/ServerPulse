@@ -1,10 +1,10 @@
-// Records the scenes in a real browser. Usage: node record.mjs [scene ...]
-// Writes clips/<scene>.mp4 and <scene>.json (when and where it clicked and moved). Needs FFmpeg and sharp.
+// Records the scenes in a real browser. Usage: node record.mjs [scene ...] [--ja]
+// Writes clips/<scene>.mp4 and <scene>.json, or clips/ja with --ja (when and where it clicked and moved). Needs FFmpeg and sharp.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import sharp from "sharp";
-import { newRun, now, promo, serve } from "./app.mjs";
+import { clips, japanese, newRun, now, serve } from "./app.mjs";
 import { openBrowser, sleep } from "./browser.mjs";
 
 /** Width and height times scale must be even numbers, or the video cannot be saved. */
@@ -65,7 +65,7 @@ const scenes = {
       await rest(900);
       await cue("drops");
       await rest(2900);
-      await click(find("button.alert-node", "Internet"), 600);
+      await click(find("button.alert-node", "Internet|インターネット"), 600);
       await rest(2300);
       await click(find("#connect-list button", "Google"), 600);
       await rest(1900);
@@ -123,7 +123,7 @@ Object.assign(scenes, {
       await rest(1300);
       await cue("drops");
       await rest(4300);
-      await click(find("button.alert-node", "Internet"), 700);
+      await click(find("button.alert-node", "Internet|インターネット"), 700);
       await rest(3400);
       await click(find("#connect-list button", "Google"), 600);
       await rest(2600);
@@ -153,7 +153,7 @@ Object.assign(scenes, {
       await click(`${card("HYPERV-01")}.querySelector("a, button")`, 700);
       await until("location.hash.includes('HYPERV-01')");
       await rest(1300);
-      await glide("[...document.querySelectorAll('h3')].find((e) => /Hyper-V virtual/.test(e.textContent))", 60, 2000);
+      await glide("[...document.querySelectorAll('h3')].find((e) => /Hyper-V (virtual|仮想)/.test(e.textContent))", 60, 2000);
       await rest(4200);
     },
   },
@@ -175,8 +175,9 @@ Object.assign(scenes, {
       await rest(500);
       await click(find("#display-menu summary"), 600);
       await rest(500);
-      await click(find("[data-lang='ja']"), 450);
-      await until("document.documentElement.lang === 'ja' && document.querySelectorAll('.node-card').length === 6");
+      const other = japanese ? "en" : "ja";
+      await click(find(`[data-lang='${other}']`), 450);
+      await until(`document.documentElement.lang === '${other}' && document.querySelectorAll('.node-card').length === 6`);
       await rest(1500);
       await click(find("#theme-toggle"), 450);
       await rest(2300);
@@ -198,6 +199,8 @@ async function record(run, name, index, attempt) {
   try {
     const { send, evaluate, until } = page;
     await page.theme("dark");
+    // Only when nothing is chosen yet: one scene switches the language.
+    if (japanese) await send("Page.addScriptToEvaluateOnNewDocument", { source: 'try { localStorage.getItem("site-lang") ?? localStorage.setItem("site-lang", "jp"); } catch { /* about:blank */ }' });
     await page.open(`${app.base}/`);
     let started = null;
     const taps = [];
@@ -318,10 +321,10 @@ async function record(run, name, index, attempt) {
     const at = frames.map(({ time }, i) => (i ? Math.max(0, time - clockStart) : 0));
     const list = frames.map(({ file }, i) => `file '${file}'\nduration ${Math.max(0.001, (at[i + 1] ?? length) - at[i]).toFixed(4)}`).join("\n");
     writeFileSync(join(folder, "frames.txt"), `${list}\nfile '${frames.at(-1).file}'\n`);
-    mkdirSync(join(promo, "clips"), { recursive: true });
+    mkdirSync(clips, { recursive: true });
     execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "concat", "-i", join(folder, "frames.txt"), "-vf", `fps=${FPS},tpad=stop_mode=clone:stop_duration=5`, "-t", length.toFixed(3),
-      "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-g", String(FPS / 2), "-pix_fmt", "yuv420p", "-movflags", "+faststart", join(promo, "clips", `${name}.mp4`)]);
-    writeFileSync(join(promo, "clips", `${name}.json`), JSON.stringify({ length, ...screen, pointer, moves, taps, cues }, null, 1));
+      "-c:v", "libx264", "-preset", "fast", "-crf", "14", "-g", String(FPS / 2), "-pix_fmt", "yuv420p", "-movflags", "+faststart", join(clips, `${name}.mp4`)]);
+    writeFileSync(join(clips, `${name}.json`), JSON.stringify({ length, ...screen, pointer, moves, taps, cues }, null, 1));
     console.log(`${name}: ${length.toFixed(1)}s, ${frames.length} frames, longest gap ${Math.round(Math.max(...[...at.slice(1), length].map((time, i) => time - at[i])) * 1000)}ms, ${taps.length} taps${page.errors.length ? `, page errors: ${page.errors.join("; ")}` : ""}`);
   } catch (error) {
     writeFileSync(join(run, `${name}-failed.png`), await page.screenshot());
@@ -334,7 +337,8 @@ async function record(run, name, index, attempt) {
 }
 
 process.setMaxListeners(200);
-const names = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(scenes);
+const chosen = process.argv.slice(2).filter((word) => !word.startsWith("--"));
+const names = chosen.length ? chosen : Object.keys(scenes);
 const unknown = names.filter((name) => !Object.hasOwn(scenes, name));
 if (unknown.length) throw new Error(`Unknown scene: ${unknown.join(", ")}. Choose from ${Object.keys(scenes).join(", ")}.`);
 const run = newRun();

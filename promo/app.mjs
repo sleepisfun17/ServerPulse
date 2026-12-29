@@ -9,10 +9,15 @@ const root = join(promo, "..");
 const dashboard = join(root, "src/ServerPulse.Hub/wwwroot");
 const version = /<Version>(.+?)<\/Version>/.exec(readFileSync(join(root, "Directory.Build.props"), "utf8"))[1];
 
+/** With --ja the dashboard, the captions and the end card are Japanese. */
+export const japanese = process.argv.includes("--ja");
+export const clips = join(promo, japanese ? "clips/ja" : "clips");
+
 export const product = {
   id: "serverpulse", name: "ServerPulse", icon: "icon.svg", sound: "ping", // one of the sets in sounds.mjs
   line: "Monitoring for the Windows<br>computers on your network.", more: "Free and open source.", link: "sleepisfun17.my.id/serverpulse",
 };
+if (japanese) Object.assign(product, { line: "ネットワーク上のWindows PCを<br>まとめて監視。", more: "無料・オープンソース。" });
 /** The date and time the dashboard believes it is: a Tuesday morning at work. */
 export const now = "2026-12-08T10:24:00+09:00";
 
