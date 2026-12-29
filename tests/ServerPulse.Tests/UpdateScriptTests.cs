@@ -174,7 +174,7 @@ public sealed class HubUpdateScriptTests : UpdateScripts
     public void SharedFunctionsAreTheSameInEveryScript()
     {
         string[] scripts = ["Install-ServerPulse.ps1", "Apply-HubUpdate.ps1", "src/ServerPulse.Agent/Apply-AgentUpdate.ps1"];
-        Assert.Single(scripts.Select(script => Region(script, "Protected folders")).Distinct());
+        Assert.Single(scripts.Append("scripts/Get-ServerPulse.ps1").Select(script => Region(script, "Protected folders")).Distinct());
         Assert.Single(scripts[1..].Select(script => Region(script, "Executable swap")).Distinct());
         Assert.Equal(ScriptSandbox.Source(scripts[2]), UpdateWorker.ApplyScript.ReplaceLineEndings("\n"));
 

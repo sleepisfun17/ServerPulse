@@ -54,17 +54,15 @@ internal static class AdminApi
         {
             if (users.HasAdmin)
                 return Error("An administrator already exists.", StatusCodes.Status409Conflict);
-            var address = AddressOf(context);
-            if (throttle.IsBlocked(address))
-                return TooManyAttempts(context);
             var request = await ReadAsync(context.Request, HubJson.Context.SetupRequest);
             if (request is null)
                 return Error("Send the setup code, a name and a password.");
+            var address = AddressOf(context);
+            if (!throttle.TryBegin(address))
+                return TooManyAttempts(context);
             if (!setup.Matches(request.Code))
-            {
-                throttle.Fail(address);
                 return Error("That setup code is not right. It is in data\\setup-code.txt on the Hub computer.", StatusCodes.Status401Unauthorized);
-            }
+            throttle.Succeed(address);
             if (users.Add(request.Name ?? "", request.Password ?? "", UserStore.Admin) is { } problem)
                 return Error(problem);
             setup.Consume(setupCodePath);
@@ -75,16 +73,14 @@ internal static class AdminApi
         auth.MapPost("/login", async (HttpContext context, UserStore users, LoginThrottle throttle) =>
         {
             var request = await ReadAsync(context.Request, HubJson.Context.LoginRequest);
-            var name = request?.Name ?? "";
+            // No account can have an invalid name, so all of those count as one.
+            var name = request?.Name is { } given && UserStore.ValidateName(given) is null ? given : "";
             var keys = new[] { AddressOf(context), "user:" + name.ToLowerInvariant() };
-            if (throttle.IsBlocked(keys))
+            if (!throttle.TryBegin(keys))
                 return TooManyAttempts(context);
             var user = request is null ? null : users.Verify(name, request.Password ?? "");
             if (user is null)
-            {
-                throttle.Fail(keys);
                 return Error("Wrong name or password.", StatusCodes.Status401Unauthorized);
-            }
             throttle.Succeed(keys);
             await SignInAsync(context, users, user.Name, user.Role);
             return Results.Json(StateOf(context, users, user.Name, user.Role), HubJson.Context.AuthState);
@@ -103,14 +99,15 @@ internal static class AdminApi
             var request = await ReadAsync(context.Request, HubJson.Context.PasswordRequest);
             if (request is null)
                 return Error("Send the current and the new password.");
+            // Before the current password is checked: that can renew an old hash, which would end this session if the change then failed.
+            if (UserStore.ValidatePassword(request.NewPassword) is { } invalid)
+                return Error(invalid);
             var key = "user:" + name.ToLowerInvariant();
-            if (throttle.IsBlocked(key))
+            if (!throttle.TryBegin(key))
                 return TooManyAttempts(context);
             if (users.Verify(name, request.CurrentPassword ?? "") is null)
-            {
-                throttle.Fail(key);
                 return Error("The current password is wrong.", StatusCodes.Status401Unauthorized);
-            }
+            throttle.Succeed(key);
             if (users.ChangePassword(name, request.NewPassword ?? "") is { } problem)
                 return Error(problem);
             // This session made the change, so it stays signed in; every other one does not.

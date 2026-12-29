@@ -44,6 +44,40 @@ public sealed class HistoryStoreTests : IDisposable
     }
 
     [Fact]
+    public void InventedMetricNamesAreLimitedPerComputerAndDay()
+    {
+        using var store = Create();
+        for (var report = 0; report < 5; report++)
+        {
+            store.Record("NODE-A", _clock.GetUtcNow(), TestData.Sample(cpu: 10, disks: [.. Enumerable.Range(0, 100).Select(number => TestData.Disk($"{report}-{number}", 50) with { ReadMbPerSecond = 1, WriteMbPerSecond = 1 })]));
+            _clock.Advance(TimeSpan.FromMinutes(1));
+        }
+        // Known metrics and other computers go on, and the next day starts empty.
+        store.Record("NODE-A", _clock.GetUtcNow(), Sample(30));
+        store.Record("NODE-B", _clock.GetUtcNow(), Sample(20, read: 5));
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        store.Flush();
+
+        using (var database = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_folder.FullName, "history.db")};Pooling=False"))
+        {
+            database.Open();
+            using var command = database.CreateCommand();
+            command.CommandText = "SELECT COUNT(DISTINCT key) FROM rollup WHERE host = 'NODE-A'";
+            Assert.Equal(HistoryStore.MaxSeriesPerHost, Convert.ToInt32(command.ExecuteScalar()));
+            command.CommandText = "SELECT COUNT(*) FROM rollup WHERE host = 'NODE-A' AND key = 'cpu' AND tier = 60";
+            Assert.Equal(6, Convert.ToInt32(command.ExecuteScalar()));
+        }
+        Assert.Single(store.Query("NODE-B", "24h", ["disk:C::read"])!.Series["disk:C::read"]);
+        Assert.Empty(store.Query("NODE-A", "24h", ["disk:4-1:read"])!.Series.GetValueOrDefault("disk:4-1:read") ?? []);
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        store.Record("NODE-A", _clock.GetUtcNow(), TestData.Sample(disks: [TestData.Disk("4-1", 50) with { ReadMbPerSecond = 1 }]));
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        store.Flush();
+        Assert.Single(store.Query("NODE-A", "24h", ["disk:4-1:read"])!.Series["disk:4-1:read"]);
+    }
+
+    [Fact]
     public void ARestartMidMinuteMergesWithTheEarlierPart()
     {
         using var store = Create();

@@ -55,9 +55,9 @@ internal sealed class ApiKeys
         return match;
     }
 
-    /// <summary>True when the key may submit data for this hostname.</summary>
+    /// <summary>True when the key may submit data for this hostname. A longer name counts as the computer it is shortened to.</summary>
     public bool Authorizes(string hostname, string candidate) =>
-        CryptographicOperations.FixedTimeEquals(_nodes.TryGetValue(hostname, out var own) ? own : _shared, Hash(candidate));
+        CryptographicOperations.FixedTimeEquals(_nodes.TryGetValue(ComputerNames.Normalize(hostname), out var own) ? own : _shared, Hash(candidate));
 
     private static byte[] Hash(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
 

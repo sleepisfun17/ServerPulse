@@ -29,7 +29,7 @@ internal static class Dashboard
         MapAsset(app, "/favicon.svg", "favicon.svg", "image/svg+xml");
     }
 
-    public static async Task StreamAsync(HttpContext context, NodeStore store, IHostApplicationLifetime lifetime)
+    public static async Task StreamAsync(HttpContext context, NodeStore store, UserStore users, IHostApplicationLifetime lifetime)
     {
         var subscription = store.Subscribe();
         if (subscription is null)
@@ -54,6 +54,10 @@ internal static class Dashboard
             await WriteAsync(response, $"retry: 3000\nevent: snapshot\ndata: {snapshot}\n\n", stopping);
             await foreach (var update in subscription.Events.Reader.ReadAllAsync(stopping))
             {
+                // The sign-in was checked when the stream was opened, which can be days ago. The heartbeat makes sure that this runs every
+                // ten seconds. The browser then connects again and is refused.
+                if (users.RequireViewerLogin && !users.IsCurrent(context.User))
+                    return;
                 if (update == DashboardEvent.Heartbeat)
                 {
                     await WriteAsync(response, ": heartbeat\n\n", stopping);

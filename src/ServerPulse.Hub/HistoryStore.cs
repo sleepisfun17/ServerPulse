@@ -39,6 +39,9 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
 {
     private const int MaxKeys = 16;
     private const int MaxPoints = 600;
+    /// <summary>Different metrics one computer can record per day. A large Hyper-V host needs about half; without a limit, an Agent that invents names fills the disk.</summary>
+    internal const int MaxSeriesPerHost = 400;
+    private const int MaxKeyLength = 128;
     private readonly object _pendingGate = new();
     private readonly object _databaseGate = new();
     private readonly Dictionary<(string Host, long Minute), Dictionary<string, Accumulator>> _pending = [];
@@ -47,6 +50,9 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
     private readonly HistoryOptions _options;
     private readonly TimeProvider _clock;
     private readonly ILogger<HistoryStore> _logger;
+    // Guarded by _pendingGate.
+    private readonly Dictionary<string, HashSet<string>> _series = [];
+    private long _seriesDay;
     private long _lastRolledBucket;
     private bool _available;
 
@@ -109,33 +115,51 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
         if (!_available)
             return;
         var minute = receivedAt.ToUnixTimeSeconds() / 60 * 60;
+        var full = false;
         lock (_pendingGate)
         {
             if (!_pending.TryGetValue((hostname, minute), out var keys))
                 _pending[(hostname, minute)] = keys = [];
-            Add(keys, "cpu", sample.Cpu.UsagePercent);
-            Add(keys, "mem", sample.Memory.UsedPercent);
+            if (minute / 86400 != _seriesDay)
+            {
+                _seriesDay = minute / 86400;
+                _series.Clear();
+            }
+            if (!_series.TryGetValue(hostname, out var known))
+                _series[hostname] = known = [];
+            var before = known.Count;
+            Add("cpu", sample.Cpu.UsagePercent);
+            Add("mem", sample.Memory.UsedPercent);
             foreach (var disk in sample.Disks ?? [])
             {
-                Add(keys, $"disk:{disk.Drive}:read", disk.ReadMbPerSecond);
-                Add(keys, $"disk:{disk.Drive}:write", disk.WriteMbPerSecond);
+                Add($"disk:{disk.Drive}:read", disk.ReadMbPerSecond);
+                Add($"disk:{disk.Drive}:write", disk.WriteMbPerSecond);
             }
             foreach (var gpu in sample.Gpus ?? [])
             {
-                Add(keys, $"gpu:{gpu.Id}:use", gpu.UsagePercent);
+                Add($"gpu:{gpu.Id}:use", gpu.UsagePercent);
                 if (gpu.MemoryUsedGb is { } used && gpu.MemoryTotalGb is > 0 and var total)
-                    Add(keys, $"gpu:{gpu.Id}:mem", Math.Min(100, used / total * 100));
+                    Add($"gpu:{gpu.Id}:mem", Math.Min(100, used / total * 100));
             }
             foreach (var temperature in ChartPoint.ReadTemperatures(sample))
-                Add(keys, $"temp:{temperature.Id}", temperature.Celsius);
-            Add(keys, "pagefile", sample.Extras?.PageFileUsedPercent);
-            Add(keys, "queue", sample.Extras?.ProcessorQueueLength);
+                Add($"temp:{temperature.Id}", temperature.Celsius);
+            Add("pagefile", sample.Extras?.PageFileUsedPercent);
+            Add("queue", sample.Extras?.ProcessorQueueLength);
             foreach (var adapter in sample.Network ?? [])
             {
-                Add(keys, $"net:{adapter.Id}:down", adapter.DownloadMbPerSecond);
-                Add(keys, $"net:{adapter.Id}:up", adapter.UploadMbPerSecond);
+                Add($"net:{adapter.Id}:down", adapter.DownloadMbPerSecond);
+                Add($"net:{adapter.Id}:up", adapter.UploadMbPerSecond);
+            }
+            full = before < MaxSeriesPerHost && known.Count == MaxSeriesPerHost;
+
+            void Add(string name, double? value)
+            {
+                if (name.Length <= MaxKeyLength && (known.Contains(name) || value is not null && known.Count < MaxSeriesPerHost && known.Add(name)))
+                    HistoryStore.Add(keys, name, value);
             }
         }
+        if (full)
+            _logger.LogWarning("{Hostname} reported {Limit} different metrics today; the chart history of any further ones is not kept until tomorrow.", hostname, MaxSeriesPerHost);
     }
 
     /// <summary>Records readings that are not part of a computer's report (for example ping results) under a pseudo host name.</summary>
@@ -267,7 +291,7 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
     public HistoryResponse? Query(string hostname, string range, IReadOnlyList<string> keys)
     {
         var span = range switch { "24h" => 86400L, "7d" => 7 * 86400L, "30d" => 30 * 86400L, _ => 0L };
-        if (span == 0 || keys.Count is 0 or > MaxKeys || keys.Any(key => key.Length is 0 or > 128))
+        if (span == 0 || keys.Count is 0 or > MaxKeys || keys.Any(key => key.Length is 0 or > MaxKeyLength))
             return null;
         var tier = span <= 86400 ? 60 : 600;
         var to = _clock.GetUtcNow().ToUnixTimeSeconds();

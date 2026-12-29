@@ -83,6 +83,15 @@ In this order. Versions up to 3.5.0 cannot check signatures, so this one step is
 - [x] With the next release: the Hub updates itself from the dashboard, and an Agent updates from the dashboard (3.6.0 to 3.7.0, Hub and four Agents).
 - [ ] With a later release: the computer with updates turned off does not update. After five minutes Manage says that it has not asked.
 
+## 10. Security fixes in 3.7.2
+
+- [ ] Update the Hub and one Agent from the dashboard. Both services run and the GPU and drive readings are still there.
+- [ ] After the Agent restarts, no new folder appears in `ServerPulse.Agent` under `C:\Windows\Temp\.net` or `C:\Windows\SystemTemp\.net`. Folders from older versions can be deleted.
+- [ ] Sign out and in again with your old password. Another browser signed in to the same account has to sign in once more.
+- [ ] Open the dashboard as a viewer, then remove that account in Manage: the open page asks for a sign-in within about 15 seconds.
+- [ ] Run the Agent setup on a computer without PawnIO and tick its page: the driver installs, and no `ServerPulse-PawnIO-` folder is left in `C:\ProgramData`.
+- [ ] In an administrator PowerShell, `scripts/Get-ServerPulse.ps1 -Component Agent -Action Update` still works on one computer and leaves no `ServerPulse-setup-` folder in `C:\ProgramData`.
+
 ## 7. Known gaps (not bugs)
 
 - Drive temperature, wear and hours stay "—" unless the Agent runs as LocalSystem or elevated.

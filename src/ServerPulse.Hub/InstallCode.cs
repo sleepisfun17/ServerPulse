@@ -34,13 +34,7 @@ internal static class InstallCode
         }
     }
 
-    public static void Write(string path, string code)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, []);
-        HubCertificate.Restrict(path);
-        File.WriteAllText(path, code + "\n");
-    }
+    public static void Write(string path, string code) => HubCertificate.WriteRestricted(path, Encoding.UTF8.GetBytes(code + "\n"));
 
     public sealed record Payload(
         [property: JsonPropertyName("url")] string Url,

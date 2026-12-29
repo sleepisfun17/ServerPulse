@@ -70,6 +70,7 @@ internal sealed class ScriptSandbox : IDisposable
             text = Replace(text, "![Diagnostics.EventLog]::SourceExists($serviceName)", "$false");
             text = Replace(text, "[Diagnostics.EventLog]::LogNameFromSourceName($serviceName, '.')", "'Application'");
             text = Replace(text, "    Set-ServiceRecovery\n", "");
+            text = Replace(text, "{ Set-HubUnpackFolder }", "{ Write-Output 'Set-HubUnpackFolder' }");
         }
         var path = Path.Combine(Root, Path.GetFileName(script));
         File.WriteAllText(path, text, new UTF8Encoding(true));

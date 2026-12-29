@@ -85,6 +85,7 @@ Type: files; Name: "{app}\Install-ServerPulse.ps1"
 Type: files; Name: "{app}\Apply-HubUpdate.ps1"
 Type: files; Name: "{app}\hub-updater.txt"
 Type: files; Name: "{app}\hub-update.result.json"
+Type: filesandordirs; Name: "{app}\runtime"
 #endif
 
 [Code]

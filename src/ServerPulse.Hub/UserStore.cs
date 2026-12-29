@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -10,7 +11,9 @@ internal sealed class UserStore
     public const string Admin = "admin";
     public const string Viewer = "viewer";
     public const int MinimumPasswordLength = 10;
-    private const int Iterations = 210_000;
+    private const int Iterations = 600_000;
+    private const int OldIterations = 210_000;
+    private static readonly string HashPrefix = $"pbkdf2-sha256${Iterations}$";
     private static readonly string DummyHash = HashPassword("not-a-real-password");
     private readonly object _gate = new();
     private readonly string? _path;
@@ -59,9 +62,51 @@ internal sealed class UserStore
         lock (_gate)
             user = _users.FirstOrDefault(entry => entry.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         // An unknown name costs the same as a wrong password.
-        var matches = VerifyHash(password, user?.Hash ?? DummyHash);
-        return matches ? user : null;
+        var isRight = VerifyHash(password, user?.Hash ?? DummyHash);
+        if (user is null)
+            return null;
+        var isOld = !user.Hash.StartsWith(HashPrefix, StringComparison.Ordinal);
+        if (isRight && isOld)
+            Rehash(user, password);
+        else if (isOld)
+            // An old hash is quicker to check, which would tell a guesser that the account exists.
+            Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), new byte[16], Iterations - OldIterations, HashAlgorithmName.SHA256, 32);
+        return isRight ? user : null;
     }
+
+    /// <summary>
+    /// Replaces a hash from before 3.7.2, which had fewer rounds, now that the password is known. The stamp changes with it, so the other
+    /// sessions of this account have to sign in once more.
+    /// </summary>
+    private void Rehash(UserEntry user, string password)
+    {
+        var upgraded = user with { Hash = HashPassword(password) };
+        lock (_gate)
+        {
+            // Someone may have changed the password or removed the account meanwhile.
+            var index = _users.IndexOf(user);
+            if (index < 0)
+                return;
+            _users[index] = upgraded;
+            try
+            {
+                Save();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // The old hash still works, so the sign-in must not fail because of this.
+                _users[index] = user;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Whether a request signed in as this account may go on: a removed account, a changed role or a changed password ends it at once
+    /// instead of when the cookie expires.
+    /// </summary>
+    public bool IsCurrent(ClaimsPrincipal? principal) =>
+        principal?.Identity is { IsAuthenticated: true, Name: { } name } && RoleOf(name) is { } role && role == principal.FindFirstValue(ClaimTypes.Role)
+        && StampOf(name) == principal.FindFirstValue(AdminApi.StampClaim);
 
     /// <summary>Changes whenever the password does, so a session signed in with the old one can be told apart.</summary>
     public string? StampOf(string name)
@@ -156,7 +201,7 @@ internal sealed class UserStore
     {
         var salt = RandomNumberGenerator.GetBytes(16);
         var hash = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(password), salt, Iterations, HashAlgorithmName.SHA256, 32);
-        return $"pbkdf2-sha256${Iterations}${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+        return $"{HashPrefix}{Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
     }
 
     public static bool VerifyHash(string password, string stored)
@@ -182,15 +227,8 @@ internal sealed class UserStore
     {
         if (_path is null)
             return;
-        var directory = Path.GetDirectoryName(_path)!;
-        Directory.CreateDirectory(directory);
-        var json = JsonSerializer.Serialize(new UsersFile(1, _requireViewerLogin, [.. _users]), HubJson.Context.UsersFile);
-        var temporary = _path + ".tmp";
-        // Password hashes are as sensitive as the key: restrict the file before any content is written.
-        File.WriteAllBytes(temporary, []);
-        HubCertificate.Restrict(temporary);
-        File.WriteAllText(temporary, json);
-        File.Move(temporary, _path, overwrite: true);
+        // Password hashes are as sensitive as the key.
+        HubCertificate.WriteRestricted(_path, JsonSerializer.SerializeToUtf8Bytes(new UsersFile(1, _requireViewerLogin, [.. _users]), HubJson.Context.UsersFile));
     }
 }
 
@@ -200,7 +238,10 @@ internal sealed record UserSummary(string Name, string Role);
 
 internal sealed record UsersFile(int Version, bool? RequireViewerLogin, UserEntry[]? Users);
 
-/// <summary>Slows down password guessing: too many failures for one address or one account lock it out for a while.</summary>
+/// <summary>
+/// Slows down password guessing: too many failures for one address or one account lock it out for a while. An attempt counts as failed
+/// from its start until it succeeds, so guesses sent at the same time cannot all pass before the first one is found to be wrong.
+/// </summary>
 internal sealed class LoginThrottle(TimeProvider clock)
 {
     public const int MaxFailures = 5;
@@ -208,23 +249,30 @@ internal sealed class LoginThrottle(TimeProvider clock)
     private readonly object _gate = new();
     private readonly Dictionary<string, List<DateTimeOffset>> _failures = new(StringComparer.OrdinalIgnoreCase);
 
-    public bool IsBlocked(params string[] keys)
-    {
-        lock (_gate)
-            return keys.Any(key => Recent(key).Count >= MaxFailures);
-    }
-
-    public void Fail(params string[] keys)
+    /// <summary>Starts an attempt. False when it must not be made; call <see cref="Succeed"/> when it turned out to be right.</summary>
+    public bool TryBegin(params string[] keys)
     {
         lock (_gate)
         {
-            foreach (var key in keys)
-                Recent(key).Add(clock.GetUtcNow());
+            var now = clock.GetUtcNow();
             if (_failures.Count > 2000)
             {
-                foreach (var stale in _failures.Where(entry => entry.Value.Count == 0).Select(entry => entry.Key).ToArray())
+                foreach (var stale in _failures.Where(entry => entry.Value[^1] < now - Window).Select(entry => entry.Key).ToArray())
                     _failures.Remove(stale);
             }
+            foreach (var key in keys)
+            {
+                if (_failures.TryGetValue(key, out var earlier) && earlier.Count(time => time >= now - Window) >= MaxFailures)
+                    return false;
+            }
+            foreach (var key in keys)
+            {
+                if (!_failures.TryGetValue(key, out var list))
+                    _failures[key] = list = [];
+                list.RemoveAll(time => time < now - Window);
+                list.Add(now);
+            }
+            return true;
         }
     }
 
@@ -235,15 +283,6 @@ internal sealed class LoginThrottle(TimeProvider clock)
             foreach (var key in keys)
                 _failures.Remove(key);
         }
-    }
-
-    private List<DateTimeOffset> Recent(string key)
-    {
-        if (!_failures.TryGetValue(key, out var list))
-            _failures[key] = list = [];
-        var cutoff = clock.GetUtcNow() - Window;
-        list.RemoveAll(time => time < cutoff);
-        return list;
     }
 }
 

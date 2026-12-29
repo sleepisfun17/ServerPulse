@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
 using ServerPulse.Hub;
 
 namespace ServerPulse.Tests;
@@ -183,6 +184,78 @@ public sealed class AccessTests : IDisposable
     }
 
     [Fact]
+    public async Task GuessesSentAtTheSameTimeAreLimitedToo()
+    {
+        using var admin = await SignedInAdminAsync();
+        using var client = _factory.CookieClient();
+        var codes = await Task.WhenAll(Enumerable.Range(0, 40).Select(number => Task.Run(async () =>
+        {
+            using var response = await client.SendJsonAsync(HttpMethod.Post, "/api/auth/login", new { name = "boss", password = "wrong password " + number });
+            return response.StatusCode;
+        })));
+        Assert.Equal(LoginThrottle.MaxFailures, codes.Count(code => code == HttpStatusCode.Unauthorized));
+        Assert.Equal(40 - LoginThrottle.MaxFailures, codes.Count(code => code == HttpStatusCode.TooManyRequests));
+    }
+
+    [Fact]
+    public void ARightPasswordClearsTheCountAndOldFailuresExpire()
+    {
+        var clock = new FakeTimeProvider();
+        var throttle = new LoginThrottle(clock);
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            Assert.True(throttle.TryBegin("address", "user:boss"));
+            throttle.Succeed("address", "user:boss");
+        }
+        for (var attempt = 0; attempt < LoginThrottle.MaxFailures; attempt++)
+            Assert.True(throttle.TryBegin("address", "user:boss"));
+        Assert.False(throttle.TryBegin("elsewhere", "user:boss"));
+        Assert.True(throttle.TryBegin("elsewhere", "user:guest"));
+        clock.Advance(LoginThrottle.Window + TimeSpan.FromSeconds(1));
+        Assert.True(throttle.TryBegin("address", "user:boss"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnOpenStreamEndsWhenItsViewerMayNoLongerLook(bool removeAccount)
+    {
+        using var admin = await SignedInAdminAsync();
+        using var viewer = _factory.CookieClient();
+        if (removeAccount)
+        {
+            using var add = await admin.SendJsonAsync(HttpMethod.Post, "/api/admin/users", new { name = "guest", password = "guest password", role = "viewer" });
+            add.EnsureSuccessStatusCode();
+            using var login = await viewer.SendJsonAsync(HttpMethod.Post, "/api/auth/login", new { name = "guest", password = "guest password" });
+            login.EnsureSuccessStatusCode();
+            _factory.Services.GetRequiredService<UserStore>().SetRequireViewerLogin(true);
+        }
+        using var stream = await viewer.GetAsync("/api/stream", HttpCompletionOption.ResponseHeadersRead);
+        using var ownStream = await admin.GetAsync("/api/stream", HttpCompletionOption.ResponseHeadersRead);
+        using var reader = new StreamReader(await stream.Content.ReadAsStreamAsync());
+        using var ownReader = new StreamReader(await ownStream.Content.ReadAsStreamAsync());
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (await reader.ReadLineAsync(limit.Token) != "event: snapshot") { }
+
+        if (removeAccount)
+        {
+            using var remove = await admin.SendJsonAsync(HttpMethod.Delete, "/api/admin/users/guest");
+            remove.EnsureSuccessStatusCode();
+        }
+        else
+            _factory.Services.GetRequiredService<UserStore>().SetRequireViewerLogin(true);
+        using var agent = _factory.CreateClient();
+        agent.DefaultRequestHeaders.Add("X-Api-Key", HubFactory.ApiKey);
+        using var report = await agent.PostAsync("/api/ingest", new StringContent(TestData.Json(TestData.Sample()), Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.NoContent, report.StatusCode);
+
+        Assert.DoesNotContain("event: sample", await reader.ReadToEndAsync(limit.Token));
+        // The administrator is still allowed and gets the report.
+        while (await ownReader.ReadLineAsync(limit.Token) is var line && line != "event: sample")
+            Assert.NotNull(line);
+    }
+
+    [Fact]
     public async Task ViewerLoginCanBeRequiredAndViewersCannotManage()
     {
         using var admin = await SignedInAdminAsync();
@@ -255,6 +328,24 @@ public sealed class AccessTests : IDisposable
         Assert.True(UserStore.VerifyHash("a long enough password", first));
         Assert.False(UserStore.VerifyHash("another password!!", first));
         Assert.False(UserStore.VerifyHash("anything", "garbage"));
+    }
+
+    [Fact]
+    public void AnOldHashIsRenewedAtTheNextSignIn()
+    {
+        var path = Path.Combine(_factory.DataDirectory, "users-old.json");
+        Directory.CreateDirectory(_factory.DataDirectory);
+        var salt = new byte[16];
+        var hash = System.Security.Cryptography.Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(Password), salt, 210_000, System.Security.Cryptography.HashAlgorithmName.SHA256, 32);
+        var old = $"pbkdf2-sha256$210000${Convert.ToBase64String(salt)}${Convert.ToBase64String(hash)}";
+        File.WriteAllText(path, JsonSerializer.Serialize(new { version = 1, requireViewerLogin = true, users = new[] { new { name = "boss", role = "admin", hash = old } } }));
+
+        var store = new UserStore(path);
+        Assert.Null(store.Verify("boss", "a wrong password"));
+        Assert.Contains("$210000$", File.ReadAllText(path));
+        Assert.NotNull(store.Verify("boss", Password));
+        Assert.Contains("$600000$", File.ReadAllText(path));
+        Assert.NotNull(new UserStore(path).Verify("boss", Password));
     }
 
     [Fact]

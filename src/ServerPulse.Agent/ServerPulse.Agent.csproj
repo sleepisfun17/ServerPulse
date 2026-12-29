@@ -21,4 +21,11 @@
   <ItemGroup>
     <InternalsVisibleTo Include="ServerPulse.Tests" />
   </ItemGroup>
+  <!-- LibreHardwareMonitor brings two native helpers that it only uses on Linux. A single-file program unpacks native files into the temp
+       folder and trusts what it finds there. For LocalSystem on older Windows that is C:\Windows\Temp, where every user can add files. -->
+  <Target Name="RemoveLinuxHelpers" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'MonoPosixHelper.dll' or '%(Filename)%(Extension)' == 'libMonoPosixHelper.dll'" />
+    </ItemGroup>
+  </Target>
 </Project>

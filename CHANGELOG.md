@@ -2,6 +2,19 @@
 
 ## [Unreleased]
 
+## [3.7.2]
+
+- **Security:** the Agent no longer unpacks files into the Windows temp folder when it starts. On Windows versions where the temp folder of the system account is `C:\Windows\Temp`, which every user can write to, someone signed in to that computer could have put their own library there and had the Agent service load it with full rights. Newer Windows versions give the system account a private folder.
+- **Security:** a dashboard that is already open stops receiving data within seconds when its account is removed, its password changes or viewing starts to need a sign-in. Until now it went on until the page was closed.
+- **Security:** the limit of five wrong passwords in five minutes also holds for guesses sent at the same time.
+- **Security:** a computer with its own key can no longer be addressed with the shared key by adding letters to a 15-letter computer name. This affected only the requests for Agent updates.
+- **Security:** the Hub keeps the chart history of at most 400 different metrics per computer and day, so an Agent that invents names cannot fill the disk.
+- **Security:** passwords are saved with 600,000 PBKDF2 rounds instead of 210,000. A saved password is renewed at the next sign-in, and other browsers signed in to that account then have to sign in once more.
+- **Security:** files with keys, codes and passwords are limited to administrators and the service account from the moment they are created. The Agent setup and `Get-ServerPulse.ps1` keep downloads in a folder only administrators can open instead of the temp folder.
+- **Security:** `Install-ServerPulse.ps1` refuses to install a new service in a folder that other users can change, and warns when an existing service is in one. The setup wizards always use Program Files.
+- Fix: a report with an empty sensor entry was answered with a server error instead of being refused.
+- Update the Hub and every Agent. Updating from the dashboard is enough, unless your Hub service runs as LocalSystem (the wizard uses NetworkService): then run the Hub setup once, so that the Hub gets a private folder to unpack into.
+
 ## [3.7.1]
 
 - Fix: the "Update available" badge on a computer card stayed in English when the dashboard was in Japanese.

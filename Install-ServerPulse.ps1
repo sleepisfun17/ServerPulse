@@ -451,23 +451,64 @@ function Resolve-AccountSid([string] $Account) {
 
 function Copy-ProtectedSettings([string] $From, [string] $To, [Security.Principal.SecurityIdentifier] $ServiceSid) {
     $temporaryPath = "$To.$([Guid]::NewGuid().ToString('N')).tmp"
+    $content = [IO.File]::ReadAllBytes($From)
+    $security = [Security.AccessControl.FileSecurity]::new()
+    $security.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $trustedSids) {
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid), 'FullControl', 'Allow'))
+    }
+    $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($ServiceSid, 'ReadAndExecute', 'Allow'))
     try {
-        [IO.File]::WriteAllBytes($temporaryPath, [byte[]]::new(0))
-        $acl = Get-Acl -LiteralPath $temporaryPath
-        $acl.SetAccessRuleProtection($true, $false)
-        foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
-            $trusted = [Security.Principal.SecurityIdentifier]::new($sid)
-            $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($trusted, 'FullControl', 'Allow'))
+        # The permissions are part of the creation, so nobody can open the file before they apply and then read the key.
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            $stream = [IO.FileSystemAclExtensions]::Create([IO.FileInfo]::new($temporaryPath), 'CreateNew', 'Write', 'None', 4096, 'None', $security)
         }
-        $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($ServiceSid, 'ReadAndExecute', 'Allow'))
-        Set-Acl -LiteralPath $temporaryPath -AclObject $acl
-        [IO.File]::WriteAllBytes($temporaryPath, [IO.File]::ReadAllBytes($From))
+        else { $stream = [IO.FileStream]::new($temporaryPath, 'CreateNew', [Security.AccessControl.FileSystemRights]::Write, 'None', 4096, 'None', $security) }
+        try { $stream.Write($content, 0, $content.Length) } finally { $stream.Dispose() }
         [IO.File]::Move($temporaryPath, $To)
     }
     finally {
         if ([IO.File]::Exists($temporaryPath)) { [IO.File]::Delete($temporaryPath) }
     }
 }
+
+# The Hub program unpacks its database library when it starts. LocalSystem's temp folder is open to every user on older Windows, so a Hub
+# that runs as LocalSystem gets a folder beside the program instead. Every other account has a temp folder of its own.
+function Set-HubUnpackFolder {
+    $path = "Registry::HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\$serviceName"
+    $variables = @((Get-ItemProperty -LiteralPath $path -Name Environment -ErrorAction SilentlyContinue).Environment | Where-Object { $_ })
+    if ($variables -like 'DOTNET_BUNDLE_EXTRACT_BASE_DIR=*') { return }
+    $variables += 'DOTNET_BUNDLE_EXTRACT_BASE_DIR=' + [IO.Path]::Combine($destination, 'runtime')
+    $null = New-ItemProperty -LiteralPath $path -Name Environment -PropertyType MultiString -Value ([string[]] $variables) -Force
+}
+
+#region Install folder
+# Who, apart from Windows and its administrators, could replace a program in this folder. The service runs it, the Agent even as LocalSystem,
+# so that person would get the same rights. The folders above count too: whoever can rename one can put another in its place.
+function Get-UnsafeFolderAccess([string] $Folder) {
+    # SYSTEM, Administrators, TrustedInstaller, and the two placeholders for whoever creates or owns a file.
+    $administrators = [Security.Principal.SecurityIdentifier]::new([Security.Principal.WellKnownSidType]::BuiltinAdministratorsSid, $null).Value
+    $safe = $trustedSids + $administrators, 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464', 'S-1-3-0', 'S-1-3-4'
+    # Delete, delete children, change permissions, take ownership, and the generic "all"; for the folder itself also creating and writing files.
+    $replace = 0x10000 -bor 0x40 -bor 0x40000 -bor 0x80000 -bor 0x10000000
+    $write = $replace -bor 0x2 -bor 0x4 -bor 0x40000000
+    for ($path = [IO.Path]::GetFullPath($Folder).TrimEnd('\'); [IO.Path]::GetDirectoryName($path); $path = [IO.Path]::GetDirectoryName($path)) {
+        if ([IO.File]::GetAttributes($path) -band [IO.FileAttributes]::ReparsePoint) { return "'$path' is a link." }
+        $acl = Get-Acl -LiteralPath $path
+        $mask = if ($path -eq [IO.Path]::GetFullPath($Folder).TrimEnd('\')) { $write } else { $replace }
+        $sids = @($acl.GetOwner([Security.Principal.SecurityIdentifier]).Value)
+        $sids += foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            $onlyBelow = $rule.PropagationFlags -band [Security.AccessControl.PropagationFlags]::InheritOnly
+            if ($rule.AccessControlType -eq 'Allow' -and ([int] $rule.FileSystemRights -band $mask) -and ($mask -eq $write -or !$onlyBelow)) { $rule.IdentityReference.Value }
+        }
+        foreach ($sid in $sids) {
+            if ($sid -in $safe) { continue }
+            $name = try { [Security.Principal.SecurityIdentifier]::new($sid).Translate([Security.Principal.NTAccount]).Value } catch { $sid }
+            return "'$name' can change '$path'."
+        }
+    }
+}
+#endregion
 
 function Initialize-HubDataDirectory([string] $ConfiguredPath, [Security.Principal.SecurityIdentifier] $ServiceSid) {
     $defaultDirectory = [IO.Path]::Combine($destination, 'data')
@@ -660,10 +701,13 @@ function Install-PawnIO {
     $version = '2.2.0'
     $url = "https://github.com/namazso/PawnIO.Setup/releases/download/$version/PawnIO_setup.exe"
     $expected = '1f519a22e47187f70a1379a48ca604981c4fcf694f4e65b734aaa74a9fba3032'
-    $file = Join-Path ([IO.Path]::GetTempPath()) ('PawnIO_setup-' + [guid]::NewGuid().ToString('N') + '.exe')
+    # Not the temp folder: programs of this user that are not elevated could swap the file there after it was checked.
+    $folder = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'ServerPulse-PawnIO-' + [guid]::NewGuid().ToString('N'))
+    $file = [IO.Path]::Combine($folder, 'PawnIO_setup.exe')
     # The Hub-pinning callback set earlier would reject GitHub's certificate; use normal validation for this one download.
     $savedCallback = [Net.ServicePointManager]::ServerCertificateValidationCallback
     try {
+        New-ProtectedFolder $folder
         [Net.ServicePointManager]::ServerCertificateValidationCallback = $null
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing -TimeoutSec 180
@@ -681,11 +725,24 @@ function Install-PawnIO {
     }
     finally {
         [Net.ServicePointManager]::ServerCertificateValidationCallback = $savedCallback
-        Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        if (Test-ProtectedFolder $folder) { Remove-Item -LiteralPath $folder -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
 
-if ($InstallPawnIO -and $Component -eq 'Agent' -and !$CheckOnly) { Install-PawnIO }
+# Windows protects Program Files itself, so only another folder has to be checked. The check comes before anything is installed.
+$programFiles = [Environment]::GetFolderPath('ProgramFiles').TrimEnd('\') + '\'
+if (![IO.Path]::GetFullPath($destination).StartsWith($programFiles, [StringComparison]::OrdinalIgnoreCase)) {
+    $isNew = ![IO.Directory]::Exists($destination)
+    $null = [IO.Directory]::CreateDirectory($destination)
+    $unsafe = Get-UnsafeFolderAccess $destination
+    if ($unsafe -and !$registration) {
+        if ($isNew) { [IO.Directory]::Delete($destination) }
+        throw "ServerPulse was not installed: $unsafe Whoever can change this folder could replace the program that the service runs. Leave out -InstallDirectory to use Program Files, or choose a folder that only administrators can change."
+    }
+    if ($unsafe) { Write-Warning "$unsafe Whoever can change this folder could replace the program that the service runs. Limit it to administrators, or uninstall and install in Program Files." }
+}
+
+if ($InstallPawnIO -and $Component -eq 'Agent') { Install-PawnIO }
 
 Write-ProgressStep 25 'Preparing install folder and permissions...'
 $null = [IO.Directory]::CreateDirectory($destination)
@@ -753,6 +810,8 @@ try {
         }
         $createdService = $true
     }
+
+    if ($Component -eq 'Hub' -and $accountSid.Value -eq 'S-1-5-18') { Set-HubUnpackFolder }
 
     $priorReport = if ($Component -eq 'Agent' -and !$script:AgentPending) { try { (Get-LocalNode $probeAddress).lastSeenUtc } catch { $null } }
     if ((Get-Service -Name $serviceName).Status -ne 'Running') {

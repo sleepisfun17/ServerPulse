@@ -53,6 +53,32 @@ public sealed class NodeKeyTests : IDisposable
         Assert.Equal(HttpStatusCode.Unauthorized, await PostAsync("NODE-A", "unknown-key-0123456789", "/api/agent/check"));
     }
 
+    [Theory]
+    [InlineData("/api/ingest")]
+    [InlineData("/api/agent/check")]
+    [InlineData("/api/agent/update")]
+    public async Task ANameThatWindowsShortensStillNeedsTheNodeKey(string path)
+    {
+        const string name = "FIFTEEN-LETTERS";
+        using var factory = new HubFactory(settings: new Dictionary<string, string> { [$"Hub:Nodes:{name}"] = "General", [$"Hub:NodeKeys:{name}"] = NodeAKey });
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.NoContent, await StatusAsync(name, NodeAKey));
+        foreach (var hostname in new[] { name, name + "X", name.ToLowerInvariant() + "-longer" })
+            Assert.Equal(HttpStatusCode.Unauthorized, await StatusAsync(hostname, HubFactory.ApiKey));
+
+        async Task<HttpStatusCode> StatusAsync(string hostname, string key)
+        {
+            using var request = path == "/api/agent/update" ? new HttpRequestMessage(HttpMethod.Get, $"{path}?hostname={hostname}")
+                : new HttpRequestMessage(HttpMethod.Post, path)
+                {
+                    Content = new StringContent(path == "/api/ingest" ? TestData.Json(TestData.Sample(hostname)) : $"{{\"hostname\":\"{hostname}\"}}", Encoding.UTF8, "application/json")
+                };
+            request.Headers.Add("X-Api-Key", key);
+            using var response = await client.SendAsync(request);
+            return response.StatusCode;
+        }
+    }
+
     [Fact]
     public async Task UnknownHostnameStillRejectedWithSharedKey()
     {

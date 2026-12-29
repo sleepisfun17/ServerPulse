@@ -1,6 +1,8 @@
 extern alias AgentApp;
 using System.Net;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -28,6 +30,24 @@ public sealed class HubCertificateTests : IDisposable
         Assert.Equal(HubCertificate.Fingerprint(first), HubCertificate.Fingerprint(second));
         Assert.Equal(64, HubCertificate.Fingerprint(first).Length);
         Assert.True(second.HasPrivateKey);
+    }
+
+    [Fact]
+    public void ASecretFileIsRestrictedAndReplacesWhatWasThere()
+    {
+        var path = Path.Combine(_directory.FullName, "secret.txt");
+        File.WriteAllText(path, "open to everyone");
+        // Left behind by a Hub that was stopped while writing, or put there by someone else.
+        File.WriteAllText(path + ".tmp", "planted");
+
+        HubCertificate.WriteRestricted(path, "secret"u8.ToArray());
+
+        Assert.Equal("secret", File.ReadAllText(path));
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(_directory.FullName)));
+        var security = new FileInfo(path).GetAccessControl();
+        Assert.True(security.AreAccessRulesProtected);
+        var allowed = security.GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().Select(rule => rule.IdentityReference.Value).Distinct().Order();
+        Assert.Equal(new[] { "S-1-5-18", "S-1-5-32-544", WindowsIdentity.GetCurrent().User!.Value }.Order(), allowed);
     }
 
     [Fact]

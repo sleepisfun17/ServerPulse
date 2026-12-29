@@ -3,6 +3,7 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ServerPulse.Hub;
 
 namespace ServerPulse.Tests;
@@ -44,6 +45,50 @@ public sealed class InstallerSecretTests : IDisposable
         Assert.Contains(Path.Combine(install, "data", "install-code.txt"), output);
         Assert.DoesNotContain("SP1.", output);
         Assert.DoesNotContain(Key, output);
+        // LocalSystem's temp folder is open to everyone on older Windows, so this Hub must not unpack its library there.
+        Assert.Contains("Set-HubUnpackFolder", output);
+        var settings = new FileInfo(Path.Combine(install, "appsettings.json"));
+        Assert.Contains(Key, File.ReadAllText(settings.FullName));
+        Assert.True(settings.GetAccessControl().AreAccessRulesProtected);
+        Assert.All(settings.GetAccessControl().GetAccessRules(true, true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>(),
+            rule => Assert.Contains(rule.IdentityReference.Value, new[] { "S-1-5-18", ScriptSandbox.AdministratorSid }));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFolderOthersCanChangeIsRefusedForANewServiceAndNamedForAnExistingOne(bool registered)
+    {
+        using var hub = new FakeHub(HttpStatusCode.OK);
+        var install = Path.Combine(_sandbox.Root, "Tools", "Hub");
+        var tools = Directory.CreateDirectory(Path.GetDirectoryName(install)!);
+        var security = tools.GetAccessControl();
+        security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null), FileSystemRights.Modify,
+            InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        tools.SetAccessControl(security);
+        var service = registered
+            ? $"function global:Get-CimInstance {{ [pscustomobject] @{{ PathName = '\"{install}\\ServerPulse.Hub.exe\"'; StartName = 'LocalSystem' }} }}; $global:service.Exists = $true; " : "";
+
+        var (exitCode, output) = _sandbox.Run($"{service}& '{_sandbox.Prepare("Install-ServerPulse.ps1")}' -Component Hub -PublishDirectory '{HubPackage()}' " +
+            $"-InstallDirectory '{install}' -HubUrl '{hub.Url}' -ServiceAccount LocalSystem *>&1 | Out-String -Width 4000");
+
+        Assert.Contains("could replace the program", output);
+        Assert.Equal(registered, exitCode == 0);
+        Assert.Equal(registered, output.Contains("is running and verified", StringComparison.Ordinal));
+        Assert.Equal(registered, Directory.Exists(install));
+    }
+
+    [Theory]
+    [InlineData("ProgramFiles", true)]
+    [InlineData("SystemRoot", true)]
+    [InlineData("PUBLIC", false)]
+    public void TheFolderCheckKnowsWhatWindowsProtects(string variable, bool safe)
+    {
+        var script = ScriptSandbox.Source("Install-ServerPulse.ps1");
+        string Region(string name) => Regex.Match(script, $"#region {name}\n.*?\n#endregion", RegexOptions.Singleline).Value;
+        var (_, output) = _sandbox.Run($"{Region("Protected folders")}\n{Region("Install folder")}\n\"result: [$(Get-UnsafeFolderAccess $env:{variable})]\"; $LASTEXITCODE = 0");
+        Assert.Contains("result: [", output);
+        Assert.True(safe == output.Contains("result: []", StringComparison.Ordinal), output);
     }
 
     [Theory]

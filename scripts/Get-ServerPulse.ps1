@@ -49,6 +49,82 @@ function Test-Elevated {
         [Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+#region Protected folders
+# Folders only SYSTEM and Administrators can open. C:\ProgramData lets every user create files and folders, so a folder that is
+# already there may belong to someone else or be a link. The same lines are in every script that needs them; a test compares them.
+$trustedSids = @('S-1-5-18', 'S-1-5-32-544')
+
+function Get-PathAttributes([string] $Path) {
+    # Unlike Test-Path and Exists, this also sees a link whose target is gone. Null when there is nothing at all.
+    try { [IO.File]::GetAttributes($Path) }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { $null }
+}
+
+function Test-TrustedOwner([string] $Path) {
+    (Get-Acl -LiteralPath $Path).GetOwner([Security.Principal.SecurityIdentifier]).Value -in $trustedSids
+}
+
+function Test-ProtectedFolder([string] $Path) {
+    $attributes = Get-PathAttributes $Path
+    if ($null -eq $attributes -or !($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    $acl = Get-Acl -LiteralPath $Path
+    if (!$acl.AreAccessRulesProtected -or !(Test-TrustedOwner $Path)) { return $false }
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin $trustedSids) { return $false }
+    }
+    $true
+}
+
+function New-ProtectedFolder([string] $Path) {
+    if ($null -ne (Get-PathAttributes $Path)) { throw "'$Path' already exists." }
+    $security = [Security.AccessControl.DirectorySecurity]::new()
+    $security.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $trustedSids) {
+        $security.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new([Security.Principal.SecurityIdentifier]::new($sid),
+            'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+    }
+    $security.SetOwner([Security.Principal.SecurityIdentifier]::new($trustedSids[-1]))
+    # The permissions are part of the creation, so there is no moment in which others can get in.
+    if ($PSVersionTable.PSEdition -eq 'Core') { $null = [IO.FileSystemAclExtensions]::CreateDirectory($security, $Path) }
+    else { $null = [IO.Directory]::CreateDirectory($Path, $security) }
+    if (!(Test-ProtectedFolder $Path)) { throw "'$Path' could not be limited to administrators." }
+}
+
+function Hide-InstallCode([string] $Text) { $Text -replace 'SP1\.[A-Za-z0-9_-]+', 'SP1.(removed)' }
+
+# Makes the ServerPulse log folder safe to write to. A folder with other permissions, a link or a file in its place is moved aside
+# and never written to. Logs come along only from a folder that administrators own, without the install codes older versions wrote.
+function Initialize-LogFolder([string] $Path) {
+    if (Test-ProtectedFolder $Path) { return }
+    $previous = $null
+    if ($null -ne (Get-PathAttributes $Path)) {
+        $previous = "$Path.old-$([Guid]::NewGuid().ToString('N'))"
+        [IO.Directory]::Move($Path, $previous)
+    }
+    New-ProtectedFolder $Path
+    if (!$previous) { return }
+    $attributes = Get-PathAttributes $previous
+    if (!($attributes -band [IO.FileAttributes]::Directory) -or ($attributes -band [IO.FileAttributes]::ReparsePoint) -or !(Test-TrustedOwner $previous)) {
+        Write-Warning "'$Path' was not created by an administrator. It was moved to '$previous' and is not used; look at it and delete it."
+        return
+    }
+    $latin1 = [Text.Encoding]::GetEncoding(28591)
+    foreach ($name in 'setup-Hub.log', 'setup-Agent.log', 'check-Hub.log', 'check-Agent.log', 'update.log') {
+        $file = [IO.Path]::Combine($previous, $name)
+        $attributes = Get-PathAttributes $file
+        if ($null -eq $attributes) { continue }
+        # A link or folder with a log's name is not a log.
+        if ($attributes -band ([IO.FileAttributes]::ReparsePoint -bor [IO.FileAttributes]::Directory)) { continue }
+        if ([IO.FileInfo]::new($file).Length -le 20MB) {
+            [IO.File]::WriteAllText([IO.Path]::Combine($Path, $name), (Hide-InstallCode ([IO.File]::ReadAllText($file, $latin1))), $latin1)
+        }
+        [IO.File]::Delete($file)
+    }
+    if (![IO.Directory]::GetFileSystemEntries($previous)) { [IO.Directory]::Delete($previous) }
+    else { Write-Warning "Unexpected files were left in '$previous'; look at them and delete the folder." }
+}
+#endregion
+
 #region Release signature
 # The public keys that may sign a release (RSA modulus, base64). scripts/New-SigningKey.ps1 writes them here and into
 # src/ServerPulse.Contracts/release-keys.txt. The same lines are in every script that needs them; a test compares them.
@@ -129,8 +205,9 @@ if ($Action -eq 'Install' -and $Component -eq 'Agent' -and !$InstallCode -and !$
 $assetName = "ServerPulse-$Component-$latest-win-x64.zip"
 if (!($release.assets | Where-Object name -eq 'manifest.json.sig')) { throw "Release v$latest is not signed; refusing to install it." }
 
-$work = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'ServerPulse-' + [guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $work | Out-Null
+# Not the temp folder: programs of this user that are not elevated could swap the files there after they were checked.
+$work = [IO.Path]::Combine([Environment]::GetFolderPath('CommonApplicationData'), 'ServerPulse-setup-' + [guid]::NewGuid().ToString('N'))
+New-ProtectedFolder $work
 try {
     foreach ($name in 'manifest.json', 'manifest.json.sig') { Save-Asset $name ([IO.Path]::Combine($work, $name)) }
     $manifest = Read-SignedManifest ([IO.File]::ReadAllBytes([IO.Path]::Combine($work, 'manifest.json'))) ([IO.File]::ReadAllText([IO.Path]::Combine($work, 'manifest.json.sig'))) $releaseKeys

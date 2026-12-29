@@ -54,6 +54,17 @@ public sealed class SchemaFourTests
     }
 
     [Fact]
+    public async Task AMissingSensorIsABadRequest()
+    {
+        using var factory = new HubFactory();
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", HubFactory.ApiKey);
+        var json = TestData.Json(Version4()).Replace("\"agentVersion\"", "\"sensors\":[null],\"agentVersion\"");
+        using var response = await client.PostAsync("/api/ingest", new StringContent(json, System.Text.Encoding.UTF8, "application/json"));
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task HubReportsVersionsToViewers()
     {
         using var factory = new HubFactory();

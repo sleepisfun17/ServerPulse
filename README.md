@@ -42,7 +42,7 @@ dotnet build ServerPulse.slnx
 .\Publish.ps1
 ```
 
-`Publish.ps1` writes to `artifacts\publish` by default. Pass `-OutputDirectory` to select another location. The Hub executable bundles the dashboard and Chart.js. A normal startup can extract bundled native .NET components into the service account's temporary directory.
+`Publish.ps1` writes to `artifacts\publish` by default. Pass `-OutputDirectory` to select another location. The Hub executable bundles the dashboard and Chart.js. The Hub unpacks its database library into the temp folder of its service account when it starts; a Hub installed as LocalSystem uses `runtime` beside the program instead. The Agent unpacks nothing.
 
 ## Configure the Hub
 
@@ -95,7 +95,7 @@ Configure the staged `appsettings.json` before first installation. From an eleva
 .\Install-ServerPulse.ps1 -Component Agent -PublishDirectory 'C:\ServerPulse-Staging\Agent'
 ```
 
-The default install directory is `%ProgramFiles%\ServerPulse\Hub` or `%ProgramFiles%\ServerPulse\Agent`. Use `-InstallDirectory` to specify an existing or custom install location. Add `-CheckOnly` to probe a running Hub (one that asks for a sign-in counts as running) or validate an Agent connection without installing services. From the Agent directory, `.\ServerPulse.Agent.exe --check` also verifies TLS, the key, and the roster entry using the local settings. The read-only check can use variables from your current shell. Use persistent settings or a machine or service environment for installed services. Installation waits for a fresh sample after the Agent service starts; when the dashboard requires a sign-in the installer cannot see samples, so it only checks that the service keeps running and says so.
+The default install directory is `%ProgramFiles%\ServerPulse\Hub` or `%ProgramFiles%\ServerPulse\Agent`. Use `-InstallDirectory` to specify an existing or custom install location. Only administrators may be able to change that folder and the folders above it, because the service runs the program in it: a new service is refused in any other folder (new folders directly on a drive usually let every user write), and an existing one gets a warning. Add `-CheckOnly` to probe a running Hub (one that asks for a sign-in counts as running) or validate an Agent connection without installing services. From the Agent directory, `.\ServerPulse.Agent.exe --check` also verifies TLS, the key, and the roster entry using the local settings. The read-only check can use variables from your current shell. Use persistent settings or a machine or service environment for installed services. Installation waits for a fresh sample after the Agent service starts; when the dashboard requires a sign-in the installer cannot see samples, so it only checks that the service keeps running and says so.
 
 Grant each service account the **Log on as a service** right and access to its local counters. The Hub account needs read access to the HTTPS certificate. The Hyper-V Agent account also needs access to the local Hyper-V WMI provider. The installer configures three recovery attempts after unexpected exits. A deliberate service stop leaves the service stopped.
 

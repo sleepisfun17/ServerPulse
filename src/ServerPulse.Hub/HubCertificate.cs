@@ -1,4 +1,5 @@
 using System.Net;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
@@ -32,10 +33,7 @@ internal static class HubCertificate
 
         }
         var pfx = CreatePfx(machineName, clock.GetUtcNow());
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllBytes(path, []); // create the file first so its access list is restricted before the key is written
-        Restrict(path);
-        File.WriteAllBytes(path, pfx);
+        WriteRestricted(path, pfx);
         return X509CertificateLoader.LoadPkcs12(pfx, password: null);
     }
 
@@ -62,12 +60,25 @@ internal static class HubCertificate
         return certificate.Export(X509ContentType.Pfx);
     }
 
-    /// <summary>Limits the private key file to SYSTEM, Administrators and the account running the Hub.</summary>
-    internal static void Restrict(string path)
+    /// <summary>
+    /// Writes a file with a secret in it that only SYSTEM, Administrators and the account running the Hub can open. The permissions are part
+    /// of the creation: restricting a file afterwards leaves a moment in which someone else can open it and read what is written later.
+    /// </summary>
+    internal static void WriteRestricted(string path, byte[] content)
     {
-        if (!OperatingSystem.IsWindows())
-            return;
-        var info = new FileInfo(path);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var temporary = path + ".tmp";
+        File.Delete(temporary);
+        using (var stream = OperatingSystem.IsWindows()
+            ? new FileInfo(temporary).Create(FileMode.CreateNew, FileSystemRights.Write, FileShare.None, 4096, FileOptions.None, Restricted())
+            : new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            stream.Write(content);
+        File.Move(temporary, path, overwrite: true);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static FileSecurity Restricted()
+    {
         var security = new FileSecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
         var owners = new SecurityIdentifier[]
@@ -78,6 +89,6 @@ internal static class HubCertificate
         };
         foreach (var sid in owners.Distinct())
             security.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, AccessControlType.Allow));
-        info.SetAccessControl(security);
+        return security;
     }
 }

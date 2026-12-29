@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -86,11 +85,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     };
     options.Events.OnValidatePrincipal = async context =>
     {
-        // A removed account, a changed role or a changed password stops working immediately instead of when the cookie expires.
-        var store = context.HttpContext.RequestServices.GetRequiredService<UserStore>();
-        var name = context.Principal?.Identity?.Name;
-        if (name is null || store.RoleOf(name) != context.Principal!.FindFirstValue(ClaimTypes.Role)
-            || store.StampOf(name) != context.Principal!.FindFirstValue(AdminApi.StampClaim))
+        if (!context.HttpContext.RequestServices.GetRequiredService<UserStore>().IsCurrent(context.Principal))
         {
             context.RejectPrincipal();
             await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
