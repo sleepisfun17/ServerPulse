@@ -298,6 +298,9 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
         public DateTimeOffset? LastFailureAt;
         public int Successes;
         public ActiveAlert? Alert;
+        /// <summary>The attempts since the first failure of the alert, and how many of them failed.</summary>
+        public int AlertAttempts;
+        public int AlertFailures;
         public readonly Queue<(DateTimeOffset At, string? Failure)> Window = new();
         public readonly Queue<ConnectPoint> Points = new();
         /// <summary>The attempts the alert for occasional drops looks at: those that the alert of this target does not cover.</summary>
@@ -422,7 +425,9 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
             track.Points.Enqueue(new ConnectPoint(now.ToUnixTimeSeconds(), result.Ms, result.Failure));
             while (track.Points.Count > 0 && now.ToUnixTimeSeconds() - track.Points.Peek().T > Retention.TotalSeconds)
                 track.Points.Dequeue();
-            var problem = result.Failure is not null || result.Ms >= options.SlowMilliseconds;
+            // What happens in a pause is expected. Remembering it would raise the alert for occasional drops after the pause.
+            var paused = alerts?.IsPaused(target.Name, AlertCenter.ConnectType) == true;
+            var problem = !paused && (result.Failure is not null || result.Ms >= options.SlowMilliseconds);
             if (problem)
                 track.QuietSince = now;
             var covered = track.Alert is not null;
@@ -430,6 +435,14 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
             while (track.Window.Count > options.WindowAttempts)
                 track.Window.Dequeue();
 
+            // An alert from before a restart keeps its share: only a part of its attempts is known here.
+            if (track is { Alert: { } ongoing, AlertAttempts: > 0 })
+            {
+                track.AlertAttempts++;
+                // Only up to the last failure: the good attempts that end the alert say nothing about how bad it was.
+                if (result.Failure is not null)
+                    track.Alert = ongoing with { Value = Math.Round(++track.AlertFailures * 100.0 / track.AlertAttempts, 1) };
+            }
             if (result.Failure is null)
             {
                 track.Successes++;
@@ -437,6 +450,7 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
                 {
                     transition = new AlertTransition("recovered", ended, now);
                     track.Alert = null;
+                    track.AlertAttempts = 0;
                     // Failures the ended alert already covered must not start the next one.
                     track.Window.Clear();
                 }
@@ -453,8 +467,10 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
                 }
                 else if (track.Failures >= options.RaiseFailures)
                 {
-                    track.Alert = new ActiveAlert(AlertId(target.Id), target.Name, AlertCenter.ConnectType, target.Address,
-                        track.Window.First(attempt => attempt.Failure is not null).At, Judge(target, track));
+                    var since = track.Window.SkipWhile(attempt => attempt.Failure is null).ToArray();
+                    (track.AlertAttempts, track.AlertFailures) = (since.Length, track.Failures);
+                    track.Alert = new ActiveAlert(AlertId(target.Id), target.Name, AlertCenter.ConnectType, target.Address, since[0].At, Judge(target, track),
+                        Value: Math.Round(track.AlertFailures * 100.0 / track.AlertAttempts, 1));
                     transition = new AlertTransition("raised", track.Alert, now);
                     // From here on this is an outage with its own alert, so its failures are not occasional drops as well.
                     covered = true;
@@ -462,7 +478,7 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
                 }
             }
 
-            if (!covered)
+            if (!covered && !paused)
                 track.Recent.Add((now, problem, result.Failure));
             if (IsInternet(target))
                 (occasional, occasionalUpdate) = CheckOccasional(now, problem, covered);
@@ -517,13 +533,16 @@ internal sealed class ConnectWorker(ConnectTargets targets, ConnectOptions optio
             AnyClean(pings.Where(ping => routers.Contains(ping.Address))),
             AnyClean(pings.Where(ping => !PingPolicy.IsLocal(ping.Address))));
         var subject = string.Join(", ", affected);
+        var share = Math.Round(problems.Length * 100.0 / attempts, 1);
         if (_occasional is { } active)
         {
+            if (share > (active.Value ?? 0))
+                _occasional = active = active with { Value = share };
             if (active.Cause == cause && active.Subject == subject)
                 return default;
             return (null, _occasional = active with { Cause = cause, Subject = subject });
         }
-        _occasional = new ActiveAlert(OccasionalId, "Internet", AlertCenter.OccasionalType, subject, first, cause);
+        _occasional = new ActiveAlert(OccasionalId, "Internet", AlertCenter.OccasionalType, subject, first, cause, Value: share);
         return (new AlertTransition("raised", _occasional, now), null);
 
         static bool? AnyClean(IEnumerable<(IPAddress Address, PingPoint[] Points)> group)

@@ -15,6 +15,7 @@ internal static class Dashboard
         MapAsset(app, "/dashboard.css", "dashboard.css", "text/css; charset=utf-8");
         MapAsset(app, "/dashboard.js", "dashboard.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/operations.js", "operations.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/alerts.js", "alerts.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/theme.js", "theme.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/access.js", "access.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/prefs.js", "prefs.js", "text/javascript; charset=utf-8");
@@ -220,6 +221,9 @@ internal static class HubJson
 [JsonSerializable(typeof(ManageState))]
 [JsonSerializable(typeof(AlertState))]
 [JsonSerializable(typeof(MuteRequest))]
+[JsonSerializable(typeof(PauseRequest))]
+[JsonSerializable(typeof(AlertEntryRequest))]
+[JsonSerializable(typeof(AlertHistoryPage))]
 [JsonSerializable(typeof(InstallCodeReply))]
 [JsonSerializable(typeof(AgentSetupReply))]
 [JsonSerializable(typeof(ErrorMessage))]

@@ -114,6 +114,8 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             if (_nodes.Remove(hostname))
             {
                 _alerts.Drop((host, type, _) => !AlertCenter.IsNetworkCheck(type) && host.Equals(hostname, StringComparison.OrdinalIgnoreCase));
+                if (_alerts.EndPauses(pause => pause.IsFor(AlertPause.Node, hostname)) is not null)
+                    BroadcastAlertState();
                 Broadcast(new DashboardEvent("roster"));
             }
         }
@@ -163,6 +165,56 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             BroadcastAlertState();
         }
         _alerts.Save();
+        return true;
+    }
+
+    /// <summary>Records alerts as expected, without telling anyone, until the time is up. False when the computer is not known.</summary>
+    public bool PauseAlerts(string scope, string? hostname, TimeSpan duration, string? note)
+    {
+        lock (_gate)
+        {
+            if (scope == AlertPause.Node && (hostname is null || !_nodes.ContainsKey(hostname)))
+                return false;
+            _alerts.Pause(new AlertPause(scope, scope == AlertPause.Node ? _nodes[hostname!].Hostname : null, clock.GetUtcNow() + duration, note));
+            BroadcastAlertState();
+        }
+        _alerts.Save();
+        return true;
+    }
+
+    public bool ResumeAlerts(string scope, string? hostname)
+    {
+        List<AlertTransition> news = [];
+        lock (_gate)
+        {
+            if (!EndPauses(pause => pause.IsFor(scope, hostname), news))
+                return false;
+        }
+        _alerts.Save();
+        foreach (var transition in news)
+            notifier?.Enqueue(transition);
+        return true;
+    }
+
+    // Called inside the lock. A problem that outlasted its pause is news now.
+    private bool EndPauses(Func<AlertPause, bool> filter, List<AlertTransition> news)
+    {
+        if (_alerts.EndPauses(filter) is not { } stillActive)
+            return false;
+        news.AddRange(stillActive.Select(alert => Named(new AlertTransition("raised", alert, clock.GetUtcNow()))));
+        BroadcastAlertState();
+        return true;
+    }
+
+    public AlertHistoryPage? AlertHistory(AlertHistoryFilter filter) => _alerts.Query(filter);
+
+    /// <summary>Changes or removes entries of the alert history and tells every browser.</summary>
+    public bool ChangeAlertHistory(Func<AlertLog, bool> change)
+    {
+        if (!_alerts.ChangeHistory(change))
+            return false;
+        lock (_gate)
+            BroadcastAlertState();
         return true;
     }
 
@@ -346,6 +398,7 @@ internal sealed class NodeStore(IReadOnlyDictionary<string, string> roster, Time
             }
 
             silent = BroadcastAlerts(transitions);
+            EndPauses(pause => pause.UntilUtc <= utc, unmuted);
             if (_alerts.ExpireMutes(utc) is { } stillActive)
             {
                 // The problem outlasted its mute, so it counts as news again.

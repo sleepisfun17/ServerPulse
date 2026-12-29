@@ -6,7 +6,6 @@ const byId = (id) => document.getElementById(id);
 const hourMs = 60 * 60 * 1000;
 const slowSampleGapMs = 60 * 1000;
 const activeShown = 4;
-const historyShown = 5;
 const dayLabel = timeFormat({ month: "short", day: "numeric" });
 const minuteLabel = timeFormat({ hour: "2-digit", minute: "2-digit" });
 const offsetLabel = timeFormat({ hour: "2-digit", minute: "2-digit", timeZoneName: "shortOffset" });
@@ -15,7 +14,7 @@ const alertTime = timeFormat({ month: "short", day: "numeric", hour: "2-digit", 
 const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const integer = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
 
-const alertTypes = {
+export const alertTypes = {
   nodeOffline: () => t("alerts.type.nodeOffline"),
   highCpu: () => t("alerts.type.highCpu"),
   highMemory: () => t("alerts.type.highMemory"),
@@ -33,7 +32,7 @@ const alertTypes = {
 
 // Alerts of the Hub's own network checks name a target instead of a computer. Each type has its panel.
 const checkPanels = { pingDown: "ping-panel", connectFailing: "connect-panel", connectOccasional: "connect-panel" };
-const isCheck = (alert) => alert.type in checkPanels;
+export const isCheck = (alert) => alert.type in checkPanels;
 const causes = {
   localPorts: () => t("connect.cause.localPorts"),
   localNetwork: () => t("connect.cause.localNetwork"),
@@ -47,7 +46,7 @@ const causes = {
 };
 const checkDetail = (alert) => [alert.subject, causes[alert.cause]?.()].filter(Boolean).join(" · ");
 
-function textElement(tag, content, className) {
+export function textElement(tag, content, className) {
   const result = document.createElement(tag);
   result.textContent = content;
   if (className) result.className = className;
@@ -74,7 +73,7 @@ function alertLabel(alert) {
   return alert.subject ? `${title} · ${alert.subject}` : title;
 }
 
-function longDuration(milliseconds) {
+export function longDuration(milliseconds) {
   const minutes = Math.max(0, Math.floor(milliseconds / 60000));
   if (minutes < 1) return t("alerts.underMinute");
   if (minutes < 60) return t("unit.minutes", { value: minutes });
@@ -83,20 +82,34 @@ function longDuration(milliseconds) {
   return hours % 24 ? t("unit.daysHours", { days: Math.floor(hours / 24), hours: hours % 24 }) : t("unit.days", { days: hours / 24 });
 }
 
+const percentAlerts = new Set(["highCpu", "highMemory", "driveCapacity", "driveWear"]);
+
+/** What is known about a finished alert: the highest reading, or what a network check found. Entries from before 3.8.0 have no reading. */
+export function entryDetail(alert) {
+  const value = Number.isFinite(alert.value) ? decimal.format(alert.value) : null;
+  if (isCheck(alert)) {
+    const share = value === null ? "" : t(alert.type === "connectOccasional" ? "alerts.shareSlow" : "alerts.share", { value });
+    return [checkDetail(alert), share].filter(Boolean).join(" · ");
+  }
+  if (value === null || !Number.isFinite(alert.limit)) return "";
+  const unit = percentAlerts.has(alert.type) ? "%" : " °C";
+  return t("alerts.reading", { value: value + unit, limit: decimal.format(alert.limit) + unit });
+}
+
 // Rows are kept and updated in place, so a live reading never takes the focus away from a button.
-function makeAlertRow(open) {
+export function makeAlertRow(open) {
   const row = document.createElement("li");
   row.className = "alert-row";
   const name = textElement("button", "", "alert-node");
   name.type = "button";
   name.addEventListener("click", () => open(row.alert));
   const what = textElement("span", "", "alert-what");
-  what.append(textElement("strong", "", "alert-state"), " ", textElement("span", "", "alert-detail"));
+  what.append(textElement("strong", "", "alert-state"), " ", textElement("span", "", "alert-detail"), " ", textElement("span", t("alerts.expected"), "alert-tag"), textElement("span", "", "alert-note"));
   row.append(name, what, textElement("span", "", "alert-time"));
   return row;
 }
 
-function fillAlertRow(row, alert, name, detail, time) {
+export function fillAlertRow(row, alert, name, detail, time) {
   row.alert = alert;
   const button = row.querySelector(".alert-node");
   setText(button, name);
@@ -104,9 +117,13 @@ function fillAlertRow(row, alert, name, detail, time) {
   setText(row.querySelector(".alert-state"), isCheck(alert) ? alertTypes[alert.type]() : alertLabel(alert));
   setText(row.querySelector(".alert-detail"), detail);
   setText(row.querySelector(".alert-time"), time);
+  row.classList.toggle("expected", Boolean(alert.expected));
+  row.querySelector(".alert-tag").hidden = !alert.expected;
+  setText(row.querySelector(".alert-note"), alert.note ?? "");
+  row.querySelector(".alert-note").hidden = !alert.note;
 }
 
-function setText(element, text) {
+export function setText(element, text) {
   if (element.textContent !== text) element.textContent = text;
 }
 
@@ -225,7 +242,7 @@ const roleCharts = [
 
 import { getPref, setPref } from "./prefs.js";
 
-export function createOperations({ selectNode, invalidate, now, drawChart, setOptions, nodes, labelOf, readingOf, isAdmin, mute, unmute, liveGap }) {
+export function createOperations({ selectNode, showCheck, invalidate, now, drawChart, setOptions, nodes, labelOf, readingOf, isAdmin, mute, unmute, liveGap }) {
   const nameOf = (alert) => alert.type === "connectOccasional" ? t("connect.internet") : (!isCheck(alert) && nodes.has(alert.hostname) ? labelOf(nodes.get(alert.hostname)) : alert.hostname);
   const hourly = { endpoint: "hourly-peaks", intervalMs: 15000 };
   const roles = { endpoint: "role-history", intervalMs: 60000 };
@@ -239,7 +256,6 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
   let alerts = { active: [], muted: [], history: [] };
   let alertsKnown = false;
   let showAllActive = false;
-  let showAllHistory = false;
   let lastHours;
   let lastSort;
 
@@ -369,7 +385,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
   });
 
   const open = (alert) => {
-    if (isCheck(alert)) byId(checkPanels[alert.type]).scrollIntoView({ block: "start" });
+    if (isCheck(alert)) showCheck(checkPanels[alert.type]);
     else if (nodes.has(alert.hostname)) selectNode(alert.hostname);
   };
 
@@ -439,16 +455,12 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
     });
 
     setText(byId("alerts-status"), current.length === 0 ? t("alerts.none") : alerts.history.length === 0 ? t("alerts.noHistory") : "");
-    syncKeyed(byId("alert-history"), showAllHistory ? alerts.history : alerts.history.slice(0, historyShown), (alert) => `${alert.id}|${alert.endedAtUtc}`, () => makeAlertRow(open), (row, alert) =>
-      fillAlertRow(row, alert, nameOf(alert), isCheck(alert) ? checkDetail(alert) : "", t("alerts.lasted", {
+    syncKeyed(byId("alert-history"), alerts.history, (alert) => `${alert.id}|${alert.endedAtUtc}`, () => makeAlertRow(open), (row, alert) =>
+      fillAlertRow(row, alert, nameOf(alert), entryDetail(alert), t("alerts.lasted", {
         time: alertTime.format(new Date(alert.startedAtUtc)), duration: longDuration(Date.parse(alert.endedAtUtc) - Date.parse(alert.startedAtUtc)) })));
-    const older = byId("alert-history-more");
-    older.hidden = alerts.history.length <= historyShown;
-    setText(older, showAllHistory ? t("alerts.showLess") : t("alerts.showAll", { count: alerts.history.length }));
   }
 
   byId("active-alerts-more").addEventListener("click", () => { showAllActive = !showAllActive; renderAlerts(); });
-  byId("alert-history-more").addEventListener("click", () => { showAllHistory = !showAllHistory; renderAlerts(); });
 
   if (getPref("tab") === "hourly") activate("hourly");
 
@@ -478,6 +490,7 @@ export function createOperations({ selectNode, invalidate, now, drawChart, setOp
       if (alerts.muted.some((entry) => entry.id === alert.id)) return;
       byId("alert-announcement").textContent = `${nameOf(alert)} · ${alertLabel(alert)}${action === "recovered" ? ` · ${t("alerts.recovered")}` : ""}`;
     },
-    renderAlerts
+    renderAlerts,
+    openAlert: open
   };
 }

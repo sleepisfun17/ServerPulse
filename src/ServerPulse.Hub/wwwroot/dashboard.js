@@ -12,7 +12,8 @@ document.addEventListener("themechange", () => {
   button.setAttribute("aria-label", t(`header.theme.${next}`));
 });
 import { createOperations } from "./operations.js";
-import { startAccess, sessionStillValid, isAdminSession, openAlertLevels, muteAlert, unmuteAlert } from "./access.js";
+import { createAlertHistory } from "./alerts.js";
+import { startAccess, sessionStillValid, isAdminSession, openAlertLevels, muteAlert, unmuteAlert, pauseAlerts, resumeAlerts, editAlertEntry, removeAlertEntry } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 import { startPing } from "./ping.js";
 import { startConnect } from "./connect.js";
@@ -33,6 +34,7 @@ let selectedHostname = null;
 let view = "overview";
 let lastOpenedHost = null;
 let pendingScroll = null;
+let pendingPanel = null;
 let overviewScroll = 0;
 const rangeMs = { "1h": 60 * 60 * 1000, "24h": 24 * 60 * 60 * 1000, "7d": 7 * 24 * 60 * 60 * 1000, "30d": 30 * 24 * 60 * 60 * 1000 };
 let range = Object.hasOwn(rangeMs, getPref("range")) ? getPref("range") : "1h";
@@ -143,7 +145,7 @@ function lastSeen(node) {
   return node.lastSeenUtc ? t("overview.lastSeen", { time: localTimestamp(node.lastSeenUtc) }) : t("overview.awaitingReport");
 }
 
-// The address decides what is shown: "#/" is the overview, "#/node/<name>" one computer. Back and forward work as in any site.
+// The address decides what is shown: "#/" is the overview, "#/node/<name>" one computer, "#/alerts" the alert history. Back and forward work as in any site.
 function routeHost() {
   const match = /^#\/node\/(.+)$/.exec(location.hash);
   if (!match) return null;
@@ -157,8 +159,13 @@ function selectNode(hostname) {
 
 function applyRoute() {
   const host = routeHost();
-  if (host) {
-    if (view === "overview") overviewScroll = window.scrollY;
+  const history = location.hash === "#/alerts";
+  if (view === "overview" && (host || history)) overviewScroll = window.scrollY;
+  if (history) {
+    view = "alerts";
+    lastOpenedHost = null;
+    pendingScroll = 0;
+  } else if (host) {
     view = "node";
     selectedHostname = host;
     lastOpenedHost = host;
@@ -170,6 +177,16 @@ function applyRoute() {
   queueRender(true);
 }
 window.addEventListener("hashchange", applyRoute);
+
+// The network checks are on the overview, which can be hidden at this moment.
+function showCheck(panel) {
+  if (view === "overview") {
+    byId(panel).scrollIntoView({ block: "start" });
+    return;
+  }
+  pendingPanel = panel;
+  location.hash = "#/";
+}
 
 // A display name set by an administrator wins, then the full computer name, then what Windows reports (15 characters at most).
 const labelOf = (node) => node.displayName || node.fullName || node.hostname;
@@ -228,7 +245,11 @@ function applyNodeFilter() {
     if (match) { shown++; headingHasCards = true; }
   }
   closeHeading();
-  byId("overview-tools").hidden = nodes.size < 3 && !nodeFilter;
+  // With one or two computers there is nothing to filter, but an administrator still needs the pause button.
+  const few = nodes.size < 3 && !nodeFilter;
+  byId("overview-tools").hidden = few && !isAdminSession();
+  byId("node-filter").hidden = few;
+  byId("layout-toggle").hidden = few;
   byId("filter-status").textContent = nodeFilter ? t("overview.filterCount", { shown, total: nodes.size }) : "";
 }
 
@@ -256,7 +277,7 @@ byId("layout-toggle").addEventListener("click", () => {
   applyNodeLayout();
 });
 document.addEventListener("keydown", (event) => {
-  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k" && view === "overview" && !byId("overview-tools").hidden) {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "k" && view === "overview" && !byId("overview-tools").hidden && !byId("node-filter").hidden) {
     event.preventDefault();
     byId("node-filter").focus();
     byId("node-filter").select();
@@ -948,18 +969,22 @@ function queueRender(renderChartsToo) {
     layoutNodeCards(ordered);
     applyNodeFilter();
     const showDetail = view === "node";
-    if (!showDetail) operations.renderAlerts();
-    byId("overview-view").hidden = showDetail;
+    if (view === "overview") operations.renderAlerts();
+    byId("overview-view").hidden = view !== "overview";
+    alertHistory.show(view === "alerts");
     const selected = showDetail ? nodes.get(selectedHostname) : null;
     if (selected) renderDetail(selected);
     else byId("node-detail").hidden = true;
     // A link to a computer that does not exist (any more) falls back to the overview.
     if (showDetail && nodes.size && !selected) location.replace("#/");
-    document.title = selected ? `${labelOf(selected)} · ServerPulse` : "ServerPulse";
+    document.title = selected ? `${labelOf(selected)} · ServerPulse` : view === "alerts" ? `${t("alerts.history")} · ServerPulse` : "ServerPulse";
     chartsNeedRender = false;
     if (pendingScroll !== null) {
       window.scrollTo(0, pendingScroll);
-      if (!showDetail && lastOpenedHost) cards.get(lastOpenedHost)?.querySelector(".card-open").focus({ preventScroll: true });
+      if (pendingPanel && view === "overview") {
+        byId(pendingPanel).scrollIntoView({ block: "start" });
+        pendingPanel = null;
+      } else if (!showDetail && lastOpenedHost) cards.get(lastOpenedHost)?.querySelector(".card-open").focus({ preventScroll: true });
       pendingScroll = null;
     }
   });
@@ -1320,7 +1345,8 @@ function trimHistory() {
   }
 }
 
-const operations = createOperations({ selectNode, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, labelOf, readingOf: alertReading, isAdmin: isAdminSession, mute: muteAlert, unmute: unmuteAlert, liveGap: gapMs });
+const operations = createOperations({ selectNode, showCheck, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, labelOf, readingOf: alertReading, isAdmin: isAdminSession, mute: muteAlert, unmute: unmuteAlert, liveGap: gapMs });
+const alertHistory = createAlertHistory({ nodes, labelOf, now: hubNow, isAdmin: isAdminSession, open: operations.openAlert, pause: pauseAlerts, resume: resumeAlerts, edit: editAlertEntry, remove: removeAlertEntry });
 let stream;
 function connect() {
   stream?.close();
@@ -1340,6 +1366,7 @@ function connect() {
       cards.delete(hostname);
     }
     operations.setSnapshot(data.alerts);
+    alertHistory.setState(data.alerts);
     trimHistory();
     setConnection("live", t("header.live"));
     queueRender(true);
@@ -1360,7 +1387,11 @@ function connect() {
     queueRender(false);
   });
   stream.addEventListener("alert", (event) => operations.announceAlert(JSON.parse(event.data)));
-  stream.addEventListener("alerts", (event) => operations.setAlerts(JSON.parse(event.data)));
+  stream.addEventListener("alerts", (event) => {
+    const state = JSON.parse(event.data);
+    operations.setAlerts(state);
+    alertHistory.setState(state);
+  });
   stream.addEventListener("roster", connect);
   stream.addEventListener("error", async () => {
     setConnection("reconnecting", t("header.reconnecting"));

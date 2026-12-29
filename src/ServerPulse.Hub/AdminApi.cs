@@ -22,6 +22,11 @@ internal sealed record ErrorMessage(string Error,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 /// <param name="Hours">24 or 168; without it the mute lasts until the alert clears.</param>
 internal sealed record MuteRequest(string? Id, int? Hours = null);
+/// <param name="Scope">See <see cref="AlertPause"/>.</param>
+/// <param name="Minutes">30, 60 or 120; not used to end a pause.</param>
+internal sealed record PauseRequest(string? Scope, string? Hostname = null, int? Minutes = null, string? Note = null);
+/// <param name="Nearby">Also change the alerts that started around the same time.</param>
+internal sealed record AlertEntryRequest(long Key, bool Nearby = false, string? Note = null, bool Expected = false);
 internal sealed record PingRequest(string? Name, string? Address);
 internal sealed record InstallCodeReply(string Code);
 internal sealed record AgentSetupReply(string Version);
@@ -268,6 +273,40 @@ internal static class AdminApi
                 ? Results.NoContent() : Error("That alert is not muted.", StatusCodes.Status404NotFound);
         });
 
+        admin.MapPost("/alerts/pause", async (HttpContext context, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.PauseRequest);
+            if (request is not { Scope: AlertPause.All or AlertPause.Checks or AlertPause.Node, Minutes: 30 or 60 or 120 })
+                return Error("Pause alerts for 30 minutes, 1 hour or 2 hours.");
+            var note = AlertLog.CleanNote(request.Note);
+            if (note?.Length > AlertLog.MaxNoteLength)
+                return Error("Use a note of up to 120 characters.");
+            return store.PauseAlerts(request.Scope, request.Hostname, TimeSpan.FromMinutes(request.Minutes.Value), note)
+                ? Results.NoContent() : Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+        });
+
+        admin.MapPost("/alerts/resume", async (HttpContext context, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.PauseRequest);
+            return request?.Scope is { } scope && store.ResumeAlerts(scope, request.Hostname)
+                ? Results.NoContent() : Error("That pause is already over.", StatusCodes.Status404NotFound);
+        });
+
+        admin.MapPost("/alerts/history/edit", async (HttpContext context, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.AlertEntryRequest);
+            var note = AlertLog.CleanNote(request?.Note);
+            if (note?.Length > AlertLog.MaxNoteLength)
+                return Error("Use a note of up to 120 characters.");
+            return ChangeHistory(store, log => request is not null && log.Edit(request.Key, request.Nearby, note, request.Expected));
+        });
+
+        admin.MapPost("/alerts/history/remove", async (HttpContext context, NodeStore store) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.AlertEntryRequest);
+            return ChangeHistory(store, log => request is not null && log.Remove(request.Key, request.Nearby));
+        });
+
         admin.MapPut("/machines/{name}/alerts", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>
         {
             var request = await ReadAsync(context.Request, HubJson.Context.AlertThresholds);
@@ -330,6 +369,18 @@ internal static class AdminApi
         if (!HttpMethods.IsGet(request.Method) && request.Headers[RequestHeader].ToString() != "1")
             return Error("Missing request header.", StatusCodes.Status400BadRequest);
         return await next(context);
+    }
+
+    private static IResult ChangeHistory(NodeStore store, Func<AlertLog, bool> change)
+    {
+        try
+        {
+            return store.ChangeAlertHistory(change) ? Results.NoContent() : Error("That entry is no longer in the history.", StatusCodes.Status404NotFound);
+        }
+        catch (Exception exception) when (exception is Microsoft.Data.Sqlite.SqliteException or IOException)
+        {
+            return Error("The alert history could not be changed. Try again.", StatusCodes.Status503ServiceUnavailable);
+        }
     }
 
     private static async Task<T?> ReadAsync<T>(HttpRequest request, JsonTypeInfo<T> typeInfo) where T : class

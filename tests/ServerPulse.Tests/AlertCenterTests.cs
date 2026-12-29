@@ -158,15 +158,17 @@ public sealed class AlertCenterTests : IDisposable
     }
 
     [Fact]
-    public void HistoryIsLimitedAndADamagedFileDoesNotStopTheHub()
+    public void WaitingAlertsAreLimitedAndADamagedFileDoesNotStopTheHub()
     {
         var store = Start();
-        for (var index = 0; index < AlertCenter.MaxHistory + 5; index++)
+        for (var index = 0; index < AlertCenter.MaxWaiting + 5; index++)
         {
             Send(store, 90);
             Send(store, 50);
         }
-        Assert.Equal(AlertCenter.MaxHistory, State(store).History.Length);
+        Assert.Equal(AlertCenter.RecentCount, State(store).History.Length);
+        using (var saved = JsonDocument.Parse(File.ReadAllText(FilePath)))
+            Assert.Equal(AlertCenter.MaxWaiting, saved.RootElement.GetProperty("history").GetArrayLength());
         foreach (var damaged in new[] { "{ not json", "{\"active\":[{}]}" })
         {
             File.WriteAllText(FilePath, damaged);

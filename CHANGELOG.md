@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [3.8.0]
+
+- New: finished alerts are kept for one year instead of the last 100. **Open full history** on the overview lists them by day, with filters for the computer or network check, the type and the period (7 days to 1 year), and totals: how many alerts, how long together and the longest one. Your existing entries are taken over.
+- New: administrators can edit an entry. Add a note such as "Router restart", mark it as **expected** so that it is left out of the totals, or remove it. One change can include every alert that started within 5 minutes, because one cause often raises several.
+- New: **Pause alerts** for 30 minutes, 1 hour or 2 hours, for the network checks, one computer or everything. Checks and charts go on, nothing is sent, and what begins and ends in that time is recorded as expected. A problem that is still there at the end is reported as usual.
+- New entries also show the highest reading and its limit, or how many connection attempts failed.
+- Change how long alerts are kept with `Hub:History:AlertDays` (default 365).
+- Only the Hub needs updating. If you go back to an older Hub, it starts with an empty alert history; the entries stay in the database for the next update.
+
 ## [3.7.2]
 
 - **Security:** the Agent no longer unpacks files into the Windows temp folder when it starts. On Windows versions where the temp folder of the system account is `C:\Windows\Temp`, which every user can write to, someone signed in to that computer could have put their own library there and had the Agent service load it with full rights. Newer Windows versions give the system account a private folder.

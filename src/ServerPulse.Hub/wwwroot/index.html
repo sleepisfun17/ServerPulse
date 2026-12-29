@@ -52,6 +52,7 @@
 
   <main>
     <noscript><p class="notice" data-i18n="header.noscript">Enable JavaScript to view live server metrics.</p></noscript>
+    <div id="pause-bars" role="status"></div>
     <div id="overview-view">
     <section aria-labelledby="overview-title">
       <div class="section-heading">
@@ -62,6 +63,7 @@
         <label class="visually-hidden" for="node-filter" data-i18n="overview.filterAria">Filter computers</label>
         <input id="node-filter" type="search" placeholder="Filter computers (Ctrl+K)" data-i18n-placeholder="overview.filterPlaceholder" autocomplete="off" maxlength="64">
         <p id="filter-status" class="muted" role="status"></p>
+        <button id="pause-button" class="header-button" type="button" data-i18n="alerts.pause" hidden>Pause alerts</button>
         <button id="layout-toggle" class="header-button" type="button" aria-pressed="false" data-i18n="overview.layout.list">List view</button>
       </div>
       <section id="active-alerts-panel" class="panel active-alerts-panel" aria-labelledby="active-alerts-title" hidden>
@@ -82,7 +84,7 @@
         <p id="alerts-status" class="muted"></p>
       </div>
       <ul id="alert-history" class="alert-list" aria-labelledby="alerts-title"></ul>
-      <button id="alert-history-more" class="header-button" type="button" hidden></button>
+      <a class="header-button" href="#/alerts" data-i18n="alerts.openHistory">Open full history</a>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
     <div class="check-panels">
@@ -111,6 +113,51 @@
     </section>
     </div>
     </div>
+
+    <section id="history-view" aria-labelledby="history-title" hidden>
+      <a class="back-link" href="#/" data-i18n="detail.back">&larr; All computers</a>
+      <div class="section-heading">
+        <h1 id="history-title" data-i18n="alerts.history">Alert history</h1>
+        <div id="history-period" class="range-picker" role="group" aria-label="Period" data-i18n-aria-label="alerts.page.period">
+          <button type="button" data-days="7" aria-pressed="false" data-i18n="detail.range.7d">7 d</button>
+          <button type="button" data-days="30" aria-pressed="true" data-i18n="detail.range.30d">30 d</button>
+          <button type="button" data-days="90" aria-pressed="false" data-i18n="alerts.page.90d">90 d</button>
+          <button type="button" data-days="365" aria-pressed="false" data-i18n="alerts.page.1y">1 y</button>
+        </div>
+      </div>
+      <div class="history-filters">
+        <label for="history-source"><span data-i18n="alerts.page.source">Computer or check</span>
+          <select id="history-source"><option value="" data-i18n="alerts.page.allSources">All</option></select>
+        </label>
+        <label for="history-type"><span data-i18n="alerts.page.type">Type</span>
+          <select id="history-type"><option value="" data-i18n="alerts.page.allTypes">All types</option></select>
+        </label>
+        <label class="check-field"><input id="history-expected" type="checkbox" checked> <span data-i18n="alerts.page.showExpected">Show expected</span></label>
+      </div>
+      <p id="history-problem" class="notice" role="status" hidden></p>
+      <section id="history-totals-panel" class="panel history-panel" aria-labelledby="history-totals-title" hidden>
+        <div class="panel-heading">
+          <h2 id="history-totals-title" data-i18n="alerts.page.totals">Totals</h2>
+          <p id="history-left-out" class="muted"></p>
+        </div>
+        <table class="history-totals">
+          <thead>
+            <tr>
+              <th scope="col" data-i18n="alerts.page.source">Computer or check</th>
+              <th scope="col" class="number" data-i18n="alerts.page.alerts">Alerts</th>
+              <th scope="col" class="number" data-i18n="alerts.page.totalTime">Total time</th>
+              <th scope="col" class="number" data-i18n="alerts.page.longest">Longest</th>
+            </tr>
+          </thead>
+          <tbody id="history-totals"></tbody>
+        </table>
+      </section>
+      <section id="history-list-panel" class="panel history-panel" aria-labelledby="history-count" hidden>
+        <h2 id="history-count" role="status"></h2>
+        <ul id="history-list" class="alert-list"></ul>
+        <button id="history-more" class="header-button" type="button" data-i18n="alerts.page.more" hidden>Show more</button>
+      </section>
+    </section>
 
     <section id="node-detail" class="node-detail" aria-labelledby="detail-name" hidden>
       <a id="back-link" class="back-link" href="#/" data-i18n="detail.back">&larr; All computers</a>
@@ -345,6 +392,46 @@
         <button type="submit" value="168" class="header-button" data-i18n="alerts.muteWeek">7 days</button>
         <button type="submit" value="clear" class="header-button" data-i18n="alerts.muteUntilClear">Until it clears</button>
         <button type="submit" value="" class="header-button" data-i18n="dialog.cancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="pause-dialog" class="dialog" aria-labelledby="pause-title" aria-describedby="pause-hint">
+    <form id="pause-form" class="form-stack" autocomplete="off">
+      <h2 id="pause-title" data-i18n="alerts.pause">Pause alerts</h2>
+      <p id="pause-hint" class="muted quiet-detail" data-i18n="alerts.pause.hint">Checks and charts keep running. Nothing is sent, and alerts from this time are logged as expected. A problem that is still there at the end alerts as usual.</p>
+      <label for="pause-scope"><span data-i18n="alerts.pause.for">Pause for</span>
+        <select id="pause-scope"></select>
+      </label>
+      <div class="field-group">
+        <span id="pause-length-label" data-i18n="alerts.pause.length">How long</span>
+        <div id="pause-length" class="range-picker" role="group" aria-labelledby="pause-length-label">
+          <button type="button" data-minutes="30" aria-pressed="true" data-i18n="alerts.pause.30">30 min</button>
+          <button type="button" data-minutes="60" aria-pressed="false" data-i18n="alerts.pause.60">1 hour</button>
+          <button type="button" data-minutes="120" aria-pressed="false" data-i18n="alerts.pause.120">2 hours</button>
+        </div>
+      </div>
+      <label for="pause-note"><span data-i18n="alerts.pause.note">Note (optional)</span>
+        <input id="pause-note" type="text" maxlength="120" placeholder="Router restart" data-i18n-placeholder="alerts.noteExample">
+      </label>
+      <div class="form-actions">
+        <button id="pause-cancel" class="header-button" type="button" data-i18n="dialog.cancel">Cancel</button>
+        <button class="header-button primary" type="submit" data-i18n="alerts.pause.start">Pause</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="entry-dialog" class="dialog" aria-labelledby="entry-title" aria-describedby="entry-name">
+    <form id="entry-form" class="form-stack" autocomplete="off">
+      <h2 id="entry-title" data-i18n="alerts.editTitle">Edit entry</h2>
+      <p id="entry-name" class="muted quiet-detail"></p>
+      <label for="entry-note"><span data-i18n="alerts.note">Note</span>
+        <input id="entry-note" type="text" maxlength="120" placeholder="Router restart" data-i18n-placeholder="alerts.noteExample">
+      </label>
+      <label class="check-field"><input id="entry-expected" type="checkbox"> <span data-i18n="alerts.expectedHint">Expected. Leave it out of the totals.</span></label>
+      <label id="entry-nearby-field" class="check-field"><input id="entry-nearby" type="checkbox"> <span id="entry-nearby-text"></span></label>
+      <div class="form-actions">
+        <button id="entry-remove" class="header-button danger" type="button" data-i18n="alerts.remove">Remove</button>
+        <button id="entry-cancel" class="header-button" type="button" data-i18n="dialog.cancel">Cancel</button>
+        <button class="header-button primary" type="submit" data-i18n="alerts.save">Save</button>
       </div>
     </form>
   </dialog>

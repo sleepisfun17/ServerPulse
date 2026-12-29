@@ -644,6 +644,10 @@ async function alertAction(path, body) {
 /** Mutes an alert for a number of hours, or until it clears when hours is null. The live stream brings the new list. */
 export const muteAlert = (id, hours) => alertAction("/api/admin/alerts/mute", { id, hours });
 export const unmuteAlert = (id) => alertAction("/api/admin/alerts/unmute", { id });
+export const pauseAlerts = (pause) => alertAction("/api/admin/alerts/pause", pause);
+export const resumeAlerts = (pause) => alertAction("/api/admin/alerts/resume", pause);
+export const editAlertEntry = (entry) => alertAction("/api/admin/alerts/history/edit", entry);
+export const removeAlertEntry = (entry) => alertAction("/api/admin/alerts/history/remove", entry);
 
 /** Opens Manage on the Computers tab with this computer's alert levels expanded. */
 export function openAlertLevels(hostname) {

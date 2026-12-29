@@ -74,8 +74,9 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
             ClearMissing(Disk, disks.Select(disk => disk.Drive), utc, transitions);
             foreach (var disk in disks)
             {
+                Observe(Disk, disk.Drive, disk.UsedPercent);
                 if (disk.UsedPercent > _options.Drive.RaisePercent)
-                    SetActive(Disk, disk.Drive, true, utc, transitions);
+                    SetActive(Disk, disk.Drive, true, utc, transitions, value: disk.UsedPercent, limit: _options.Drive.RaisePercent);
                 else if (disk.UsedPercent <= _options.Drive.ClearPercent)
                     SetActive(Disk, disk.Drive, false, utc, transitions);
             }
@@ -106,6 +107,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
     private void TrackSustained(string type, SustainedAlertOptions threshold, double? value, ref long? candidateSince,
         long now, DateTimeOffset utc, List<AlertTransition> transitions)
     {
+        Observe(type, null, value);
         var active = _active.ContainsKey((type, null));
         var meetsCondition = active ? value <= threshold.ClearPercent : value > threshold.RaisePercent;
         if (!meetsCondition)
@@ -118,7 +120,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
         var seconds = active ? threshold.ClearAfterSeconds : threshold.RaiseAfterSeconds;
         if (clock.GetElapsedTime(candidateSince.Value, now) >= TimeSpan.FromSeconds(seconds))
         {
-            SetActive(type, null, !active, utc, transitions);
+            SetActive(type, null, !active, utc, transitions, value: value, limit: threshold.RaisePercent);
             candidateSince = null;
         }
     }
@@ -159,7 +161,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
             else if (disk.Health == "Healthy")
                 SetActive(DriveHealth, name, false, utc, transitions);
             if (disk.WearPercent is { } wear)
-                SetActive(DriveWear, name, wear >= _options.DriveWearPercent, utc, transitions);
+                SetActive(DriveWear, name, wear >= _options.DriveWearPercent, utc, transitions, value: wear, limit: _options.DriveWearPercent);
         }
     }
 
@@ -170,6 +172,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
         long now, DateTimeOffset utc, List<AlertTransition> transitions)
     {
         var key = (type, subject?.ToUpperInvariant());
+        Observe(type, subject, celsius);
         var active = _active.ContainsKey(key);
         if (celsius is not { } value || !(active ? value <= limit.ClearCelsius : value > limit.RaiseCelsius))
         {
@@ -180,7 +183,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
             _hotSince[key] = since = now;
         if (clock.GetElapsedTime(since, now) < TimeSpan.FromSeconds(active ? limit.ClearAfterSeconds : limit.RaiseAfterSeconds))
             return;
-        SetActive(type, subject, !active, utc, transitions);
+        SetActive(type, subject, !active, utc, transitions, value: value, limit: limit.RaiseCelsius);
         _hotSince.Remove(key);
     }
 
@@ -202,8 +205,16 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
         _hotSince.Clear();
     }
 
+    // The history shows how far it went, so an active alert remembers its highest reading.
+    private void Observe(string type, string? subject, double? value)
+    {
+        var key = (type, subject?.ToUpperInvariant());
+        if (value is { } reading && _active.TryGetValue(key, out var alert) && !(reading <= alert.Value))
+            _active[key] = alert with { Value = reading };
+    }
+
     private void SetActive(string type, string? subject, bool raised, DateTimeOffset utc,
-        List<AlertTransition> transitions, DateTimeOffset? since = null)
+        List<AlertTransition> transitions, DateTimeOffset? since = null, double? value = null, double? limit = null)
     {
         var key = (type, subject?.ToUpperInvariant());
         if (raised)
@@ -211,7 +222,7 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
             if (_active.ContainsKey(key))
                 return;
             var id = $"{hostname}/{type}/{key.Item2}";
-            var alert = new ActiveAlert(id, hostname, type, subject, since ?? utc);
+            var alert = new ActiveAlert(id, hostname, type, subject, since ?? utc, Value: value, Limit: limit);
             _active.Add(key, alert);
             transitions.Add(new AlertTransition("raised", alert, utc));
         }
@@ -223,7 +234,11 @@ internal sealed class NodeAlerts(string hostname, TimeProvider clock, AlertOptio
 }
 
 /// <param name="Cause">Only for connection checks: what kind of drop it looks like, see <see cref="ConnectCause"/>.</param>
-internal sealed record ActiveAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset StartedAtUtc, string? Cause = null);
+/// <param name="Value">The highest reading so far; for connection checks the share of failed attempts in percent.</param>
+/// <param name="Limit">The level it was raised at.</param>
+/// <param name="Expected">It began in a pause that is not over yet. Only <see cref="AlertCenter"/> sets this and the note of that pause.</param>
+internal sealed record ActiveAlert(string Id, string Hostname, string Type, string? Subject, DateTimeOffset StartedAtUtc, string? Cause = null,
+    double? Value = null, double? Limit = null, bool Expected = false, string? Note = null);
 
 /// <param name="Name">The name people know the computer by, for notifications.</param>
 internal sealed record AlertTransition(string Action, ActiveAlert Alert, DateTimeOffset OccurredAtUtc, string? Name = null);

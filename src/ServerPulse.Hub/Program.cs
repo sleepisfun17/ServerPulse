@@ -128,7 +128,8 @@ if (historyOptions.Enabled)
     builder.Services.AddSingleton<IMetricHistory>(provider => provider.GetRequiredService<HistoryStore>());
     builder.Services.AddHostedService<HistoryDatabaseWorker>();
 }
-builder.Services.AddSingleton(provider => new AlertCenter(Path.Combine(dataPath, "alerts.json"), provider.GetRequiredService<ILogger<AlertCenter>>()));
+builder.Services.AddSingleton(provider => new AlertCenter(Path.Combine(dataPath, "alerts.json"), provider.GetRequiredService<ILogger<AlertCenter>>(),
+    new AlertLog(Path.Combine(dataPath, "serverpulse.db"), historyOptions.AlertDays, provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<AlertLog>>())));
 builder.Services.AddSingleton(provider =>
 {
     var store = new NodeStore(roster, provider.GetRequiredService<TimeProvider>(),
@@ -293,6 +294,15 @@ app.MapGet("/api/connect/{id}/history", (string id, string? range, ConnectTarget
     return store.Query(ConnectWorker.HistoryHost, range ?? "", ConnectWorker.HistoryKeys(id)) is { } result
         ? Results.Json(result, HubJson.Context.HistoryResponse)
         : Results.Json(new ErrorMessage("Use range 24h, 7d or 30d."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status400BadRequest);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/alerts/history", (int? days, string? source, string? type, bool? expected, int? limit, NodeStore store, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    if (days is < 1 or > 3650)
+        return Results.Json(new ErrorMessage("Use a period between 1 and 3650 days."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status400BadRequest);
+    return store.AlertHistory(new AlertHistoryFilter(days ?? 30, source, type, expected ?? true, limit ?? 100)) is { } page
+        ? Results.Json(page, HubJson.Context.AlertHistoryPage)
+        : Results.Json(new ErrorMessage("The alert history could not be read. Try again."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status503ServiceUnavailable);
 }).RequireAuthorization("Viewer");
 app.MapGet("/api/nodes", (NodeStore store, HttpResponse response) =>
 {

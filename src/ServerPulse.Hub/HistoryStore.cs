@@ -13,12 +13,17 @@ internal sealed class HistoryOptions
     /// <summary>How long ten-minute averages and peaks are kept.</summary>
     public int TenMinuteDays { get; set; } = 30;
 
+    /// <summary>How long finished alerts are kept.</summary>
+    public int AlertDays { get; set; } = 365;
+
     public bool Enabled { get; set; } = true;
 
     public void Validate()
     {
         if (MinuteDays is < 1 or > 365 || TenMinuteDays is < 1 or > 365 || TenMinuteDays < MinuteDays)
             throw new InvalidOperationException("Hub:History:MinuteDays and TenMinuteDays must be 1-365 and TenMinuteDays at least MinuteDays.");
+        if (AlertDays is < 1 or > 3650)
+            throw new InvalidOperationException("Hub:History:AlertDays must be 1-3650.");
     }
 }
 

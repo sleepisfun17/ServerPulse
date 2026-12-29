@@ -161,7 +161,9 @@ public sealed class ConnectTests : IDisposable
         Assert.True(worker.States()[0].Failing);
         await Run(worker, ".");
         Assert.Equal(["raised", "recovered"], _sent.Sent.Select(transition => transition.Action));
-        Assert.Equal(raised.Alert, _sent.Sent[1].Alert);
+        Assert.Equal(raised.Alert with { Value = null }, _sent.Sent[1].Alert with { Value = null });
+        // Four of the 18 attempts up to the last failure; the ten good ones after it do not count.
+        Assert.Equal(22.2, _sent.Sent[1].Alert.Value);
         Assert.False(worker.States()[0].Failing);
     }
 
@@ -170,6 +172,21 @@ public sealed class ConnectTests : IDisposable
     {
         await Run(Create(), "x....x....x....x....x");
         Assert.Equal(AlertCenter.OccasionalType, Assert.Single(_sent.Sent).Alert.Type);
+    }
+
+    [Fact]
+    public async Task FailuresInAPauseAreNotOccasionalDropsAfterIt()
+    {
+        var center = new AlertCenter(null, NullLogger.Instance);
+        var worker = Create(alerts: center);
+        await Run(worker, Quiet(30));
+        center.Pause(new AlertPause(AlertPause.Checks, null, _clock.GetUtcNow().AddMinutes(30)));
+        await Run(worker, RealDrops);
+        center.EndPauses(_ => true);
+        await Run(worker, "c" + Quiet(5));
+        Assert.Empty(_sent.Sent);
+        // The panel still shows what happened.
+        Assert.Equal(3, worker.States()[0].Recent.Failed);
     }
 
     private static string Quiet(int minutes) => new('.', minutes * 4);
