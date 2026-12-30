@@ -284,9 +284,10 @@ async function record(run, name, index, attempt) {
     const folder = join(run, `${name}-frames-${attempt}`);
     mkdirSync(folder);
     const frames = [];
-    const keep = (data, time) => {
+    /** `until`: only for a screenshot, when it was ready. */
+    const keep = (data, time, until) => {
       const file = `${String(frames.length).padStart(5, "0")}.jpg`;
-      frames.push({ file, time });
+      frames.push({ file, time, until });
       writeFileSync(join(folder, file), Buffer.from(data, "base64"));
     };
     page.onFrame(({ data, metadata }) => keep(data, metadata.timestamp));
@@ -302,15 +303,18 @@ async function record(run, name, index, attempt) {
       looking = true;
       const time = Date.now() / 1000;
       // A page that reloads never answers, so the wait has an end.
-      await Promise.race([send("Page.captureScreenshot", { format: "jpeg", quality: 92 }).then(({ data }) => keep(data, time), () => {}), sleep(400)]);
+      await Promise.race([send("Page.captureScreenshot", { format: "jpeg", quality: 92 }).then(({ data }) => keep(data, time, Date.now() / 1000), () => {}), sleep(400)]);
       looking = false;
     }, 50);
     await act(tools);
     const length = (performance.now() - started) / 1000;
     clearInterval(watchdog);
     while (looking) await sleep(10);
-    frames.sort((a, b) => a.time - b.time);
     await send("Page.stopScreencast");
+    // When the stream woke up during a screenshot, the screenshot may show a later moment than the frame after it: a jump back. The stream is enough then.
+    const streamed = frames.filter(({ until }) => !until);
+    frames.splice(0, frames.length, ...frames.filter(({ time, until }) => !until || !streamed.some((frame) => frame.time > time && frame.time <= until)));
+    frames.sort((a, b) => a.time - b.time);
     const gap = Math.max(...frames.map(({ time }, i) => (frames[i + 1]?.time ?? clockStart + length) - time));
     // Quiet moments are photographed too, so a long gap means the recording froze.
     if (gap > 0.6) throw new Error(`the recording froze for ${gap.toFixed(1)} seconds, record it again`);
