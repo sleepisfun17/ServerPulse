@@ -141,7 +141,8 @@ ${sounds.join("\n")}
 mkdirSync(join(promo, "out"), { recursive: true });
 const file = join(promo, "out", `${product.id}-${name}${japanese ? "-ja" : ""}${draft ? "-draft" : ""}.mp4`);
 console.log(`${total.toFixed(1)} seconds: ${plan.map(({ id, start }) => `${id} ${start.toFixed(1)}`).join(", ")}, outro ${outro.toFixed(1)}`);
+// Fast capture is off because it leaves single empty frames where a scene should be.
 const { status } = spawnSync(process.execPath, [join(promo, "node_modules/hyperframes/bin/hyperframes.mjs"), "render", folder, "-o", file, "--fps", String(FPS),
-  "--quality", draft ? "draft" : "delivery", "--video-frame-format", "png", "--quiet"], { stdio: "inherit", env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1" } });
+  "--quality", draft ? "draft" : "delivery", "--video-frame-format", "png", "--experimental-fast-capture=false", "--quiet"], { stdio: "inherit", env: { ...process.env, HYPERFRAMES_NO_TELEMETRY: "1" } });
 if (status) process.exit(status);
 console.log(file);
