@@ -16,6 +16,7 @@ internal static class Dashboard
         MapAsset(app, "/dashboard.js", "dashboard.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/operations.js", "operations.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/alerts.js", "alerts.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/power.js", "power.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/theme.js", "theme.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/access.js", "access.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/prefs.js", "prefs.js", "text/javascript; charset=utf-8");
@@ -138,7 +139,7 @@ internal sealed record DashboardEvent(string Name, NodeStatus? Node = null, Char
 }
 
 internal sealed record ChartPoint(DateTimeOffset ReceivedAtUtc, double? CpuUsagePercent, double? MemoryUsedPercent,
-    ChartDisk[]? Disks, NetworkMetrics[]? Network, ChartGpu[]? Gpus = null, ChartTemperature[]? Temperatures = null)
+    ChartDisk[]? Disks, NetworkMetrics[]? Network, ChartGpu[]? Gpus = null, ChartTemperature[]? Temperatures = null, ChartPower? Power = null)
 {
     public static ChartPoint From(MetricSample sample, DateTimeOffset receivedAt) => new(receivedAt,
         sample.Cpu.UsagePercent, sample.Memory.UsedPercent,
@@ -146,7 +147,7 @@ internal sealed record ChartPoint(DateTimeOffset ReceivedAtUtc, double? CpuUsage
         sample.Network,
         sample.Gpus?.Select(gpu => new ChartGpu(gpu.Id, gpu.Name, gpu.UsagePercent,
             gpu.MemoryUsedGb is { } used && gpu.MemoryTotalGb is > 0 and var total ? Math.Min(100, used / total * 100) : null)).ToArray(),
-        ReadTemperatures(sample) is { Length: > 0 } temperatures ? temperatures : null);
+        ReadTemperatures(sample) is { Length: > 0 } temperatures ? temperatures : null, ChartPower.From(sample));
 
     /// <summary>Every temperature in a sample, keyed the same way as the history database ("temp:" + Id).</summary>
     public static ChartTemperature[] ReadTemperatures(MetricSample sample)
@@ -224,6 +225,9 @@ internal static class HubJson
 [JsonSerializable(typeof(PauseRequest))]
 [JsonSerializable(typeof(AlertEntryRequest))]
 [JsonSerializable(typeof(AlertHistoryPage))]
+[JsonSerializable(typeof(PowerFile))]
+[JsonSerializable(typeof(PowerReport))]
+[JsonSerializable(typeof(PowerSettingsRequest))]
 [JsonSerializable(typeof(InstallCodeReply))]
 [JsonSerializable(typeof(AgentSetupReply))]
 [JsonSerializable(typeof(ErrorMessage))]

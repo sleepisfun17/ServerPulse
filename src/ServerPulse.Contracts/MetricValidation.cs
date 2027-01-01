@@ -4,9 +4,9 @@ public static class MetricValidation
 {
     public static string? Validate(MetricSample sample)
     {
-        if (sample.SchemaVersion is not (1 or 2 or 3 or 4))
+        if (sample.SchemaVersion is not (1 or 2 or 3 or 4 or 5))
         {
-            return "Expected schemaVersion 1, 2, 3 or 4.";
+            return "Expected schemaVersion 1, 2, 3, 4 or 5.";
         }
 
         if (sample.SchemaVersion < 3 && (sample.Gpus is not null || sample.PhysicalDisks is not null || sample.Extras is not null))
@@ -18,6 +18,11 @@ public static class MetricValidation
             || sample.PhysicalDisks?.Any(disk => disk.Interface is not null || disk.Firmware is not null || disk.StartStopCycles is not null) == true))
         {
             return "System facts require schemaVersion 4.";
+        }
+
+        if (sample.SchemaVersion < 5 && sample.Cpu?.PowerWatts is not null)
+        {
+            return "Processor power requires schemaVersion 5.";
         }
 
         if (sample.SchemaVersion == 1 && (sample.Thermal is not null || sample.Diagnostics is not null ||
@@ -38,7 +43,7 @@ public static class MetricValidation
         }
 
         if (sample.Cpu is null || sample.Memory is null || !IsPercent(sample.Cpu.UsagePercent) ||
-            sample.Cpu.LogicalCoreCount is <= 0 || !IsPercent(sample.Memory.UsedPercent) ||
+            sample.Cpu.LogicalCoreCount is <= 0 || sample.Cpu.PowerWatts is not (null or >= 0 and <= 10000) || !IsPercent(sample.Memory.UsedPercent) ||
             !AreNonnegative(sample.Memory.UsedGb, sample.Memory.AvailableGb, sample.Memory.TotalGb))
         {
             return "Invalid CPU or memory metrics.";

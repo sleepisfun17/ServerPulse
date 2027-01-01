@@ -125,7 +125,10 @@ if (historyOptions.Enabled)
 {
     builder.Services.AddSingleton(provider => new HistoryStore(Path.Combine(dataPath, "serverpulse.db"), historyOptions,
         provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<HistoryStore>>()));
-    builder.Services.AddSingleton<IMetricHistory>(provider => provider.GetRequiredService<HistoryStore>());
+    builder.Services.AddSingleton(provider => new PowerSettings(Path.Combine(dataPath, "power.json"), provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<PowerSettings>>()));
+    builder.Services.AddSingleton(provider => new PowerHistory(Path.Combine(dataPath, "serverpulse.db"), historyOptions.PowerDays, provider.GetRequiredService<PowerSettings>(),
+        provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<PowerHistory>>()));
+    builder.Services.AddSingleton<IMetricHistory>(provider => new CombinedHistory(provider.GetRequiredService<HistoryStore>(), provider.GetRequiredService<PowerHistory>()));
     builder.Services.AddHostedService<HistoryDatabaseWorker>();
 }
 builder.Services.AddSingleton(provider => new AlertCenter(Path.Combine(dataPath, "alerts.json"), provider.GetRequiredService<ILogger<AlertCenter>>(),
@@ -303,6 +306,15 @@ app.MapGet("/api/alerts/history", (int? days, string? source, string? type, bool
     return store.AlertHistory(new AlertHistoryFilter(days ?? 30, source, type, expected ?? true, limit ?? 100)) is { } page
         ? Results.Json(page, HubJson.Context.AlertHistoryPage)
         : Results.Json(new ErrorMessage("The alert history could not be read. Try again."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status503ServiceUnavailable);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/power", (string? period, string? hostname, NodeStore store, IServiceProvider services, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    if (period is not ("7d" or "30d" or "12m"))
+        return Results.Json(new ErrorMessage("Use period 7d, 30d or 12m."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status400BadRequest);
+    return services.GetService<PowerHistory>()?.Report(period, hostname, store.GetNodes()) is { } report
+        ? Results.Json(report, HubJson.Context.PowerReport)
+        : Results.Json(new ErrorMessage("History is not available on this Hub."), HubJson.Context.ErrorMessage, statusCode: StatusCodes.Status503ServiceUnavailable);
 }).RequireAuthorization("Viewer");
 app.MapGet("/api/nodes", (NodeStore store, HttpResponse response) =>
 {

@@ -387,6 +387,12 @@ internal static class Probe
         Console.WriteLine(facts.Battery is { } battery
             ? $"Battery: {battery.Percent}% {(battery.Charging == true ? "charging" : battery.OnAcPower == true ? "on AC" : "on battery")}, {battery.MinutesRemaining?.ToString() ?? "unknown"} min left"
             : "Battery: none");
+        using (var meter = new EnergyMeter())
+        {
+            meter.ReadWatts();
+            Thread.Sleep(2000);
+            Console.WriteLine(meter.ReadWatts() is { } watts ? $"CPU power: {watts} W" : "CPU power: none (Windows has no energy meter for this processor)");
+        }
         using (var monitor = new HardwareMonitor())
         {
             monitor.Read(diagnostics, now);   // the first pass only warms the library up

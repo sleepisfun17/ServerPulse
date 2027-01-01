@@ -17,7 +17,7 @@ internal sealed record RenameRequest(string? DisplayName, string? Group = null);
 internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
     long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null,
-    Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null, ConnectTarget[]? Connect = null);
+    Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null, ConnectTarget[]? Connect = null, PowerSettingsView? Power = null);
 internal sealed record ErrorMessage(string Error,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 /// <param name="Hours">24 or 168; without it the mute lasts until the alert clears.</param>
@@ -127,7 +127,7 @@ internal static class AdminApi
                     services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds, [.. services.GetRequiredService<PingTargets>().All],
                     store.GetNodes().Where(node => node.Latest?.System?.AgentVersion is not null)
                         .ToDictionary(node => node.Hostname, node => node.Latest!.System!.AgentVersion!, StringComparer.OrdinalIgnoreCase),
-                    services.GetService<UpdateService>()?.HubUpdate, [.. services.GetRequiredService<ConnectTargets>().All]),
+                    services.GetService<UpdateService>()?.HubUpdate, [.. services.GetRequiredService<ConnectTargets>().All], services.GetService<PowerSettings>()?.View()),
                 HubJson.Context.ManageState);
         });
 
@@ -305,6 +305,17 @@ internal static class AdminApi
         {
             var request = await ReadAsync(context.Request, HubJson.Context.AlertEntryRequest);
             return ChangeHistory(store, log => request is not null && log.Remove(request.Key, request.Nearby));
+        });
+
+        admin.MapPut("/power", async (HttpContext context, NodeStore store, IServiceProvider services) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.PowerSettingsRequest);
+            if (services.GetService<PowerSettings>() is not { } power)
+                return Error("History is not available on this Hub.", StatusCodes.Status503ServiceUnavailable);
+            if (request?.Computers?.Any(computer => computer?.Name is not { } name || !store.IsKnownNode(name)) == true)
+                return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+            return request is not null && power.Change(request) ? Results.NoContent()
+                : Error("Use a price from 0 to 1000000, a currency of up to 5 characters and 0 to 5000 watts.");
         });
 
         admin.MapPut("/machines/{name}/alerts", async (string name, HttpContext context, MachineRegistry machines, NodeStore store) =>

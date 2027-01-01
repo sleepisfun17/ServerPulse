@@ -109,7 +109,7 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 
 | Endpoint | Behavior |
 |---|---|
-| `POST /api/ingest` | Accepts version 1 to 4 JSON with `X-Api-Key`. A successful write returns `204`. |
+| `POST /api/ingest` | Accepts version 1 to 5 JSON with `X-Api-Key`. A successful write returns `204`. |
 | `POST /api/agent/check` | Checks a JSON `hostname` and `X-Api-Key`. A successful check returns `204` without recording a sample. |
 | `GET /api/nodes` | Returns the approved roster (needs a sign-in when viewing is restricted), each node's last Hub receipt time, its online status, and its latest retained sample. |
 | `GET /api/nodes/{hostname}/hourly-peaks` | Returns seven days of completed hourly usage summaries and the current partial hour when available. |
@@ -120,6 +120,7 @@ Optional: the Hub can also post alerts to Discord. See [docs/notifications.md](d
 | `GET /api/version` | The Hub's version and the newest published release, used for the "Update available" badge. |
 | `GET /api/agent/update`, `GET /api/agent/update/package` | Agents only (`X-Api-Key`, `hostname` query): the update an administrator queued for this computer, with the signed manifest, and its zip. |
 | `POST /api/agent/update/problem` | Agents only: the Agent refused that update because of its `signature` or `content`. |
+| `GET /api/power` | Power now, and energy and costs per day or month and per computer. `period=7d`, `30d` (default) or `12m`; `hostname` for one computer. `503` when history is off or the database cannot be read. |
 | `GET /api/alerts/history` | Finished alerts, newest first, with totals. Optional: `days` (default 30), `source` (`node:<name>` or `check:<name>`), `type`, `expected=false` to leave out expected ones, and `limit` (default 100, at most 5000). `503` when the database cannot be read. |
 | `GET /api/stream` | Streams the initial chart history and the active and muted alerts, the pauses and the five newest finished alerts, followed by sample, status, and alert events. |
 | `/api/auth/*`, `/api/admin/*` | Sign-in, first-time setup, accounts and machine approval; see below. |
@@ -208,6 +209,18 @@ Settings under `Hub:Connect`: `IntervalSeconds` (15), `TimeoutSeconds` (3), `Win
 ### Temperatures
 
 GPU temperature, power, fan and clock are read through LibreHardwareMonitor and need no driver. Drive temperature, wear and hours come from Windows reliability counters; NVMe drives are also asked directly, because Windows often leaves their wear and hours empty. SSDs in USB enclosures usually report no wear. **CPU temperature needs the PawnIO driver** (Windows does not include it) and the Agent service must run as LocalSystem (the default) or elevated. The Agent wizard offers to install it from the official PawnIO releases (version 2.2.0, checked against a pinned SHA-256 and signature); you can also install it yourself (`winget install namazso.PawnIO`) and restart the Agent service. A restart of Windows is sometimes required. Turn the whole sensor reader off with `Agent:EnableHardwareSensors=false`. `ServerPulse.Agent.exe --probe` run as an administrator prints what it can read.
+
+### Power use
+
+The overview shows the power your computers use now, and the energy of today and the last 30 days. **Open power use** charts 7 days, 30 days or 12 months for all computers or one.
+
+- **Processor:** the energy meter of Windows (the `Energy Meter` performance counters), without a driver. Not every computer has one, and virtual machines usually have none. Check a computer with `ServerPulse.Agent.exe --probe`, or with `typeperf "\Energy Meter(*)\Power" -sc 2` in a terminal.
+- **Graphics card:** the reading of the card. Graphics built into the processor are not counted again when the processor has a reading.
+- **Rest of the computer:** fans, drives, motherboard and memory have no meter. Enter an estimate in watts per computer under **Manage > Power**; it is added for the time the computer reported, including past days. Monitors, routers and losses in the power supply are not measured. Only a meter at the wall socket shows the exact total.
+
+Under **Manage > Power** an administrator sets the price per kWh and the currency, and a different price for a computer in another place or on another plan. The first price also applies to the days recorded so far. A later change counts from that day on, unless **Use these prices for past days too** is ticked. Basic fees and prices that change with the time of day are not included. All prices use the same currency.
+
+Energy is added up per computer and day in `data\serverpulse.db` and kept for five years (`Hub:History:PowerDays`, 31 to 7300). Time without reports is not counted. With `Hub:History:Enabled=false` there is no power page. The settings are in `data\power.json`. Agents before 3.9.0 send graphics card power only.
 
 ### Hub port and Tailscale
 

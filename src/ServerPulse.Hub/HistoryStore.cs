@@ -16,6 +16,9 @@ internal sealed class HistoryOptions
     /// <summary>How long finished alerts are kept.</summary>
     public int AlertDays { get; set; } = 365;
 
+    /// <summary>How long the energy used per day is kept.</summary>
+    public int PowerDays { get; set; } = 1825;
+
     public bool Enabled { get; set; } = true;
 
     public void Validate()
@@ -24,6 +27,8 @@ internal sealed class HistoryOptions
             throw new InvalidOperationException("Hub:History:MinuteDays and TenMinuteDays must be 1-365 and TenMinuteDays at least MinuteDays.");
         if (AlertDays is < 1 or > 3650)
             throw new InvalidOperationException("Hub:History:AlertDays must be 1-3650.");
+        if (PowerDays is < 31 or > 7300)
+            throw new InvalidOperationException("Hub:History:PowerDays must be 31-7300.");
     }
 }
 
@@ -148,6 +153,9 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
             }
             foreach (var temperature in ChartPoint.ReadTemperatures(sample))
                 Add($"temp:{temperature.Id}", temperature.Celsius);
+            var power = ChartPower.From(sample);
+            Add("power:cpu", power?.CpuWatts);
+            Add("power:gpu", power?.GpuWatts);
             Add("pagefile", sample.Extras?.PageFileUsedPercent);
             Add("queue", sample.Extras?.ProcessorQueueLength);
             foreach (var adapter in sample.Network ?? [])
@@ -377,13 +385,14 @@ internal sealed class HistoryStore : IMetricHistory, IDisposable
     }
 }
 
-internal sealed class HistoryDatabaseWorker(HistoryStore store, TimeProvider clock, ILogger<HistoryDatabaseWorker> logger)
+internal sealed class HistoryDatabaseWorker(HistoryStore store, TimeProvider clock, ILogger<HistoryDatabaseWorker> logger, PowerHistory? power = null)
     : RecoverableHubWorker(logger)
 {
     public override async Task StopAsync(CancellationToken cancellationToken)
     {
         await base.StopAsync(cancellationToken);
         store.Flush(everything: true);
+        power?.Flush();
     }
 
     protected override async Task RunWorkerAsync(CancellationToken stoppingToken)
@@ -393,7 +402,10 @@ internal sealed class HistoryDatabaseWorker(HistoryStore store, TimeProvider clo
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             store.Flush();
-            if (++ticks % 20 == 0)
+            ticks++;
+            if (ticks % 4 == 0)
+                power?.Flush();
+            if (ticks % 20 == 0)
                 store.Maintain();
         }
     }

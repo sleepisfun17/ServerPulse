@@ -87,6 +87,14 @@
       <a class="header-button" href="#/alerts" data-i18n="alerts.openHistory">Open full history</a>
       <span id="alert-announcement" class="visually-hidden" role="status"></span>
     </section>
+    <section id="power-panel" class="panel alerts-panel" aria-labelledby="power-panel-title" hidden>
+      <div class="panel-heading">
+        <h2 id="power-panel-title" data-i18n="power.title">Power</h2>
+        <p class="muted" data-i18n="power.covers">Processor and graphics, plus your estimates</p>
+      </div>
+      <div id="power-summary" class="summary-strip power-summary"></div>
+      <a class="header-button" href="#/power" data-i18n="power.open">Open power use</a>
+    </section>
     <div class="check-panels">
     <section id="ping-panel" class="panel ping-panel" aria-labelledby="ping-title" hidden>
       <div class="panel-heading">
@@ -157,6 +165,58 @@
         <ul id="history-list" class="alert-list"></ul>
         <button id="history-more" class="header-button" type="button" data-i18n="alerts.page.more" hidden>Show more</button>
       </section>
+    </section>
+
+    <section id="power-view" aria-labelledby="power-title" hidden>
+      <a class="back-link" href="#/" data-i18n="detail.back">&larr; All computers</a>
+      <div class="section-heading">
+        <h1 id="power-title" data-i18n="power.page">Power use</h1>
+        <div id="power-period" class="range-picker" role="group" aria-label="Period" data-i18n-aria-label="alerts.page.period">
+          <button type="button" data-period="7d" aria-pressed="false" data-i18n="detail.range.7d">7 d</button>
+          <button type="button" data-period="30d" aria-pressed="true" data-i18n="detail.range.30d">30 d</button>
+          <button type="button" data-period="12m" aria-pressed="false" data-i18n="power.12m">12 months</button>
+        </div>
+      </div>
+      <p id="power-problem" class="notice" role="status" hidden></p>
+      <div id="power-content" hidden>
+        <div class="history-filters">
+          <label for="power-computer"><span data-i18n="power.computer">Computer</span>
+            <select id="power-computer"><option value="" data-i18n="power.allComputers">All computers</option></select>
+          </label>
+        </div>
+        <div id="power-totals" class="summary-strip power-summary"></div>
+        <section class="panel history-panel" aria-labelledby="power-chart-title">
+          <div class="panel-heading">
+            <h2 id="power-chart-title"></h2>
+            <p id="power-since" class="muted"></p>
+          </div>
+          <ul class="chart-legend">
+            <li><span class="swatch power-cpu" aria-hidden="true"></span><span data-i18n="power.cpu">Processor</span></li>
+            <li><span class="swatch power-gpu" aria-hidden="true"></span><span data-i18n="power.gpu">Graphics card</span></li>
+            <li id="power-rest-item" hidden><span class="swatch power-rest" aria-hidden="true"></span><span data-i18n="power.rest">Rest of computer (your estimate)</span></li>
+          </ul>
+          <div class="plot power-plot"><canvas id="power-chart" role="img" aria-label="Energy used per day or month" data-i18n-aria-label="power.chartAria"></canvas></div>
+        </section>
+        <section id="power-computers" class="panel history-panel" aria-labelledby="power-computers-title">
+          <div class="panel-heading"><h2 id="power-computers-title" data-i18n="power.byComputer">By computer</h2></div>
+          <div class="table-shell">
+            <table class="history-totals">
+              <thead>
+                <tr>
+                  <th scope="col" data-i18n="power.computer">Computer</th>
+                  <th scope="col" class="number" data-i18n="power.now">Now</th>
+                  <th scope="col" class="number power-average" data-i18n="power.average">Average while on</th>
+                  <th scope="col" class="number" data-i18n="power.energy">Energy</th>
+                  <th id="power-cost-heading" scope="col" class="number" data-i18n="power.cost">Cost</th>
+                </tr>
+              </thead>
+              <tbody id="power-rows"></tbody>
+            </table>
+          </div>
+        </section>
+        <p id="power-not-measured" class="muted quiet-detail"></p>
+        <p class="muted quiet-detail" data-i18n="power.limits">Monitors, routers and losses in the power supply are not measured. Time when a computer sent no readings is not counted.</p>
+      </div>
     </section>
 
     <section id="node-detail" class="node-detail" aria-labelledby="detail-name" hidden>
@@ -245,6 +305,20 @@
             </ul>
             <div class="plot">
               <canvas id="network-chart" role="img" aria-label="Network download and upload throughput over the last hour" data-i18n-aria-label="chart.networkAria"></canvas>
+            </div>
+          </section>
+          <section id="watts-panel" class="panel chart-panel" aria-labelledby="watts-title" hidden>
+            <div class="panel-heading">
+              <h3 id="watts-title" data-i18n="power.title">Power</h3>
+              <p id="watts-today" class="chart-reading"></p>
+            </div>
+            <ul class="chart-legend" aria-label="Latest power readings" data-i18n-aria-label="power.readings">
+              <li id="watts-cpu-item"><span class="swatch power-cpu" aria-hidden="true"></span><span data-i18n="power.cpu">Processor</span> <strong id="watts-cpu">—</strong></li>
+              <li id="watts-gpu-item"><span class="swatch power-gpu" aria-hidden="true"></span><span data-i18n="power.gpu">Graphics card</span> <strong id="watts-gpu">—</strong></li>
+              <li id="watts-rest-item" hidden><span data-i18n="power.restShort">Rest (estimate)</span> <strong id="watts-rest">—</strong></li>
+            </ul>
+            <div class="plot">
+              <canvas id="watts-chart" role="img" aria-label="Processor and graphics card power over the selected range" data-i18n-aria-label="power.wattsAria"></canvas>
             </div>
           </section>
         </div>

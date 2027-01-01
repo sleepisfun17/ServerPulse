@@ -78,7 +78,9 @@ public sealed record BatteryMetrics(double? Percent, bool? Charging, bool? OnAcP
 
 public sealed record SystemExtras(double? PageFileUsedPercent, int? ProcessorQueueLength, string? CpuModel);
 
-public sealed record CpuMetrics(double? UsagePercent, int? LogicalCoreCount);
+/// <param name="PowerWatts">Schema version 5. Average power of all processor packages since the sample before, from the energy meter in Windows.</param>
+public sealed record CpuMetrics(double? UsagePercent, int? LogicalCoreCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? PowerWatts = null);
 
 public sealed record MemoryMetrics(double? UsedGb, double? AvailableGb, double? TotalGb, double? UsedPercent);
 
@@ -135,6 +137,13 @@ public sealed partial class MetricJsonContext : JsonSerializerContext;
 
 public static class MetricJson
 {
+    /// <summary>The newest version, which Agents send first.</summary>
+    public const int SchemaVersion = 5;
+
+    /// <summary>The same sample for a Hub from before version 5, which refuses fields it does not know.</summary>
+    public static MetricSample ToVersionFour(MetricSample sample) =>
+        sample with { SchemaVersion = 4, Cpu = sample.Cpu with { PowerWatts = null } };
+
     public static async ValueTask<MetricSample?> ReadIngestAsync(Stream body, CancellationToken cancellationToken)
     {
         using var document = await JsonDocument.ParseAsync(body,
@@ -147,6 +156,8 @@ public static class MetricJson
             throw new JsonException("GPU, physical disk and extra metrics require schemaVersion 3.");
         if (sample is { SchemaVersion: < 4 } && root.TryGetProperty("system", out _))
             throw new JsonException("System facts require schemaVersion 4.");
+        if (sample is { SchemaVersion: < 5 } && root.TryGetProperty("cpu", out var cpu) && cpu.ValueKind == JsonValueKind.Object && cpu.TryGetProperty("powerWatts", out _))
+            throw new JsonException("Processor power requires schemaVersion 5.");
 
         return sample;
     }

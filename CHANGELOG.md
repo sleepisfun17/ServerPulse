@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+## [3.9.0]
+
+- New: power use. The overview shows how many watts your computers use now and the energy of today and the last 30 days. **Open power use** charts 7 days, 30 days or 12 months, for all computers or one, split into processor, graphics card and the rest. A computer's own page gets a Power tile and chart.
+- New: costs. Set the price per kWh and the currency under **Manage > Power**, and a different price for a computer in another place or on another plan. When a price changes, past days keep the old one unless you choose otherwise. Basic fees and prices that change with the time of day are not included.
+- The Agent reads processor power from the energy meter of Windows, without a driver, and graphics card power as before. Not every computer has these meters, and virtual machines usually have none; such a computer is named instead of shown as 0 W. Fans, drives, the motherboard and the like have no meter: enter an estimate per computer, or leave it out.
+- Energy is recorded from this update on and kept for five years (`Hub:History:PowerDays`).
+- Update the Hub first, then the Agents. A new Agent keeps reporting to an older Hub, without processor power.
+
 ## [3.8.0]
 
 - New: finished alerts are kept for one year instead of the last 100. **Open full history** on the overview lists them by day, with filters for the computer or network check, the type and the period (7 days to 1 year), and totals: how many alerts, how long together and the longest one. Your existing entries are taken over.

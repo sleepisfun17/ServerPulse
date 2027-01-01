@@ -13,6 +13,7 @@ document.addEventListener("themechange", () => {
 });
 import { createOperations } from "./operations.js";
 import { createAlertHistory } from "./alerts.js";
+import { createPower, watts } from "./power.js";
 import { startAccess, sessionStillValid, isAdminSession, openAlertLevels, muteAlert, unmuteAlert, pauseAlerts, resumeAlerts, editAlertEntry, removeAlertEntry } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 import { startPing } from "./ping.js";
@@ -145,7 +146,7 @@ function lastSeen(node) {
   return node.lastSeenUtc ? t("overview.lastSeen", { time: localTimestamp(node.lastSeenUtc) }) : t("overview.awaitingReport");
 }
 
-// The address decides what is shown: "#/" is the overview, "#/node/<name>" one computer, "#/alerts" the alert history. Back and forward work as in any site.
+// The address decides what is shown: "#/" is the overview, "#/node/<name>" one computer, "#/alerts" the alert history, "#/power" the energy used. Back and forward work as in any site.
 function routeHost() {
   const match = /^#\/node\/(.+)$/.exec(location.hash);
   if (!match) return null;
@@ -159,10 +160,10 @@ function selectNode(hostname) {
 
 function applyRoute() {
   const host = routeHost();
-  const history = location.hash === "#/alerts";
-  if (view === "overview" && (host || history)) overviewScroll = window.scrollY;
-  if (history) {
-    view = "alerts";
+  const page = { "#/alerts": "alerts", "#/power": "power" }[location.hash];
+  if (view === "overview" && (host || page)) overviewScroll = window.scrollY;
+  if (page) {
+    view = page;
     lastOpenedHost = null;
     pendingScroll = 0;
   } else if (host) {
@@ -879,8 +880,8 @@ function busiestAdapter(hostname, devices, points, latest) {
   return best?.[0];
 }
 
-// Fixed five summary tiles so the row never jumps when readings appear or disappear.
-function renderSummary(latest, levels) {
+// Fixed summary tiles so the row never jumps when readings appear or disappear. Power is added for a computer that has it.
+function renderSummary(latest, levels, power) {
   const strip = byId("detail-summary");
   const cpuTemp = cpuTemperature(latest);
   const gpu = (latest?.gpus ?? []).reduce((best, entry) => (!best || (entry.usagePercent ?? 0) > (best.usagePercent ?? 0) ? entry : best), null);
@@ -896,6 +897,7 @@ function renderSummary(latest, levels) {
     [t("detail.summary.network"), net ? `↓ ${precise.format(net.down)} ↑ ${precise.format(net.up)}` : "—", false],
     [t("detail.summary.drives"), physical.length || latest?.disks?.length ? `${physical.length ? t("detail.summary.healthy", { count: healthyCount }) : t("detail.summary.volumes", { count: latest.disks.length })} · ${precise.format(totalDiskIo)} MB/s` : "—", physical.length > 0 && healthyCount < physical.length]
   ];
+  if (power) items.push([t("power.title"), watts(power.total), false]);
   strip.replaceChildren(...items.map(([label, value, warning]) => {
     const item = element("div", "summary-item");
     item.dataset.warning = String(Boolean(warning));
@@ -930,7 +932,9 @@ function renderDetail(node) {
   const gpu = hasGpu ? setDeviceOptions(gpuSelect, availableDevices(latest?.gpus, points, "gpus", "id", "name"), saved?.gpu, t("chart.noGpu")) : "";
   const cpuTemp = cpuTemperature(latest);
   const levels = node.alertLevels ?? thresholds;
-  renderSummary(latest, levels);
+  const power = powerOf(node, points);
+  renderPower(power);
+  renderSummary(latest, levels, power);
   renderStorage(node, disk);
   const currentGpu = latest?.gpus?.find((entry) => entry.id === gpu);
   byId("gpu-use").textContent = percent(currentGpu?.usagePercent);
@@ -953,7 +957,30 @@ function renderDetail(node) {
   byId("disk-write").textContent = throughput(currentDisk?.writeMbPerSecond);
   byId("network-download").textContent = throughput(currentNetwork?.downloadMbPerSecond);
   byId("network-upload").textContent = throughput(currentNetwork?.uploadMbPerSecond);
-  if (chartsNeedRender) renderCharts(points, disk, network, gpu, cpuTemp?.id ?? "");
+  if (chartsNeedRender) renderCharts(points, disk, network, gpu, cpuTemp?.id ?? "", Boolean(power));
+}
+
+// The watts of a computer now, or null when it never reported any and has no estimate.
+function powerOf(node, points) {
+  const known = powerUse.of(node.hostname);
+  if (!known && !points.some((point) => point.power)) return null;
+  const now = node.status === "ONLINE" ? points.at(-1)?.power : null;
+  const rest = known?.restWatts ?? 0;
+  const has = (key) => points.some((point) => Number.isFinite(point.power?.[key]));
+  return { cpu: now?.cpuWatts, gpu: now?.gpuWatts, hasCpu: has("cpuWatts"), hasGpu: has("gpuWatts"), rest, today: known?.today,
+    total: node.status === "ONLINE" && (now || rest) ? (now?.cpuWatts ?? 0) + (now?.gpuWatts ?? 0) + rest : null };
+}
+
+function renderPower(power) {
+  byId("watts-panel").hidden = !power;
+  if (!power) return;
+  byId("watts-cpu-item").hidden = !power.hasCpu;
+  byId("watts-gpu-item").hidden = !power.hasGpu;
+  byId("watts-rest-item").hidden = !power.rest;
+  byId("watts-cpu").textContent = watts(power.cpu);
+  byId("watts-gpu").textContent = watts(power.gpu);
+  byId("watts-rest").textContent = watts(power.rest);
+  byId("watts-today").textContent = power.today ? t("power.todayOf", { amount: power.today }) : "";
 }
 
 function queueRender(renderChartsToo) {
@@ -972,12 +999,13 @@ function queueRender(renderChartsToo) {
     if (view === "overview") operations.renderAlerts();
     byId("overview-view").hidden = view !== "overview";
     alertHistory.show(view === "alerts");
+    powerUse.show(view === "power");
     const selected = showDetail ? nodes.get(selectedHostname) : null;
     if (selected) renderDetail(selected);
     else byId("node-detail").hidden = true;
     // A link to a computer that does not exist (any more) falls back to the overview.
     if (showDetail && nodes.size && !selected) location.replace("#/");
-    document.title = selected ? `${labelOf(selected)} · ServerPulse` : view === "alerts" ? `${t("alerts.history")} · ServerPulse` : "ServerPulse";
+    document.title = selected ? `${labelOf(selected)} · ServerPulse` : view === "alerts" ? `${t("alerts.history")} · ServerPulse` : view === "power" ? `${t("power.page")} · ServerPulse` : "ServerPulse";
     chartsNeedRender = false;
     if (pendingScroll !== null) {
       window.scrollTo(0, pendingScroll);
@@ -1005,6 +1033,10 @@ const chartSpecs = [
     { label: t("chart.download"), color: "--network-download", key: (nic) => `net:${nic}:down`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.downloadMbPerSecond },
     { label: t("chart.upload"), color: "--network-upload", key: (nic) => `net:${nic}:up`, read: (point, nic) => point.network?.find((entry) => entry.id === nic)?.uploadMbPerSecond }
   ] },
+  { id: "watts", suggestedMax: 50, formatValue: watts, tick: (value) => `${integer.format(value)} W`, series: [
+    { label: t("power.cpu"), color: "--power-cpu", key: () => "power:cpu", read: (point) => point.power?.cpuWatts },
+    { label: t("power.gpu"), color: "--power-gpu", key: () => "power:gpu", read: (point) => point.power?.gpuWatts }
+  ] },
   { id: "disk", series: [
     { label: t("chart.read"), color: "--disk-read", key: (disk) => `disk:${disk}:read`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.readMbPerSecond },
     { label: t("chart.write"), color: "--disk-write", key: (disk) => `disk:${disk}:write`, read: (point, disk) => point.disks?.find((entry) => entry.drive === disk)?.writeMbPerSecond }
@@ -1029,7 +1061,7 @@ function scaleOf(spec) {
     return { factor: total / 100, max: total, tick: (value) => (Math.abs(value - total) < 1e-6 ? "" : `${decimal.format(value)} GB`), tip: (value) => gigabytes(value) };
   }
   if (spec.percent) return { factor: 1, max: 100, tick: (value) => `${value}%`, tip: percent };
-  return { factor: 1, max: undefined, tick: (value) => precise.format(value), tip: spec.formatValue ?? throughput };
+  return { factor: 1, max: undefined, tick: spec.tick ?? ((value) => precise.format(value)), tip: spec.formatValue ?? throughput };
 }
 
 function applyScale(spec) {
@@ -1271,14 +1303,14 @@ function drawHistoryChart(spec, data, device) {
   spec.chart.update("none");
 }
 
-function renderCharts(points, disk, network, gpu, cpuTempId) {
+function renderCharts(points, disk, network, gpu, cpuTempId, hasPower) {
   if (typeof Chart === "undefined") {
     byId("chart-error").hidden = false;
     return;
   }
   const devices = { cpu: cpuTempId, disk, network, gpu };
   const status = byId("history-status");
-  const specs = chartSpecs.filter((spec) => (spec.id !== "gpu" || gpu) && (spec.id !== "disk" || (diskChartOpen && disk)));
+  const specs = chartSpecs.filter((spec) => (spec.id !== "gpu" || gpu) && (spec.id !== "watts" || hasPower) && (spec.id !== "disk" || (diskChartOpen && disk)));
   if (range === "1h") {
     status.hidden = true;
     for (const spec of specs) drawChart(spec, points, devices[spec.id]);
@@ -1290,6 +1322,7 @@ function renderCharts(points, disk, network, gpu, cpuTempId) {
   if (diskChartOpen && disk) keys.push(`disk:${disk}:read`, `disk:${disk}:write`);
   if (network) keys.push(`net:${network}:down`, `net:${network}:up`);
   if (gpu) keys.push(`gpu:${gpu}:use`, `gpu:${gpu}:mem`, `temp:gpu:${gpu}`);
+  if (hasPower) keys.push("power:cpu", "power:gpu");
   loadHistory(selectedHostname, keys);
   const current = historyView.host === selectedHostname && historyView.range === range ? historyView.data : null;
   for (const spec of specs) drawHistoryChart(spec, current, devices[spec.id]);
@@ -1347,6 +1380,7 @@ function trimHistory() {
 
 const operations = createOperations({ selectNode, showCheck, invalidate: queueRender, now: hubNow, drawChart, setOptions: setDeviceOptions, nodes, labelOf, readingOf: alertReading, isAdmin: isAdminSession, mute: muteAlert, unmute: unmuteAlert, liveGap: gapMs });
 const alertHistory = createAlertHistory({ nodes, labelOf, now: hubNow, isAdmin: isAdminSession, open: operations.openAlert, pause: pauseAlerts, resume: resumeAlerts, edit: editAlertEntry, remove: removeAlertEntry });
+const powerUse = createPower({ nodes, labelOf, changed: () => queueRender(false) });
 let stream;
 function connect() {
   stream?.close();
@@ -1408,7 +1442,10 @@ ping = startPing({ getRange: () => range });
 connections = startConnect({ getRange: () => range });
 refreshVersions();
 setInterval(refreshVersions, 10 * 60 * 1000);
-if (!access.locked) connect();
+if (!access.locked) {
+  connect();
+  powerUse.start();
+}
 
 // Hidden tabs skip the redraw; returning to the tab redraws at once.
 function refreshView() {

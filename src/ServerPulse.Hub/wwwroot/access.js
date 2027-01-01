@@ -165,6 +165,7 @@ const manageTabs = [
   ["computers", t("manage.tab.computers")],
   ["checks", t("manage.tab.checks")],
   ["accounts", t("manage.tab.accounts")],
+  ["power", t("power.title")],
   ["updates", t("manage.tab.updates")],
   ["settings", t("manage.tab.settings")]
 ];
@@ -585,6 +586,54 @@ function openViewingNotice() {
   return [notice];
 }
 
+function powerTab() {
+  const settings = manage.power;
+  const field = (label, input) => {
+    const wrap = element("label", null, label);
+    wrap.append(input);
+    return wrap;
+  };
+  const amount = (value, placeholder, ariaLabel, max) => {
+    const input = textField("number", value, placeholder, ariaLabel, 12);
+    input.min = "0";
+    input.max = String(max);
+    input.step = "any";
+    return input;
+  };
+  const form = element("form", "power-form");
+  const price = amount(settings.price, "", t("power.price"), 1000000);
+  const currency = textField("text", settings.currency, "¥", t("power.currency"), 5);
+  const shared = element("div", "inline-form");
+  shared.append(field(t("power.price"), price), field(t("power.currency"), currency));
+  const rows = element("div", "power-rows");
+  const computers = manage.machines.map((machine) => {
+    const saved = settings.computers.find((entry) => sameName(entry.name, machine.name));
+    const name = machine.displayName ?? machine.name;
+    const rest = amount(saved?.restWatts ?? 0, "0", t("power.restFor", { name }), 5000);
+    const own = amount(saved?.price, t("power.samePrice"), t("power.ownPriceFor", { name }), 1000000);
+    const row = element("div", "power-row");
+    row.append(element("strong", null, name), field(t("power.restWatts"), rest), field(t("power.ownPrice"), own));
+    rows.append(row);
+    return { name: machine.name, rest, own };
+  });
+  const past = element("input");
+  past.type = "checkbox";
+  const pastRow = element("label", "check-row");
+  pastRow.append(past, element("span", null, t("power.pastDays")));
+  const save = button(t("manage.save"), "primary", () => {});
+  save.type = "submit";
+  form.append(shared, element("p", "muted quiet-detail", t("power.priceHint")), element("h3", null, t("manage.computers")), rows,
+    element("p", "muted quiet-detail", t("power.restHint")), pastRow, element("p", "muted quiet-detail", t("power.pastHint")), save);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const priceOf = (input) => (input.value === "" ? null : Number(input.value));
+    await act("PUT", "/api/admin/power", { currency: currency.value, price: priceOf(price), pastDays: past.checked,
+      computers: computers.map(({ name, rest, own }) => ({ name, restWatts: Number(rest.value), price: priceOf(own) })) });
+    window.dispatchEvent(new Event("power-changed"));
+  });
+  return [element("h3", null, t("power.costs")), form];
+}
+
 function settingsTab() {
   const row = element("label", "check-row");
   const box = element("input");
@@ -603,6 +652,7 @@ function renderManage() {
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", t("manage.sectionsAria"));
   for (const [id, label] of manageTabs) {
+    if (id === "power" && !manage.power) continue;   // needs the chart history
     const text = id === "computers" && manage.pending.length ? t("manage.tabWaiting", { label, count: manage.pending.length }) : label;
     const tab = element("button", null, text);
     tab.type = "button";
@@ -617,7 +667,7 @@ function renderManage() {
   }
   const panel = element("div", "manage-panel");
   panel.setAttribute("role", "tabpanel");
-  panel.append(...{ computers: computersTab, checks: checksTab, accounts: accountsTab, updates: updatesTab, settings: settingsTab }[manageTab]());
+  panel.append(...{ computers: computersTab, checks: checksTab, accounts: accountsTab, power: powerTab, updates: updatesTab, settings: settingsTab }[manageTab]());
   byId("manage-body").replaceChildren(...openViewingNotice(), tabs, panel);
 }
 

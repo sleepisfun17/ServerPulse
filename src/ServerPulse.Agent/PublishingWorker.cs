@@ -14,15 +14,21 @@ internal sealed class PublishingWorker(
     {
         using var client = HubClient.Create(settings.ApiKey, settings.CertificatePin);
 
+        var sender = new SampleSender(async (sample, cancellationToken) =>
+        {
+            using var body = JsonContent.Create(sample, MetricJsonContext.Default.MetricSample);
+            using var response = await client.PostAsync(endpoint.IngestUrl, body, cancellationToken);
+            return response.StatusCode;
+        }, TimeProvider.System, Logger);
+
         string? lastFailure = null;
         await foreach (var sample in outgoing.Reader.ReadAllAsync(stoppingToken))
         {
             string? failure;
             try
             {
-                using var body = JsonContent.Create(sample, MetricJsonContext.Default.MetricSample);
-                using var response = await client.PostAsync(endpoint.IngestUrl, body, stoppingToken);
-                failure = response.IsSuccessStatusCode ? null : $"HTTP {(int)response.StatusCode}";
+                var status = (int)await sender.SendAsync(sample, stoppingToken);
+                failure = status is >= 200 and < 300 ? null : $"HTTP {status}";
             }
             catch (HttpRequestException exception)
             {

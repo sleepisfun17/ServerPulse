@@ -22,6 +22,7 @@ internal sealed class WindowsMetrics : IDisposable
     private readonly PdhCounter? queueCounter;
     private readonly string? cpuModel = ReadCpuModel();
     private readonly PdhCounter? hypervisorCoreCounter;
+    private readonly EnergyMeter energy = new();
     private CpuTimes? cpuBaseline;
 
     public WindowsMetrics(AgentSettings settings, ILogger<WindowsMetrics> logger)
@@ -53,8 +54,8 @@ internal sealed class WindowsMetrics : IDisposable
         var roleSamples = roles.Read(diagnostics);
         var (gpus, physicalDisks) = extraSnapshots.Read(diagnostics);
 
-        return new MetricSample(4, hostname, settings.NodeRole, sampledAt, osVersion,
-            Environment.TickCount64 / 1000, ReadCpu(diagnostics, sampledAt), ReadMemory(diagnostics, sampledAt),
+        return new MetricSample(MetricJson.SchemaVersion, hostname, settings.NodeRole, sampledAt, osVersion,
+            Environment.TickCount64 / 1000, ReadCpu(diagnostics, sampledAt) with { PowerWatts = energy.ReadWatts() }, ReadMemory(diagnostics, sampledAt),
             ReadDriveMetrics(drives, diagnostics, sampledAt), network.Read(diagnostics, sampledAt),
             Array.ConvertAll(services, name => ReadService(name, diagnostics, sampledAt)), roleSamples.HyperV,
             roleSamples.Sql, roleSamples.FileServer, roleSamples.Thermal, diagnostics.ToArray(), fullName,
@@ -62,7 +63,11 @@ internal sealed class WindowsMetrics : IDisposable
             SystemInformation.Read() with { Sensors = extraSnapshots.Sensors });
     }
 
-    public void Dispose() => fastCounters.Dispose();
+    public void Dispose()
+    {
+        fastCounters.Dispose();
+        energy.Dispose();
+    }
 
     private static string? ReadCpuModel()
     {

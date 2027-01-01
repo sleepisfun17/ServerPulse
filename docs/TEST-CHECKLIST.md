@@ -1,6 +1,6 @@
 # Test checklist
 
-What the automated tests cannot show: real services, real drives, real updates and real browsers. Updated for 3.8.0 (2026-12-30).
+What the automated tests cannot show: real services, real drives, real updates and real browsers. Updated for 3.9.0 (2027-01-01).
 
 Sections 1 to 3 are to do now. Section 4 is only for changes to that part of the program. Tick an item with the version and date you saw it, and delete it once it has no more use.
 
@@ -10,15 +10,21 @@ Sections 1 to 3 are to do now. Section 4 is only for changes to that part of the
 - [ ] After publishing: Manage > Updates > **Check now** shows the version. Update one Agent from the dashboard, wait until its card shows the new version, then update the others.
 - [ ] GPU, drive and CPU temperature readings are still there on a computer that had them.
 
-## 2. New in 3.8.0
+## 2. New in 3.9.0
 
-- [ ] After the Hub update, **Open full history** on the overview shows the alerts from before the update.
-- [ ] Before the next router restart, choose **Pause alerts** for the network checks. No notification arrives, and afterwards the entries are marked as expected with your note.
-- [ ] Edit an old router restart: add a note, tick **Expected** and the box for the alerts around it. All of them turn grey and leave the totals.
-- [ ] A viewer sees the history, but no **Edit** and no **Pause alerts**.
+- [ ] Update the Hub and one Agent. Within a minute the overview shows **Power**, and that computer's page has a Power tile and chart.
+- [ ] After all Agents are updated, **Open power use** lists every computer, or names it under "No power reading". Note which ones have no processor reading; virtual machines usually have none.
+- [ ] In **Manage > Power** enter your price, and another one for a computer in another place or on another plan. The costs on the power page follow.
+- [ ] After a full day, today and yesterday look plausible. If you have a meter for the wall socket, compare one computer and set its **Rest (watts)** to the difference.
+- [ ] A computer that was switched off for hours adds nothing for that time.
+- [ ] A viewer sees the power page, but not **Manage**.
 
 ## 3. Still open from earlier releases
 
+- [ ] **3.8.0:** after the Hub update, **Open full history** on the overview shows the alerts from before the update.
+- [ ] **3.8.0:** before the next router restart, choose **Pause alerts** for the network checks. No notification arrives, and afterwards the entries are marked as expected with your note.
+- [ ] **3.8.0:** edit an old router restart: add a note, tick **Expected** and the box for the alerts around it. All of them turn grey and leave the totals.
+- [ ] **3.8.0:** a viewer sees the history, but no **Edit** and no **Pause alerts**.
 - [ ] **3.7.2:** in an administrator PowerShell on one Agent computer, run the `Get-ServerPulse.ps1` of the release with `-Component Agent -Action Update`. It updates, and no `ServerPulse-setup-` folder is left in `C:\ProgramData`. Do this before **Update all**: it needs a computer that still has the older version.
 - [ ] **3.7.2:** restart an updated Agent, then look as an administrator in `ServerPulse.Agent` under `C:\Windows\SystemTemp\.net` and `C:\Windows\Temp\.net`: no new folder. Folders from older versions can be deleted.
 - [ ] **3.7.2:** sign out and in again with your old password. Another browser signed in to the same account has to sign in once more.
@@ -73,5 +79,6 @@ Sections 1 to 3 are to do now. Section 4 is only for changes to that part of the
 
 - Drive temperature, wear and hours can stay empty when the Agent does not run as LocalSystem or elevated.
 - CPU temperature needs PawnIO and a LocalSystem or elevated Agent; some chipsets may still report nothing.
+- Power use covers the processor, the graphics card and your estimate for the rest, not the real use at the wall socket. Computers without a Windows energy meter have no processor reading.
 - The setups are not signed with a Windows certificate, so SmartScreen warns.
 - Notification channels other than Discord (ntfy, Telegram, email, webhook) are postponed; see the [roadmap](ROADMAP.md).

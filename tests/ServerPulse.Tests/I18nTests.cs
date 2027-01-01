@@ -108,7 +108,7 @@ public sealed partial class I18nTests
         Assert.Empty(missing);
     }
 
-    private static readonly string[] Scripts = ["access.js", "dashboard.js", "operations.js", "alerts.js", "ping.js", "connect.js", "ui.js"];
+    private static readonly string[] Scripts = ["access.js", "dashboard.js", "operations.js", "alerts.js", "power.js", "ping.js", "connect.js", "ui.js"];
 
     private static string Asset(string name)
     {
