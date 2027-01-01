@@ -59,6 +59,7 @@ Three projects in `src/`:
 
 ## Conventions
 
+- The repository is public. Keep real computer names, addresses, network ranges, locations and personal details out of code, tests, docs, screenshots and commit messages. Use made-up ones such as `OFFICE-SERVER-01` and `192.168.1.20`, and describe checks without saying whose computers or network it was.
 - `Directory.Build.props` holds the product `<Version>`, nullable, implicit usings, embedded PDBs, lock files (`RestorePackagesWithLockFile`), `RuntimeIdentifiers=win-x64` and `EnableSingleFileAnalyzer`. The last two keep the implicit ILLink pack in every restore so a locked self-contained single-file publish matches the lock files; do not remove them.
 - Packages are locked: commit the `packages.lock.json` changes whenever a package reference changes (`dotnet restore ServerPulse.slnx`). CI restores with `--locked-mode`. `nuget.config` allows only nuget.org.
 - Keys: `Hub:ApiKey` is the shared key; `Hub:NodeKeys:<host>` optionally gives a roster node its own key (`ApiKeys` class). Both need 16+ printable ASCII characters and all keys must be distinct. Auth runs in two steps: the header must hold some known key, then after the body is parsed the key must authorize that hostname (a node with its own key rejects every other key with 401).

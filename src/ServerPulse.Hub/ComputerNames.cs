@@ -2,7 +2,7 @@ namespace ServerPulse.Hub;
 
 /// <summary>
 /// Windows reports at most 15 characters of a computer name (the NetBIOS limit) to programs such as the Agent,
-/// so a 16-character name like MIRUKU-HP-SERVER arrives as MIRUKU-HP-SERVE. Roster and node-key names are
+/// so a 16-character name like OFFICE-SERVER-01 arrives as OFFICE-SERVER-0. Roster and node-key names are
 /// shortened the same way, so the full name can be typed in the settings.
 /// </summary>
 internal static class ComputerNames

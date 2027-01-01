@@ -64,7 +64,7 @@ public sealed class HubCertificateTests : IDisposable
     [Fact]
     public void AMachineNameThatIsNotADnsNameStillGetsACertificate()
     {
-        using var certificate = HubCertificate.Create("Miruku-", DateTimeOffset.UtcNow);
+        using var certificate = HubCertificate.Create("Office-", DateTimeOffset.UtcNow);
 
         Assert.True(certificate.HasPrivateKey);
     }

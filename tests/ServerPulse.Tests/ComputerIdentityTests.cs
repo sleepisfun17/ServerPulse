@@ -6,8 +6,8 @@ namespace ServerPulse.Tests;
 public sealed class ComputerIdentityTests
 {
     [Theory]
-    [InlineData("MIRUKU-HP-SERVE", "MIRUKU-HP-SERVER", "MIRUKU-HP-SERVER")]
-    [InlineData("MIRUKU-HP-SERVE", "miruku-hp-server.lan.example", "MIRUKU-HP-SERVER")]
+    [InlineData("OFFICE-SERVER-0", "OFFICE-SERVER-01", "OFFICE-SERVER-01")]
+    [InlineData("OFFICE-SERVER-0", "office-server-01.lan.example", "OFFICE-SERVER-01")]
     [InlineData("NODE-A", "node-a", null)]
     [InlineData("NODE-A", "", null)]
     [InlineData("NODE-A", null, null)]

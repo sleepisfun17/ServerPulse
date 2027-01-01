@@ -134,12 +134,12 @@ public sealed class MachineTests : IDisposable
         var registry = new MachineRegistry(path, configured, TimeProvider.System);
         Assert.Equal(2, registry.Machines.Count);
         Assert.True(registry.Remove("also-config"));
-        Assert.True(registry.RecordPending("MIRUKU-HP-SERVER", "MIRUKU-HP-SERVER"));
-        Assert.NotNull(registry.Approve("MIRUKU-HP-SERVE", "Home server"));
+        Assert.True(registry.RecordPending("OFFICE-SERVER-01", "OFFICE-SERVER-01"));
+        Assert.NotNull(registry.Approve("OFFICE-SERVER-0", "Home server"));
 
         var reloaded = new MachineRegistry(path, configured, TimeProvider.System);
-        Assert.Equal(["FROM-CONFIG", "MIRUKU-HP-SERVE"], reloaded.Machines.Select(machine => machine.Name).Order().ToArray());
-        Assert.Equal("Home server", reloaded.Machines.Single(machine => machine.Name == "MIRUKU-HP-SERVE").DisplayName);
+        Assert.Equal(["FROM-CONFIG", "OFFICE-SERVER-0"], reloaded.Machines.Select(machine => machine.Name).Order().ToArray());
+        Assert.Equal("Home server", reloaded.Machines.Single(machine => machine.Name == "OFFICE-SERVER-0").DisplayName);
         Assert.Equal("HyperV", reloaded.Machines.Single(machine => machine.Name == "FROM-CONFIG").Role);
         Assert.Empty(reloaded.Pending);
     }

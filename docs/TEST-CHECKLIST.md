@@ -6,7 +6,7 @@ Sections 1 to 3 are to do now. Section 4 is only for changes to that part of the
 
 ## 1. Every release
 
-- [ ] Before publishing the draft: run the Hub setup from `artifacts\release\<version>` on the home server. The dashboard opens, and accounts, computers and history are still there.
+- [ ] Before publishing the draft: run the Hub setup from `artifacts\release\<version>` on the Hub computer. The dashboard opens, and accounts, computers and history are still there.
 - [ ] After publishing: Manage > Updates > **Check now** shows the version. Update one Agent from the dashboard, wait until its card shows the new version, then update the others.
 - [ ] GPU, drive and CPU temperature readings are still there on a computer that had them.
 

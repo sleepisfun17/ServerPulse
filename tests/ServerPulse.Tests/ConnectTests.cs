@@ -11,7 +11,7 @@ namespace ServerPulse.Tests;
 
 public sealed class ConnectTests : IDisposable
 {
-    private const string Router = "192.168.17.1";
+    private const string Router = "192.168.20.1";
     private readonly DirectoryInfo _folder = Directory.CreateTempSubdirectory("serverpulse-connect-");
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 12, 24, 5, 22, 0, TimeSpan.Zero));
     private readonly FakeConnector _network = new();
@@ -349,7 +349,7 @@ public sealed class ConnectTests : IDisposable
     [Fact]
     public async Task ATargetOnThisNetworkDoesNotHideAnInternetProblem()
     {
-        Assert.Null(_targets.Add("NAS", "192.168.17.5:445", out _));
+        Assert.Null(_targets.Add("NAS", "192.168.20.5:445", out _));
         await Run(Create(), "xxx");
         Assert.Equal(2, _sent.Sent.Count);
         Assert.All(_sent.Sent, transition => Assert.Equal(ConnectCause.NewConnections, transition.Alert.Cause));
@@ -432,7 +432,7 @@ public sealed class ConnectTests : IDisposable
             command.ExecuteNonQuery();
         }
         var pingFile = Path.Combine(_folder.FullName, "ping-targets.json");
-        const string saved = """{"version":1,"targets":[{"id":"abcd1234","name":"Router","address":"192.168.17.1"},{"id":"b","name":"CF","address":"1.1.1.1"}]}""";
+        const string saved = """{"version":1,"targets":[{"id":"abcd1234","name":"Router","address":"192.168.20.1"},{"id":"b","name":"CF","address":"1.1.1.1"}]}""";
         File.WriteAllText(pingFile, saved);
 
         using var history = new HistoryStore(database, new HistoryOptions(), _clock, NullLogger<HistoryStore>.Instance);
@@ -455,7 +455,7 @@ public sealed class ConnectTests : IDisposable
     public void AlertsSavedByAnOlderHubStillLoad()
     {
         var path = Path.Combine(_folder.FullName, "alerts.json");
-        File.WriteAllText(path, """{"active":[{"id":"ping/1","hostname":"Router","type":"pingDown","subject":"192.168.17.1","startedAtUtc":"2026-12-24T05:00:00Z"}],"muted":[],"history":[]}""");
+        File.WriteAllText(path, """{"active":[{"id":"ping/1","hostname":"Router","type":"pingDown","subject":"192.168.20.1","startedAtUtc":"2026-12-24T05:00:00Z"}],"muted":[],"history":[]}""");
         Assert.Null(Assert.Single(new AlertCenter(path, NullLogger.Instance).State.Active).Cause);
     }
 

@@ -8,8 +8,8 @@ namespace ServerPulse.Tests;
 public sealed class ComputerNameTests
 {
     [Theory]
-    [InlineData("MIRUKU-HP-SERVER", "MIRUKU-HP-SERVE")]
-    [InlineData("MIRUKU-HP-SERVE", "MIRUKU-HP-SERVE")]
+    [InlineData("OFFICE-SERVER-01", "OFFICE-SERVER-0")]
+    [InlineData("OFFICE-SERVER-0", "OFFICE-SERVER-0")]
     [InlineData("SQL-VM", "SQL-VM")]
     public void NamesAreShortenedToWhatWindowsReports(string name, string expected) =>
         Assert.Equal(expected, ComputerNames.Normalize(name));
@@ -32,11 +32,11 @@ public sealed class ComputerNameTests
     [Fact]
     public async Task AFullLengthRosterNameAcceptsTheAgentsShortenedHostname()
     {
-        using var factory = new HubFactory(settings: new Dictionary<string, string> { ["Hub:Nodes:MIRUKU-HP-SERVER"] = "General" });
+        using var factory = new HubFactory(settings: new Dictionary<string, string> { ["Hub:Nodes:OFFICE-SERVER-01"] = "General" });
         using var client = factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/ingest")
         {
-            Content = new StringContent(TestData.Json(TestData.Sample("MIRUKU-HP-SERVE")), Encoding.UTF8, "application/json")
+            Content = new StringContent(TestData.Json(TestData.Sample("OFFICE-SERVER-0")), Encoding.UTF8, "application/json")
         };
         request.Headers.Add("X-Api-Key", HubFactory.ApiKey);
 
