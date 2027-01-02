@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+## [3.9.1]
+
+- Dashboard navigation: added top-level links (**Overview**, **Alerts**, **Power**) in the header, an empty-state guide when no computers are monitored yet, and a time range picker above the network check charts on the overview.
+- Fix: on phones, the Display menu popover and wide dropdown menus no longer clip off the screen edge, and the alert bell on computer cards no longer overlaps the "Last seen" timestamp.
+- Fix: **Manage > Alert levels** now arranges its six percentage and temperature fields in an even grid, and background refreshes in **Manage** no longer clear unsaved input while you are typing.
+- Fix: **Manage** now confirms saves, disables buttons while a request is in flight, validates empty password changes, and supports arrow-key navigation across its tabs.
+- Polish: chart tooltips now follow the light theme across all charts, offline computer cards dim their usage bars, dialogs close on backdrop click, `<details>` panels expand and collapse smoothly, and all controls respect `prefers-reduced-motion`.
+- Only the Hub needs updating.
+
 ## [3.9.0]
 
 - New: power use. The overview shows how many watts your computers use now and the energy of today and the last 30 days. **Open power use** charts 7 days, 30 days or 12 months, for all computers or one, split into processor, graphics card and the rest. A computer's own page gets a Power tile and chart.

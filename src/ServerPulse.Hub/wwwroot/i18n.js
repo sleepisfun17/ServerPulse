@@ -39,6 +39,10 @@ export function applyDocumentLang() {
 
 const en = {
   // Header & Display menu
+  "nav.aria": "Primary",
+  "nav.overview": "Overview",
+  "nav.alerts": "Alerts",
+  "nav.power": "Power",
   "header.theme.light": "Light theme",
   "header.theme.dark": "Dark theme",
   "header.display": "Display",
@@ -69,6 +73,10 @@ const en = {
 
   // Overview
   "overview.title": "Server overview",
+  "overview.emptyTitle": "No computers monitored yet",
+  "overview.emptyAdmin": "Open Manage to download the Agent setup and copy your install code.",
+  "overview.emptyViewer": "Computers appear here once an Agent is installed and approved.",
+  "overview.openManage": "Open Manage",
   "overview.summary": "{online} online · {offline} offline",
   "overview.filterPlaceholder": "Filter computers (Ctrl+K)",
   "overview.filterAria": "Filter computers",
@@ -529,6 +537,9 @@ const en = {
   "manage.moveUp": "Move {name} up",
   "manage.moveDown": "Move {name} down",
   "manage.save": "Save",
+  "manage.saved": "Saved",
+  "manage.saving": "Saving…",
+  "manage.enterPassword": "Enter a new password first.",
   "manage.remove": "Remove",
   "manage.removeMachine": "Remove {name}? Its charts disappear until it is approved again.",
   "manage.reportsAs": "reports as {name}",
@@ -659,6 +670,10 @@ const en = {
 const ja = {
   // Header & Display menu
   "header.theme.light": "ライトテーマ",
+  "nav.aria": "メインナビゲーション",
+  "nav.overview": "概要",
+  "nav.alerts": "アラート",
+  "nav.power": "電力",
   "header.theme.dark": "ダークテーマ",
   "header.display": "表示",
   "header.display.language": "言語",
@@ -688,6 +703,10 @@ const ja = {
 
   // Overview
   "overview.title": "サーバー一覧",
+  "overview.emptyTitle": "監視中のコンピューターはまだありません",
+  "overview.emptyAdmin": "「管理」を開いて Agent セットアップをダウンロードし、インストールコードをコピーしてください。",
+  "overview.emptyViewer": "Agent をインストールして承認すると、ここにコンピューターが表示されます。",
+  "overview.openManage": "管理を開く",
   "overview.summary": "{online} 台オンライン · {offline} 台オフライン",
   "overview.filterPlaceholder": "コンピューターを検索 (Ctrl+K)",
   "overview.filterAria": "コンピューターを検索",
@@ -1148,6 +1167,9 @@ const ja = {
   "manage.moveUp": "{name} を上へ移動",
   "manage.moveDown": "{name} を下へ移動",
   "manage.save": "保存",
+  "manage.saved": "保存しました",
+  "manage.saving": "保存中…",
+  "manage.enterPassword": "新しいパスワードを入力してください。",
   "manage.remove": "削除",
   "manage.removeMachine": "{name} を削除しますか? 再承認するまでグラフは表示されません。",
   "manage.reportsAs": "{name} として報告",

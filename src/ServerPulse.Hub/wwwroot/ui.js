@@ -126,9 +126,10 @@ function enhance(select) {
     const rect = button.getBoundingClientRect();
     const room = (below) => (below ? innerHeight - rect.bottom : rect.top) - 12;
     const below = room(true) >= Math.min(220, list.scrollHeight) || room(true) >= room(false);
-    list.style.minWidth = `${rect.width}px`;
+    list.style.minWidth = `${Math.min(rect.width, innerWidth - 16)}px`;
+    list.style.maxWidth = `${innerWidth - 16}px`;
     list.style.maxHeight = `${Math.max(120, Math.min(320, room(below)))}px`;
-    list.style.left = `${Math.min(rect.left, innerWidth - Math.max(rect.width, list.offsetWidth) - 8)}px`;
+    list.style.left = `${Math.max(8, Math.min(rect.left, innerWidth - Math.max(rect.width, list.offsetWidth) - 8))}px`;
     list.style[below ? "top" : "bottom"] = below ? `${rect.bottom + 4}px` : `${innerHeight - rect.top + 4}px`;
     const onOutside = (event) => { if (!list.contains(event.target) && !button.contains(event.target)) closeMenu(); };
     document.addEventListener("pointerdown", onOutside, true);
@@ -174,3 +175,63 @@ export function syncKeyed(container, items, keyOf, create, update) {
     if (container.children[index] !== node) container.insertBefore(node, container.children[index] ?? null);
   });
 }
+
+// Smooth exit for <dialog> modals (140ms asymmetric exit, skipped under reduced motion).
+export function closeDialog(dialog, returnValue) {
+  if (!dialog?.open || dialog.classList.contains("closing")) return;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    dialog.close(returnValue);
+    return;
+  }
+  dialog.classList.add("closing");
+  const finish = () => {
+    dialog.classList.remove("closing");
+    if (dialog.open) dialog.close(returnValue);
+  };
+  dialog.addEventListener("animationend", finish, { once: true });
+  setTimeout(finish, 180);
+}
+
+// Backdrop click closes modal dialogs unless the page is locked behind sign-in.
+document.addEventListener("click", (event) => {
+  const dialog = event.target;
+  if (dialog?.tagName !== "DIALOG" || !dialog.open) return;
+  if (dialog.id === "auth-dialog" && document.body.hasAttribute("data-locked")) return;
+  const rect = dialog.getBoundingClientRect();
+  if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+    closeDialog(dialog, dialog.id === "confirm-dialog" ? "cancel" : "");
+  }
+});
+
+// Smooth height reveal for inline <details> elements (200ms in, 140ms out); skips popover menus and reduced motion.
+const sliding = new WeakMap();
+function slideDetails(details, open) {
+  const from = details.offsetHeight;
+  sliding.get(details)?.anim.cancel();
+  sliding.delete(details);
+  details.open = open;
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches || !details.animate) return;
+  const to = details.offsetHeight;
+  if (!open) details.open = true;
+  details.style.overflow = "hidden";
+  const anim = details.animate([{ height: `${from}px` }, { height: `${to}px` }], {
+    duration: open ? 200 : 140,
+    easing: open ? "cubic-bezier(0.22, 1, 0.36, 1)" : "cubic-bezier(0.4, 0, 1, 1)",
+    fill: "forwards"
+  });
+  sliding.set(details, { anim, open });
+  anim.onfinish = () => {
+    details.open = open;
+    anim.cancel();
+    details.style.overflow = "";
+    sliding.delete(details);
+  };
+}
+document.addEventListener("click", (event) => {
+  const summary = event.target.closest?.("summary");
+  const details = summary?.parentElement;
+  if (!details || details.tagName !== "DETAILS" || details.classList.contains("display-menu")) return;
+  event.preventDefault();
+  const next = !(sliding.has(details) ? sliding.get(details).open : details.open);
+  slideDetails(details, next);
+});

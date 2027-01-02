@@ -5,16 +5,21 @@ applyDocumentLang();
 applyTranslations();
 
 // theme.js is a classic script and writes English; the button is relabelled after every theme change.
-document.addEventListener("themechange", () => {
+function syncThemeButton() {
   const button = document.getElementById("theme-toggle");
-  const next = button.getAttribute("aria-label")?.includes("light") ? "light" : "dark";
+  if (!button) return;
+  const active = document.documentElement.dataset.resolvedTheme
+    ?? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+  const next = active === "light" ? "dark" : "light";
   button.textContent = t(`header.theme.${next}`);
   button.setAttribute("aria-label", t(`header.theme.${next}`));
-});
+}
+document.addEventListener("themechange", syncThemeButton);
+syncThemeButton();
 import { createOperations } from "./operations.js";
 import { createAlertHistory } from "./alerts.js";
 import { createPower, watts } from "./power.js";
-import { startAccess, sessionStillValid, isAdminSession, openAlertLevels, muteAlert, unmuteAlert, pauseAlerts, resumeAlerts, editAlertEntry, removeAlertEntry } from "./access.js";
+import { startAccess, sessionStillValid, isAdminSession, openManage, openAlertLevels, muteAlert, unmuteAlert, pauseAlerts, resumeAlerts, editAlertEntry, removeAlertEntry } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 import { startPing } from "./ping.js";
 import { startConnect } from "./connect.js";
@@ -49,6 +54,7 @@ let chartStartTime;
 let chartStartTick;
 let pendingRender = false;
 let chartsNeedRender = true;
+let snapshotReceived = false;
 let lastRoleInputs;
 
 const byId = (id) => document.getElementById(id);
@@ -995,11 +1001,24 @@ function queueRender(renderChartsToo) {
     for (const node of ordered) renderCard(node);
     layoutNodeCards(ordered);
     applyNodeFilter();
+    const empty = byId("empty-overview");
+    if (empty) {
+      empty.hidden = !snapshotReceived || nodes.size > 0;
+      const admin = isAdminSession();
+      byId("empty-overview-hint").textContent = t(admin ? "overview.emptyAdmin" : "overview.emptyViewer");
+      byId("empty-manage-button").hidden = !admin;
+    }
     const showDetail = view === "node";
     if (view === "overview") operations.renderAlerts();
     byId("overview-view").hidden = view !== "overview";
     alertHistory.show(view === "alerts");
     powerUse.show(view === "power");
+    byId("nav-alerts").hidden = byId("alerts-panel").hidden;
+    for (const [id, active] of [["nav-overview", view === "overview" || view === "node"], ["nav-alerts", view === "alerts"], ["nav-power", view === "power"]]) {
+      const link = byId(id);
+      if (active) link.setAttribute("aria-current", "page");
+      else link.removeAttribute("aria-current");
+    }
     const selected = showDetail ? nodes.get(selectedHostname) : null;
     if (selected) renderDetail(selected);
     else byId("node-detail").hidden = true;
@@ -1092,13 +1111,17 @@ function applySeriesMode(spec) {
 function chartColors() {
   const theme = getComputedStyle(document.documentElement);
   const read = (name) => theme.getPropertyValue(name).trim();
-  return { text: read("--quiet"), grid: read("--chart-grid"), read };
+  return { text: read("--quiet"), grid: read("--chart-grid"), surface: read("--surface"), border: read("--border-hover"), ink: read("--text"), read };
 }
 
 // Chart.js keeps resolved colors, so a theme change repaints every chart that exists.
 function applyChartTheme(chart, spec) {
-  const { text, grid, read } = chartColors();
+  const { text, grid, surface, border, ink, read } = chartColors();
   chart.options.color = text;
+  Object.assign(chart.options.plugins.tooltip, {
+    backgroundColor: surface, borderColor: border, borderWidth: 1, padding: 10, boxPadding: 4,
+    titleColor: ink, bodyColor: ink
+  });
   for (const axis of Object.values(chart.options.scales)) {
     axis.grid.color = grid;
     axis.ticks.color = text;
@@ -1118,7 +1141,7 @@ document.addEventListener("themechange", () => {
 });
 
 function newChart(spec) {
-  const { text, grid, read } = chartColors();
+  const { text, grid, surface, border, ink, read } = chartColors();
   const formatValue = spec.formatValue ?? (spec.percent ? percent : throughput);
   const chart = new Chart(byId(`${spec.id}-chart`), {
     type: "line",
@@ -1166,6 +1189,13 @@ function newChart(spec) {
       plugins: {
         legend: { display: false },
         tooltip: {
+          backgroundColor: surface,
+          borderColor: border,
+          borderWidth: 1,
+          padding: 10,
+          boxPadding: 4,
+          titleColor: ink,
+          bodyColor: ink,
           filter: (item) => item.parsed.y != null && !item.dataset.hidden,
           callbacks: {
             title: (items) => (spec.range ?? "1h") === "1h" ? timeLong.format(items[0].parsed.x) : dateAndTime.format(items[0].parsed.x),
@@ -1338,7 +1368,7 @@ function setRange(next) {
   if (!Object.hasOwn(rangeMs, next)) return;
   range = next;
   setPref("range", next);
-  for (const button of document.querySelectorAll("#range-picker button")) button.setAttribute("aria-pressed", String(button.dataset.range === next));
+  for (const button of document.querySelectorAll("#range-picker button, #checks-range-picker button")) button.setAttribute("aria-pressed", String(button.dataset.range === next));
   byId("series-picker").hidden = next === "1h";
   ping?.redraw();
   connections?.redraw();
@@ -1364,9 +1394,10 @@ for (const button of document.querySelectorAll("#memory-unit button")) button.ad
 setSeriesMode(seriesMode);
 setMemoryUnit(memoryUnit);
 
-for (const button of document.querySelectorAll("#range-picker button")) {
+for (const button of document.querySelectorAll("#range-picker button, #checks-range-picker button")) {
   button.addEventListener("click", () => setRange(button.dataset.range));
 }
+byId("empty-manage-button")?.addEventListener("click", () => openManage());
 setRange(range);
 
 function trimHistory() {
@@ -1401,6 +1432,7 @@ function connect() {
     }
     operations.setSnapshot(data.alerts);
     alertHistory.setState(data.alerts);
+    snapshotReceived = true;
     trimHistory();
     setConnection("live", t("header.live"));
     queueRender(true);
@@ -1479,6 +1511,9 @@ if (displayMenu) {
     if (displayMenu.open && !displayMenu.contains(event.target)) displayMenu.open = false;
   });
   document.addEventListener("keydown", (event) => {
-    if (event.key === "Escape" && displayMenu.open) displayMenu.open = false;
+    if (event.key === "Escape" && displayMenu.open) {
+      displayMenu.open = false;
+      displayMenu.querySelector("summary")?.focus();
+    }
   });
 }

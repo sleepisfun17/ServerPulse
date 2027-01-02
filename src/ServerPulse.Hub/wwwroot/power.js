@@ -60,7 +60,10 @@ export function createPower({ nodes, labelOf, changed }) {
     } catch {
       return;   // The panel keeps the last numbers; an older or broken history simply shows nothing.
     }
-    byId("power-panel").hidden = overview.computers.length === 0;
+    const empty = overview.computers.length === 0;
+    byId("power-panel").hidden = empty;
+    const nav = byId("nav-power");
+    if (nav) nav.hidden = empty;
     tiles(byId("power-summary"), overview, t("power.last30"));
     changed();
   }

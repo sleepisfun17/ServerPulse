@@ -20,9 +20,11 @@ function apply() {
   const choice = saved();
   if (choice) root.dataset.theme = choice;
   else delete root.dataset.theme;
+  const active = current();
+  root.dataset.resolvedTheme = active;
   const button = document.getElementById("theme-toggle");
   if (button) {
-    const next = current() === "light" ? "dark" : "light";
+    const next = active === "light" ? "dark" : "light";
     button.textContent = next === "light" ? "Light theme" : "Dark theme";
     button.setAttribute("aria-label", `Switch to ${next} theme`);
   }

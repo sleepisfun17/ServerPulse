@@ -1,5 +1,6 @@
 import { timeFormat } from "./clock.js";
 import { t, dictionaries, getLanguage, translateError } from "./i18n.js";
+import { closeDialog } from "./ui.js";
 // Sign-in, first-time setup and the Manage panel. Everything here talks to /api/auth and /api/admin.
 const byId = (id) => document.getElementById(id);
 const requestHeaders = { "Content-Type": "application/json", "X-ServerPulse-Request": "1" };
@@ -7,6 +8,8 @@ const requestHeaders = { "Content-Type": "application/json", "X-ServerPulse-Requ
 let state = { setupRequired: false, signedIn: false, user: null, role: null, requireViewerLogin: false };
 let manage = null;
 let manageSnapshot = "";
+let manageDirty = false;
+let statusTimer = 0;
 let authMode = "login";
 
 async function api(method, path, body) {
@@ -64,6 +67,15 @@ function showError(id, message) {
   const target = byId(id);
   target.textContent = message ?? "";
   target.hidden = !message;
+}
+
+function showStatus(message) {
+  clearTimeout(statusTimer);
+  const target = byId("manage-status");
+  if (!target) return;
+  target.textContent = message ?? "";
+  target.hidden = !message;
+  if (message) statusTimer = setTimeout(() => { target.hidden = true; target.textContent = ""; }, 3000);
 }
 
 const isAdmin = () => state.signedIn && state.role === "admin";
@@ -136,22 +148,31 @@ async function refreshManage() {
     const pending = byId("pending-button");
     pending.hidden = data.pending.length === 0;
     pending.textContent = t("dialog.pendingApproval", { count: data.pending.length });
-    if (byId("manage-dialog").open && snapshot !== manageSnapshot) renderManage();
+    const body = byId("manage-body");
+    const active = document.activeElement;
+    const editing = body.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+    if (byId("manage-dialog").open && snapshot !== manageSnapshot && !editing && !manageDirty) renderManage();
     manageSnapshot = snapshot;
   } catch (error) {
     if (error.status === 401 || error.status === 403) location.reload();
   }
 }
 
-async function act(method, path, body) {
+async function act(method, path, body, { trigger, saved } = {}) {
   showError("manage-error", "");
+  showStatus("");
+  if (trigger) trigger.disabled = true;
   try {
     await api(method, path, body);
+    manageDirty = false;
     manageSnapshot = "";
     await refreshManage();
     renderManage();
+    if (saved) showStatus(t("manage.saved"));
   } catch (error) {
     showError("manage-error", error.message);
+  } finally {
+    if (trigger) trigger.disabled = false;
   }
 }
 
@@ -184,7 +205,7 @@ function textField(type, value, placeholder, ariaLabel, maxLength) {
   input.type = type;
   input.value = value ?? "";
   input.placeholder = placeholder;
-  input.maxLength = maxLength;
+  if (maxLength != null) input.maxLength = maxLength;
   input.setAttribute("aria-label", ariaLabel);
   return input;
 }
@@ -202,15 +223,17 @@ function alertEditor(machine) {
     ["cpuTemperatureCelsius", "CPU", defaults.cpuTemperature, true], ["gpuTemperatureCelsius", "GPU", defaults.gpuTemperature, true], ["driveTemperatureCelsius", t("manage.drive"), driveDefault, true]]
     .map(([key, name, fallback, celsius]) => {
       const label = element("label", null, t(celsius ? "manage.alertAtTemp" : "manage.alertAt", { name }));
-      const input = textField("number", machine.alerts?.[key], fallback ? t("manage.defaultValue", { value: fallback }) : t("manage.default"), t("manage.alertAria", { name, machine: machine.name }), 2);
+      const input = textField("number", machine.alerts?.[key], fallback ? t("manage.defaultValue", { value: fallback }) : t("manage.default"), t("manage.alertAria", { name, machine: machine.name }));
       input.min = celsius ? "30" : "10";
       input.max = celsius ? "120" : "99";
       label.append(input);
       grid.append(label);
       return [key, input];
     });
-  grid.append(button(t("manage.saveAlerts"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
-    { ...Object.fromEntries(fields.map(([key, input]) => [key, input.value === "" ? null : Number(input.value)])), offlineAlert: machine.alerts?.offlineAlert ?? null })));
+  const saveAlerts = button(t("manage.saveAlerts"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/alerts`,
+    { ...Object.fromEntries(fields.map(([key, input]) => [key, input.value === "" ? null : Number(input.value)])), offlineAlert: machine.alerts?.offlineAlert ?? null },
+    { trigger: saveAlerts, saved: true }));
+  grid.append(saveAlerts);
   details.append(grid, element("p", "muted quiet-detail", `${t("manage.alertsHint")} ${t("manage.alertsTempHint")}`));
   return details;
 }
@@ -297,9 +320,8 @@ function machineRow(machine) {
   down.setAttribute("aria-label", t("manage.moveDown", { name: machine.name }));
   down.disabled = index < 0 || index >= list.length - 1;
   orderWrap.append(up, down);
-  row.append(rowHead(machine.name, machine.role), input, groupInput,
-    button(t("manage.save"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value, group: groupInput.value })),
-    orderWrap);
+  const saveMachine = button(t("manage.save"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}`, { displayName: input.value, group: groupInput.value }, { trigger: saveMachine, saved: true }));
+  row.append(rowHead(machine.name, machine.role), input, groupInput, saveMachine, orderWrap);
   row.append(...updateControl(machine));
   row.append(button(t("manage.remove"), "danger", async () => {
     if (await askConfirm(t("manage.removeMachine", { name: machine.name }), t("manage.remove"))) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
@@ -332,10 +354,15 @@ function userRow(user) {
   const row = element("li", "manage-row");
   const password = textField("password", "", t("manage.newPassword"), t("manage.newPasswordFor", { name: user.name }), 128);
   password.autocomplete = "new-password";
-  row.append(rowHead(user.name, user.role === "admin" ? t("manage.roleAdmin") : t("manage.roleViewer")), password,
-    button(t("manage.setPassword"), "", () => {
-      if (password.value) act("PUT", `/api/admin/users/${encodeURIComponent(user.name)}/password`, { newPassword: password.value });
-    }),
+  const setPwd = button(t("manage.setPassword"), "", () => {
+    if (!password.value) {
+      showError("manage-error", t("manage.enterPassword"));
+      password.focus();
+      return;
+    }
+    act("PUT", `/api/admin/users/${encodeURIComponent(user.name)}/password`, { newPassword: password.value }, { trigger: setPwd, saved: true });
+  });
+  row.append(rowHead(user.name, user.role === "admin" ? t("manage.roleAdmin") : t("manage.roleViewer")), password, setPwd,
     button(t("manage.remove"), "danger", async () => {
       if (await askConfirm(t("manage.removeAccount", { name: user.name }), t("manage.remove"))) act("DELETE", `/api/admin/users/${encodeURIComponent(user.name)}`);
     }));
@@ -349,6 +376,7 @@ function addUserForm() {
     const input = element("input");
     input.type = type;
     input.autocomplete = autocomplete;
+    input.required = true;
     input.maxLength = type === "password" ? 128 : 32;
     field.append(input);
     return [field, input];
@@ -386,6 +414,7 @@ function addComputerBlock() {
     const status = element("p", "update-status");
     status.setAttribute("role", "status");
     const code = textField("text", "", "", t("manage.installCode"), 4096);
+    code.className = "mono-input";
     code.readOnly = true;
     code.hidden = true;
     code.addEventListener("focus", () => code.select());
@@ -500,6 +529,7 @@ function checkList({ title, targets, path, changed, empty, addTitle, nameHint, a
     const input = element("input");
     input.type = "text";
     input.placeholder = placeholder;
+    input.required = true;
     input.maxLength = max;
     field.append(input);
     return [field, input];
@@ -628,7 +658,7 @@ function powerTab() {
     event.preventDefault();
     const priceOf = (input) => (input.value === "" ? null : Number(input.value));
     await act("PUT", "/api/admin/power", { currency: currency.value, price: priceOf(price), pastDays: past.checked,
-      computers: computers.map(({ name, rest, own }) => ({ name, restWatts: Number(rest.value), price: priceOf(own) })) });
+      computers: computers.map(({ name, rest, own }) => ({ name, restWatts: Number(rest.value), price: priceOf(own) })) }, { trigger: save, saved: true });
     window.dispatchEvent(new Event("power-changed"));
   });
   return [element("h3", null, t("power.costs")), form];
@@ -648,31 +678,52 @@ function settingsTab() {
 
 function renderManage() {
   if (!manage) return;
+  manageDirty = false;
+  const visibleTabs = manageTabs.filter(([id]) => id !== "power" || manage.power);
   const tabs = element("div", "manage-tabs");
   tabs.setAttribute("role", "tablist");
   tabs.setAttribute("aria-label", t("manage.sectionsAria"));
-  for (const [id, label] of manageTabs) {
-    if (id === "power" && !manage.power) continue;   // needs the chart history
+  const switchTab = (nextId) => {
+    manageTab = nextId;
+    renderManage();
+    byId("manage-body").querySelector('[aria-selected="true"]')?.focus();
+  };
+  for (const [index, [id, label]] of visibleTabs.entries()) {
     const text = id === "computers" && manage.pending.length ? t("manage.tabWaiting", { label, count: manage.pending.length }) : label;
+    const selected = id === manageTab;
     const tab = element("button", null, text);
     tab.type = "button";
+    tab.id = `manage-tab-${id}`;
     tab.setAttribute("role", "tab");
-    tab.setAttribute("aria-selected", String(id === manageTab));
-    tab.addEventListener("click", () => {
-      manageTab = id;
-      renderManage();
-      byId("manage-body").querySelector('[aria-selected="true"]')?.focus();
+    tab.setAttribute("aria-selected", String(selected));
+    tab.setAttribute("aria-controls", "manage-tabpanel");
+    tab.tabIndex = selected ? 0 : -1;
+    tab.addEventListener("click", () => switchTab(id));
+    tab.addEventListener("keydown", (event) => {
+      const targetIndex = {
+        Home: 0,
+        End: visibleTabs.length - 1,
+        ArrowLeft: (index - 1 + visibleTabs.length) % visibleTabs.length,
+        ArrowRight: (index + 1) % visibleTabs.length
+      }[event.key];
+      if (targetIndex === undefined) return;
+      event.preventDefault();
+      switchTab(visibleTabs[targetIndex][0]);
     });
     tabs.append(tab);
   }
   const panel = element("div", "manage-panel");
+  panel.id = "manage-tabpanel";
   panel.setAttribute("role", "tabpanel");
+  panel.setAttribute("aria-labelledby", `manage-tab-${manageTab}`);
   panel.append(...{ computers: computersTab, checks: checksTab, accounts: accountsTab, power: powerTab, updates: updatesTab, settings: settingsTab }[manageTab]());
   byId("manage-body").replaceChildren(...openViewingNotice(), tabs, panel);
 }
 
-async function openManage() {
+export async function openManage() {
   showError("manage-error", "");
+  showStatus("");
+  manageDirty = false;
   await refreshManage();
   manageSnapshot = JSON.stringify(manage, (key, value) => (key === "lastSeenUtc" || key === "historyBytes" ? undefined : value));
   renderManage();
@@ -719,9 +770,11 @@ export async function startAccess() {
   byId("account-button").addEventListener("click", onAccountClick);
   byId("manage-button").addEventListener("click", openManage);
   byId("pending-button").addEventListener("click", () => { manageTab = "computers"; openManage(); });
-  byId("manage-close").addEventListener("click", () => byId("manage-dialog").close());
+  byId("manage-close").addEventListener("click", () => closeDialog(byId("manage-dialog")));
+  byId("manage-body").addEventListener("input", () => { manageDirty = true; });
+  byId("manage-dialog").addEventListener("close", () => { manageDirty = false; showStatus(""); });
   byId("auth-form").addEventListener("submit", submitAuth);
-  byId("auth-cancel").addEventListener("click", () => byId("auth-dialog").close());
+  byId("auth-cancel").addEventListener("click", () => closeDialog(byId("auth-dialog")));
   byId("auth-dialog").addEventListener("cancel", (event) => { if (locked()) event.preventDefault(); });
   if (locked()) {
     // On a new Hub nobody can sign in yet: start with creating the administrator.

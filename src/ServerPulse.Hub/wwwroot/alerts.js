@@ -2,7 +2,7 @@
 import { timeFormat } from "./clock.js";
 import { t, translateError } from "./i18n.js";
 import { getPref, setPref } from "./prefs.js";
-import { syncKeyed } from "./ui.js";
+import { closeDialog, syncKeyed } from "./ui.js";
 import { alertTypes, entryDetail, fillAlertRow, isCheck, longDuration, makeAlertRow, setText, textElement } from "./operations.js";
 
 const byId = (id) => document.getElementById(id);
@@ -167,7 +167,7 @@ export function createAlertHistory({ nodes, labelOf, now, isAdmin, open, pause, 
     if (byId("entry-remove").dataset.asked === "true") change(remove, {});
     else askRemove(true);
   });
-  byId("entry-cancel").addEventListener("click", () => byId("entry-dialog").close());
+  byId("entry-cancel").addEventListener("click", () => closeDialog(byId("entry-dialog")));
 
   for (const button of byId("history-period").children) {
     button.addEventListener("click", () => {
@@ -218,7 +218,7 @@ export function createAlertHistory({ nodes, labelOf, now, isAdmin, open, pause, 
     byId("pause-dialog").showModal();
   });
   for (const button of byId("pause-length").children) button.addEventListener("click", () => choosePauseLength(Number(button.dataset.minutes)));
-  byId("pause-cancel").addEventListener("click", () => byId("pause-dialog").close());
+  byId("pause-cancel").addEventListener("click", () => closeDialog(byId("pause-dialog")));
   byId("pause-form").addEventListener("submit", (event) => {
     event.preventDefault();
     byId("pause-dialog").close();

@@ -18,6 +18,11 @@
         <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
         <span>ServerPulse</span>
       </a>
+      <nav class="masthead-nav" aria-label="Primary" data-i18n-aria-label="nav.aria">
+        <a id="nav-overview" href="#/" aria-current="page" data-i18n="nav.overview">Overview</a>
+        <a id="nav-alerts" href="#/alerts" data-i18n="nav.alerts" hidden>Alerts</a>
+        <a id="nav-power" href="#/power" data-i18n="nav.power" hidden>Power</a>
+      </nav>
       <details id="display-menu" class="display-menu">
         <summary class="theme-toggle" data-i18n="header.display">Display</summary>
         <div class="display-popover panel" role="group" aria-label="Display settings" data-i18n-aria-label="header.displayAria">
@@ -76,6 +81,11 @@
         </details>
       </section>
       <div id="node-cards" class="node-grid" aria-label="Select a server" data-i18n-aria-label="overview.gridAria"></div>
+      <section id="empty-overview" class="panel empty-overview" aria-labelledby="empty-overview-title" hidden>
+        <h2 id="empty-overview-title" data-i18n="overview.emptyTitle">No computers monitored yet</h2>
+        <p id="empty-overview-hint" class="muted" data-i18n="overview.emptyViewer">Computers appear here once an Agent is installed and approved.</p>
+        <button id="empty-manage-button" class="header-button primary" type="button" data-i18n="overview.openManage" hidden>Open Manage</button>
+      </section>
     </section>
 
     <section id="alerts-panel" class="panel alerts-panel" aria-labelledby="alerts-title" hidden>
@@ -95,6 +105,14 @@
       <div id="power-summary" class="summary-strip power-summary"></div>
       <a class="header-button" href="#/power" data-i18n="power.open">Open power use</a>
     </section>
+    <div id="checks-toolbar" class="checks-toolbar" hidden>
+      <div id="checks-range-picker" class="range-picker" role="group" aria-label="Chart time range" data-i18n-aria-label="detail.rangeAria">
+        <button type="button" data-range="1h" aria-pressed="true" data-i18n="detail.range.1h">1 h</button>
+        <button type="button" data-range="24h" aria-pressed="false" data-i18n="detail.range.24h">24 h</button>
+        <button type="button" data-range="7d" aria-pressed="false" data-i18n="detail.range.7d">7 d</button>
+        <button type="button" data-range="30d" aria-pressed="false" data-i18n="detail.range.30d">30 d</button>
+      </div>
+    </div>
     <div class="check-panels">
     <section id="ping-panel" class="panel ping-panel" aria-labelledby="ping-title" hidden>
       <div class="panel-heading">
@@ -224,7 +242,7 @@
       <div class="section-heading detail-heading">
         <div>
           <div class="detail-title">
-            <h2 id="detail-name"></h2>
+            <h1 id="detail-name"></h1>
             <span id="detail-status" class="badge"></span>
           </div>
           <p id="detail-meta" class="detail-meta muted"></p>
@@ -291,7 +309,7 @@
               <p id="memory-reading" class="chart-reading">—</p>
             </div>
             <div class="plot">
-              <canvas id="memory-chart" role="img" aria-label="Memory usage percentage over the last hour" data-i18n-aria-label="chart.memoryAria"></canvas>
+              <canvas id="memory-chart" role="img" aria-label="Memory usage over the selected range" data-i18n-aria-label="chart.memoryAria"></canvas>
             </div>
           </section>
           <section class="panel chart-panel" aria-labelledby="network-title">
@@ -304,7 +322,7 @@
               <li><span class="swatch network-upload" aria-hidden="true"></span><span data-i18n="chart.upload">Upload</span> <strong id="network-upload">—</strong></li>
             </ul>
             <div class="plot">
-              <canvas id="network-chart" role="img" aria-label="Network download and upload throughput over the last hour" data-i18n-aria-label="chart.networkAria"></canvas>
+              <canvas id="network-chart" role="img" aria-label="Network download and upload throughput over the selected range" data-i18n-aria-label="chart.networkAria"></canvas>
             </div>
           </section>
           <section id="watts-panel" class="panel chart-panel" aria-labelledby="watts-title" hidden>
@@ -431,7 +449,7 @@
       <h2 id="auth-title" data-i18n="dialog.signIn">Sign in</h2>
       <p id="auth-hint" class="muted"></p>
       <label id="auth-code-field" for="auth-code" hidden><span data-i18n="dialog.setupCode">Setup code</span>
-        <input id="auth-code" type="text" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
+        <input id="auth-code" class="mono-input" type="text" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX">
       </label>
       <label for="auth-name"><span data-i18n="dialog.name">Name</span>
         <input id="auth-name" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="32">
@@ -515,6 +533,7 @@
       <button id="manage-close" class="header-button" type="button" data-i18n="dialog.close">Close</button>
     </div>
     <p id="manage-error" class="form-error" role="alert" hidden></p>
+    <p id="manage-status" class="manage-status" role="status" hidden></p>
     <div id="manage-body"></div>
   </dialog>
 

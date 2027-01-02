@@ -30,7 +30,10 @@ function badgeOf(state) {
 }
 
 function renderRows() {
-  byId("connect-panel").hidden = states.length === 0;
+  const panel = byId("connect-panel");
+  panel.hidden = states.length === 0;
+  const toolbar = byId("checks-toolbar");
+  if (toolbar) toolbar.hidden = panel.hidden && byId("ping-panel").hidden;
   const bad = states.filter((state) => state.failures > 0 || state.occasional).length;
   byId("connect-summary").textContent = bad ? t("connect.summaryFailing", { bad, total: states.length }) : t("connect.summaryOk", { total: states.length });
   syncKeyed(byId("connect-list"), states, (state) => state.id, createRow, (item, state) => {
@@ -69,7 +72,7 @@ function createRow(id) {
 function colors() {
   const style = getComputedStyle(document.documentElement);
   const read = (name) => style.getPropertyValue(name).trim();
-  return { line: read("--network-download"), failed: read("--danger"), text: read("--quiet"), grid: read("--chart-grid") };
+  return { line: read("--network-download"), failed: read("--danger"), text: read("--quiet"), grid: read("--chart-grid"), surface: read("--surface"), border: read("--border-hover"), ink: read("--text") };
 }
 
 async function loadHistory(id, range) {
@@ -142,7 +145,7 @@ function drawChart() {
   const to = Date.now();
   const from = to - rangeSeconds[range] * 1000;
   const { step, points } = readPoints(state, range);
-  const { line, failed, text, grid } = colors();
+  const { line, failed, text, grid, surface, border, ink } = colors();
   chart ??= createChart();
   const [time, failures] = chart.data.datasets;
   time.data = points.map((point) => ({ x: point.x, y: point.ms }));
@@ -154,6 +157,10 @@ function drawChart() {
   failures.backgroundColor = failed;
   failures.barThickness = Math.max(2, Math.floor((chart.chartArea?.width ?? 400) * step * 1000 / (to - from)));
   chart.options.color = text;
+  Object.assign(chart.options.plugins.tooltip, {
+    backgroundColor: surface, borderColor: border, borderWidth: 1, padding: 10, boxPadding: 4,
+    titleColor: ink, bodyColor: ink
+  });
   for (const axis of Object.values(chart.options.scales)) {
     axis.grid = { ...axis.grid, color: grid };
     axis.ticks.color = text;

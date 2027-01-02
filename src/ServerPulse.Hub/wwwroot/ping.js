@@ -29,6 +29,8 @@ export const milliseconds = (value) => (!Number.isFinite(value) ? "—" : value 
 function renderRows() {
   const panel = byId("ping-panel");
   panel.hidden = states.length === 0;
+  const toolbar = byId("checks-toolbar");
+  if (toolbar) toolbar.hidden = panel.hidden && byId("connect-panel").hidden;
   const down = states.filter((state) => state.up === false).length;
   byId("ping-summary").textContent = states.length ? (down ? t("ping.summaryDown", { down, total: states.length }) : t("ping.summaryOk", { total: states.length })) : "";
   const list = byId("ping-list");
@@ -62,7 +64,8 @@ function select(id) {
 
 function colors() {
   const style = getComputedStyle(document.documentElement);
-  return { line: style.getPropertyValue("--network-download").trim(), text: style.getPropertyValue("--quiet").trim(), grid: style.getPropertyValue("--chart-grid").trim() };
+  const read = (name) => style.getPropertyValue(name).trim();
+  return { line: read("--network-download"), text: read("--quiet"), grid: read("--chart-grid"), surface: read("--surface"), border: read("--border-hover"), ink: read("--text") };
 }
 
 export function tint(color, alpha) {
@@ -102,7 +105,7 @@ function drawChart() {
     const rows = historyData?.series?.[`ping:${state.id}:ms`] ?? [];
     points = rows.map(([seconds, mean]) => ({ x: seconds * 1000, y: mean }));
   }
-  const { line, text, grid } = colors();
+  const { line, text, grid, surface, border, ink } = colors();
   if (!chart) {
     chart = new Chart(byId("ping-chart"), {
       type: "line",
@@ -126,6 +129,10 @@ function drawChart() {
   dataset.borderColor = line;
   dataset.backgroundColor = tint(line, 0.14);
   chart.options.color = text;
+  Object.assign(chart.options.plugins.tooltip, {
+    backgroundColor: surface, borderColor: border, borderWidth: 1, padding: 10, boxPadding: 4,
+    titleColor: ink, bodyColor: ink
+  });
   for (const axis of Object.values(chart.options.scales)) {
     axis.grid = { color: grid };
     axis.ticks.color = text;
