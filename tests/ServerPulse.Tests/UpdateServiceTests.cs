@@ -188,6 +188,38 @@ public sealed class UpdateServiceTests : IDisposable
         Assert.Null(await Create(Release(), hash: new string('a', 64)).GetAgentSetupAsync(CancellationToken.None));
     }
 
+    [Fact]
+    public async Task NewerReleaseClearsPreviousDeliveryAndRefusalState()
+    {
+        var currentTag = "v3.9.1";
+        var handler = new StubHandler(uri =>
+        {
+            var version = currentTag.TrimStart('v');
+            if (uri.Host == "api.github.com")
+                return new StringContent(Release(currentTag), Encoding.UTF8, "application/json");
+            var manifest = TestRelease.Manifest(version, TestRelease.File("Agent", version, _zip), TestRelease.File("AgentSetup", version, _zip));
+            if (uri.AbsolutePath.EndsWith("manifest.json", StringComparison.Ordinal))
+                return new ByteArrayContent(manifest);
+            if (uri.AbsolutePath.EndsWith("manifest.json.sig", StringComparison.Ordinal))
+                return new StringContent(TestRelease.Sign(manifest));
+            return new ByteArrayContent(_zip);
+        });
+        var service = new UpdateService(new HttpClient(handler), new UpdateOptions(), _directory, _clock, "3.9.0", releaseKeys: TestRelease.Keys);
+
+        await service.CheckAsync(CancellationToken.None);
+        service.MarkDelivered("PC-1");
+        _clock.Advance(TimeSpan.FromHours(11));
+        Assert.True(service.Info.Stalled!.ContainsKey("PC-1"));
+
+        // Discovering 3.10.0 must not blame PC-1 for the old 3.9.1 delivery.
+        currentTag = "v3.10.0";
+        await service.CheckAsync(CancellationToken.None);
+        Assert.Equal("3.10.0", service.LatestVersion);
+        Assert.Empty(service.Info.Stalled!);
+        Assert.Empty(service.Info.Installing!);
+        Assert.Empty(service.Info.Refused!);
+    }
+
     private sealed class StubHandler(Func<Uri, HttpContent> respond) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

@@ -56,7 +56,7 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     private readonly Dictionary<string, DateTimeOffset> _queued = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string> _refused = new(StringComparer.OrdinalIgnoreCase);
     private readonly SemaphoreSlim _download = new(1, 1);
-    private readonly Dictionary<string, DateTimeOffset> _delivered = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (DateTimeOffset SentUtc, string Version)> _delivered = new(StringComparer.OrdinalIgnoreCase);
     private Release? _latest;
     private DateTimeOffset? _checkedUtc;
     private string? _error;
@@ -75,15 +75,18 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
         {
             lock (_gate)
             {
-                var available = _latest is not null && IsNewer(_latest.Version, CurrentVersion);
-                return new UpdateInfo(CurrentVersion, _latest?.Version, available, _checkedUtc, _error,
+                var latestVersion = _latest?.Version;
+                var available = latestVersion is not null && IsNewer(latestVersion, CurrentVersion);
+                var now = clock.GetUtcNow();
+                var currentDelivered = latestVersion is null ? [] : _delivered.Where(pair => pair.Value.Version == latestVersion).ToArray();
+                return new UpdateInfo(CurrentVersion, latestVersion, available, _checkedUtc, _error,
                     [.. _queued.Keys.Order(StringComparer.OrdinalIgnoreCase)], options.Enabled,
-                    [.. _delivered.Where(pair => clock.GetUtcNow() - pair.Value < TimeSpan.FromMinutes(10)).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)],
-                    // Sent more than ten minutes ago: if the Agent still reports an older version the update did not finish.
-                    _delivered.Where(pair => clock.GetUtcNow() - pair.Value >= TimeSpan.FromMinutes(10) && clock.GetUtcNow() - pair.Value < TimeSpan.FromDays(1))
-                        .ToDictionary(pair => pair.Key, pair => pair.Value.ToString("o"), StringComparer.OrdinalIgnoreCase),
+                    [.. currentDelivered.Where(pair => now - pair.Value.SentUtc < TimeSpan.FromMinutes(10)).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)],
+                    // Sent more than ten minutes ago for the current release: if the Agent still reports an older version the update did not finish.
+                    currentDelivered.Where(pair => now - pair.Value.SentUtc >= TimeSpan.FromMinutes(10) && now - pair.Value.SentUtc < TimeSpan.FromDays(1))
+                        .ToDictionary(pair => pair.Key, pair => pair.Value.SentUtc.ToString("o"), StringComparer.OrdinalIgnoreCase),
                     // An Agent asks every minute, so one that has not asked is off or has Agent:AllowRemoteUpdates set to false.
-                    [.. _queued.Where(pair => clock.GetUtcNow() - pair.Value >= AskInterval).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)],
+                    [.. _queued.Where(pair => now - pair.Value >= AskInterval).Select(pair => pair.Key).Order(StringComparer.OrdinalIgnoreCase)],
                     new Dictionary<string, string>(_refused, StringComparer.OrdinalIgnoreCase));
             }
         }
@@ -97,6 +100,7 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             if (_latest is null)
                 return false;
             _queued[hostname] = clock.GetUtcNow();
+            _delivered.Remove(hostname);
             _refused.Remove(hostname);
             return true;
         }
@@ -112,7 +116,10 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
     public void MarkDelivered(string hostname)
     {
         lock (_gate)
-            _delivered[hostname] = clock.GetUtcNow();
+        {
+            if (_latest is not null)
+                _delivered[hostname] = (clock.GetUtcNow(), _latest.Version);
+        }
     }
 
     /// <summary>An Agent did not accept what this Hub sent. It is not offered again until an administrator asks for it.</summary>
@@ -145,7 +152,14 @@ internal sealed class UpdateService(HttpClient http, UpdateOptions options, stri
             var problem = release is null ? "No published release was found." : await VerifyAsync(release, cancellationToken);
             lock (_gate)
             {
-                _latest = problem is null ? release : null;
+                var next = problem is null ? release : null;
+                if (next is not null && !string.Equals(_latest?.Version, next.Version, StringComparison.OrdinalIgnoreCase))
+                {
+                    // Delivery and refusal state belongs to the previous release, not a newly published one.
+                    _delivered.Clear();
+                    _refused.Clear();
+                }
+                _latest = next;
                 _error = problem;
                 _checkedUtc = clock.GetUtcNow();
             }
