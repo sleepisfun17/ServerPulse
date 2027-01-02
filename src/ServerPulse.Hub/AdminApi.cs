@@ -17,7 +17,8 @@ internal sealed record RenameRequest(string? DisplayName, string? Group = null);
 internal sealed record ReorderRequest(string[]? Order);
 internal sealed record ManageState(MachineEntry[] Machines, PendingEntry[] Pending, UserSummary[] Users, bool RequireViewerLogin,
     long HistoryBytes = 0, UpdateInfo? Update = null, DashboardThresholds? AlertDefaults = null, PingTarget[]? Ping = null,
-    Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null, ConnectTarget[]? Connect = null, PowerSettingsView? Power = null);
+    Dictionary<string, string>? AgentVersions = null, HubUpdateState? HubUpdate = null, ConnectTarget[]? Connect = null, PowerSettingsView? Power = null,
+    WolDevice[]? Wol = null);
 internal sealed record ErrorMessage(string Error,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Code = null);
 /// <param name="Hours">24 or 168; without it the mute lasts until the alert clears.</param>
@@ -127,7 +128,8 @@ internal static class AdminApi
                     services.GetService<HistoryStore>()?.SizeBytes ?? 0, services.GetService<UpdateService>()?.Info, store.DefaultThresholds, [.. services.GetRequiredService<PingTargets>().All],
                     store.GetNodes().Where(node => node.Latest?.System?.AgentVersion is not null)
                         .ToDictionary(node => node.Hostname, node => node.Latest!.System!.AgentVersion!, StringComparer.OrdinalIgnoreCase),
-                    services.GetService<UpdateService>()?.HubUpdate, [.. services.GetRequiredService<ConnectTargets>().All], services.GetService<PowerSettings>()?.View()),
+                    services.GetService<UpdateService>()?.HubUpdate, [.. services.GetRequiredService<ConnectTargets>().All], services.GetService<PowerSettings>()?.View(),
+                    [.. services.GetRequiredService<WolDevices>().All]),
                 HubJson.Context.ManageState);
         });
 
@@ -329,6 +331,85 @@ internal static class AdminApi
                 return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
             store.SetAlertThresholds(ComputerNames.Normalize(name), request);
             return Results.NoContent();
+        });
+
+        admin.MapPut("/machines/{name}/wol", async (string name, HttpContext context, MachineRegistry machines, NodeStore store, PingOptions pingOptions) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.MachineWolRequest);
+            if (request is null)
+                return Error("Enter a MAC address such as AA:BB:CC:DD:EE:FF.");
+            WolConfig? config = null;
+            if (!string.IsNullOrWhiteSpace(request.Mac))
+            {
+                var mac = WolPolicy.NormalizeMac(request.Mac);
+                if (mac is null)
+                    return Error("Enter a MAC address such as AA:BB:CC:DD:EE:FF.");
+                var broadcast = string.IsNullOrWhiteSpace(request.Broadcast) ? null : request.Broadcast.Trim();
+                if (!WolPolicy.IsValidBroadcast(broadcast, pingOptions.AllowAnyAddress))
+                    return Error("Enter a valid LAN broadcast IPv4 address (for example 192.168.1.255) or leave it blank.");
+                var port = request.Port ?? WolPolicy.DefaultPort;
+                if (!WolPolicy.IsValidPort(port))
+                    return Error("Use a port between 1 and 65535.");
+                config = new WolConfig(mac, broadcast, port);
+            }
+            if (!machines.SetWol(name, config))
+                return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+            store.SetCanWake(ComputerNames.Normalize(name), config is not null);
+            return Results.NoContent();
+        });
+
+        admin.MapPost("/machines/{name}/wake", async (string name, MachineRegistry machines, IWolSender sender, WolWorker wolWorker,
+            CancellationToken cancellationToken) =>
+        {
+            if (machines.Find(name) is not { } machine)
+                return Error("That computer is not on the list.", StatusCodes.Status404NotFound);
+            if (machine.Wol is not { } wol)
+                return Error("This computer has no MAC address saved yet.");
+            if (!wolWorker.TryBeginWake($"node:{machine.Name}"))
+                return Error("Wait a few seconds before sending another wake packet.", StatusCodes.Status429TooManyRequests);
+            try
+            {
+                await sender.SendAsync(wol.Mac, wol.Broadcast, wol.Port, cancellationToken);
+                return Results.NoContent();
+            }
+            catch (Exception exception) when (exception is System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                return Error("Could not send the wake packet.", StatusCodes.Status502BadGateway);
+            }
+        });
+
+        admin.MapPost("/wol", async (HttpContext context, WolDevices devices, PingOptions pingOptions) =>
+        {
+            var request = await ReadAsync(context.Request, HubJson.Context.WolDeviceRequest);
+            if (request is null)
+                return Error("Enter a name and a MAC address.");
+            if (devices.Add(request.Name?.Trim(), request.Mac, request.Address, request.Broadcast,
+                request.Port ?? WolPolicy.DefaultPort, pingOptions.AllowAnyAddress, out var created) is { } problem)
+            {
+                return Error(problem);
+            }
+            return Results.Json(created, HubJson.Context.WolDevice, statusCode: StatusCodes.Status201Created);
+        });
+
+        admin.MapDelete("/wol/{id}", (string id, WolDevices devices) =>
+            devices.Remove(id) ? Results.NoContent() : Error("That Wake-on-LAN device is not on the list.", StatusCodes.Status404NotFound));
+
+        admin.MapPost("/wol/{id}/wake", async (string id, WolDevices devices, IWolSender sender, WolWorker wolWorker,
+            CancellationToken cancellationToken) =>
+        {
+            if (devices.Find(id) is not { } device)
+                return Error("That Wake-on-LAN device is not on the list.", StatusCodes.Status404NotFound);
+            if (!wolWorker.TryBeginWake($"wol:{device.Id}", device.Id))
+                return Error("Wait a few seconds before sending another wake packet.", StatusCodes.Status429TooManyRequests);
+            try
+            {
+                await sender.SendAsync(device.Mac, device.Broadcast, device.Port, cancellationToken);
+                return Results.NoContent();
+            }
+            catch (Exception exception) when (exception is System.Net.Sockets.SocketException or InvalidOperationException)
+            {
+                return Error("Could not send the wake packet.", StatusCodes.Status502BadGateway);
+            }
         });
 
         admin.MapDelete("/machines/{name}", (string name, MachineRegistry machines, NodeStore store) =>

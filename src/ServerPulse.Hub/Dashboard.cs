@@ -24,6 +24,7 @@ internal static class Dashboard
         MapAsset(app, "/i18n.js", "i18n.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/ping.js", "ping.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/connect.js", "connect.js", "text/javascript; charset=utf-8");
+        MapAsset(app, "/wol.js", "wol.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/ui.js", "ui.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chart.umd.min.js", "chart.umd.min.js", "text/javascript; charset=utf-8");
         MapAsset(app, "/chartjs-LICENSE.md", "chartjs-LICENSE.md", "text/plain; charset=utf-8");
@@ -118,7 +119,7 @@ internal static class Dashboard
 }
 
 internal sealed record NodeStatus(string Hostname, string NodeRole, string Status, DateTimeOffset? LastSeenUtc, MetricSample? Latest,
-    string? DisplayName = null, string? FullName = null, string? Group = null, int? SortOrder = null, DashboardThresholds? AlertLevels = null);
+    string? DisplayName = null, string? FullName = null, string? Group = null, int? SortOrder = null, DashboardThresholds? AlertLevels = null, bool CanWake = false);
 internal sealed record DashboardSnapshot(NodeStatus[] Nodes, Dictionary<string, ChartPoint[]> History,
     DateTimeOffset ServerTimeUtc, ActiveAlert[] ActiveAlerts, DashboardThresholds Thresholds, AlertState? Alerts = null);
 internal sealed record DashboardThresholds(double CpuPercent, double MemoryPercent, double DrivePercent,
@@ -216,6 +217,11 @@ internal static class HubJson
 [JsonSerializable(typeof(ConnectFile))]
 [JsonSerializable(typeof(ConnectState[]))]
 [JsonSerializable(typeof(ConnectTarget))]
+[JsonSerializable(typeof(WolFile))]
+[JsonSerializable(typeof(WolState[]))]
+[JsonSerializable(typeof(WolDevice))]
+[JsonSerializable(typeof(WolDeviceRequest))]
+[JsonSerializable(typeof(MachineWolRequest))]
 [JsonSerializable(typeof(AgentUpdateOffer))]
 [JsonSerializable(typeof(AgentUpdateProblem))]
 [JsonSerializable(typeof(AlertThresholds))]

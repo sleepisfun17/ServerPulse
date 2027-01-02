@@ -19,10 +19,11 @@ syncThemeButton();
 import { createOperations } from "./operations.js";
 import { createAlertHistory } from "./alerts.js";
 import { createPower, watts } from "./power.js";
-import { startAccess, sessionStillValid, isAdminSession, openManage, openAlertLevels, muteAlert, unmuteAlert, pauseAlerts, resumeAlerts, editAlertEntry, removeAlertEntry } from "./access.js";
+import { startAccess, sessionStillValid, isAdminSession, openManage, openAlertLevels, muteAlert, unmuteAlert, pauseAlerts, resumeAlerts, editAlertEntry, removeAlertEntry, wakeMachine, wakeDevice } from "./access.js";
 import { getPref, setPref } from "./prefs.js";
 import { startPing } from "./ping.js";
 import { startConnect } from "./connect.js";
+import { startWol } from "./wol.js";
 import { syncKeyed } from "./ui.js";
 
 const historyWindowMs = 60 * 60 * 1000;
@@ -35,6 +36,8 @@ const thresholdKeys = { cpu: "cpuPercent", memory: "memoryPercent", disk: "drive
 const nodes = new Map();
 const history = new Map();
 const cards = new Map();
+const wakingHosts = new Map();
+const wakeWindowMs = 60 * 1000;
 const deviceChoices = new Map(Object.entries(getPref("devices", {})));
 let selectedHostname = null;
 let view = "overview";
@@ -202,10 +205,31 @@ const labelOf = (node) => node.displayName || node.fullName || node.hostname;
 const virtualAdapter = /vethernet|vswitch|default switch|virtual|loopback|bluetooth|vmware|vpn|tap|wsl|hyper-v|pseudo|tailscale|zerotier|wireguard|\*\s*\d+$/i;
 const cardBars = [["cpu", "CPU"], ["memory", "RAM"], ["disk", t("overview.bar.disk")], ["gpu", "GPU"]];
 
+function isHostWaking(node) {
+  if (node.status === "ONLINE") {
+    wakingHosts.delete(node.hostname);
+    return false;
+  }
+  const since = wakingHosts.get(node.hostname);
+  if (!since || Date.now() - since > wakeWindowMs) {
+    wakingHosts.delete(node.hostname);
+    return false;
+  }
+  return true;
+}
+
+async function triggerWakeHost(hostname) {
+  wakingHosts.set(hostname, Date.now());
+  queueRender(false);
+  await wakeMachine(hostname);
+}
+
 function makeCard(hostname) {
   const card = byId("node-card-template").content.firstElementChild.cloneNode(true);
   card.querySelector(".hostname").textContent = hostname;
   card.querySelector(".card-open").addEventListener("click", () => selectNode(hostname));
+  const wake = card.querySelector(".card-wake");
+  wake.addEventListener("click", () => triggerWakeHost(hostname));
   const bell = card.querySelector(".card-bell");
   bell.addEventListener("click", () => openAlertLevels(hostname));
   const bars = card.querySelector(".card-bars");
@@ -419,6 +443,14 @@ function renderCard(node) {
   const badge = card.querySelector(".update-badge");
   badge.hidden = !outdated;
   if (outdated) badge.title = t("overview.agentOutdated", { current: latest.system.agentVersion, latest: newestVersion });
+
+  const wake = card.querySelector(".card-wake");
+  const canWake = isAdminSession() && Boolean(node.canWake) && node.status === "OFFLINE";
+  const waking = canWake && isHostWaking(node);
+  wake.hidden = !canWake;
+  wake.disabled = waking;
+  wake.textContent = waking ? t("wol.waking") : t("wol.wake");
+  wake.setAttribute("aria-label", t("wol.wakeFor", { name: labelOf(node) }));
 
   const bell = card.querySelector(".card-bell");
   bell.hidden = !isAdminSession();
@@ -917,6 +949,15 @@ function renderDetail(node) {
   byId("node-detail").hidden = false;
   byId("detail-name").textContent = labelOf(node);
   setBadge(byId("detail-status"), node.status);
+  const detailWake = byId("detail-wake");
+  if (detailWake) {
+    const canWake = isAdminSession() && Boolean(node.canWake) && node.status === "OFFLINE";
+    const waking = canWake && isHostWaking(node);
+    detailWake.hidden = !canWake;
+    detailWake.disabled = waking;
+    detailWake.textContent = waking ? t("wol.waking") : t("wol.wake");
+    detailWake.setAttribute("aria-label", t("wol.wakeFor", { name: labelOf(node) }));
+  }
   byId("detail-meta").textContent = latest ? [
     latest.system?.ipAddresses?.join(", "), latest.osVersion, latest.extras?.cpuModel,
     Number.isFinite(latest.memory?.totalGb) ? t("detail.ram", { size: gigabytes(windowsGb(latest.memory.totalGb)) }) : null,
@@ -1398,6 +1439,7 @@ for (const button of document.querySelectorAll("#range-picker button, #checks-ra
   button.addEventListener("click", () => setRange(button.dataset.range));
 }
 byId("empty-manage-button")?.addEventListener("click", () => openManage());
+byId("detail-wake")?.addEventListener("click", () => { if (selectedHostname) triggerWakeHost(selectedHostname); });
 setRange(range);
 
 function trimHistory() {
@@ -1477,6 +1519,7 @@ setInterval(refreshVersions, 10 * 60 * 1000);
 if (!access.locked) {
   connect();
   powerUse.start();
+  startWol({ isAdmin: isAdminSession, wake: wakeDevice });
 }
 
 // Hidden tabs skip the redraw; returning to the tab redraws at once.

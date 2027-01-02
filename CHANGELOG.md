@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+## [3.10.0]
+
+- New: Wake-on-LAN for monitored computers. Signed-in administrators see a **Wake** button on offline computer cards and the detail header whenever a MAC address is saved. New Agents automatically report their physical Ethernet MAC address so the Hub learns it without manual entry (and never overwrites a MAC you set under **Manage > Computers**).
+- New: Wake-on-LAN for agentless devices (such as a household PC, NAS or Linux server) under **Manage > Wake-on-LAN**. Add a device with its name, MAC address and an optional IP address or host name for live On/Off status; these devices appear in a **Wake-on-LAN** panel on the overview and never raise downtime alerts.
+- The Hub sends standard UDP magic packets (port 9) across active physical LAN subnets (or an optional broadcast IP per device), with a brief cooldown and faster On/Off polling right after waking a device.
+- Update the Hub first, then the Agents if you want automatic MAC address learning. New Agents keep reporting to older Hubs (stepping down to schema 5 or 4).
+
 ## [3.9.1]
 
 - Dashboard navigation: added top-level links (**Overview**, **Alerts**, **Power**) in the header, an empty-state guide when no computers are monitored yet, and a time range picker above the network check charts on the overview.

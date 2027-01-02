@@ -184,6 +184,7 @@ function section(title) {
 
 const manageTabs = [
   ["computers", t("manage.tab.computers")],
+  ["wol", t("wol.title")],
   ["checks", t("manage.tab.checks")],
   ["accounts", t("manage.tab.accounts")],
   ["power", t("power.title")],
@@ -192,6 +193,7 @@ const manageTabs = [
 ];
 let manageTab = "computers";
 const openAlertEditors = new Set();
+const openWolEditors = new Set();
 
 function rowHead(title, detail) {
   const label = element("span", "grow");
@@ -235,6 +237,27 @@ function alertEditor(machine) {
     { trigger: saveAlerts, saved: true }));
   grid.append(saveAlerts);
   details.append(grid, element("p", "muted quiet-detail", `${t("manage.alertsHint")} ${t("manage.alertsTempHint")}`));
+  return details;
+}
+
+function wolEditor(machine) {
+  const details = element("details", "alert-editor");
+  details.open = openWolEditors.has(machine.name);
+  details.addEventListener("toggle", () => (details.open ? openWolEditors.add(machine.name) : openWolEditors.delete(machine.name)));
+  details.append(element("summary", null, machine.wol?.mac ? t("manage.wolSet", { mac: machine.wol.mac }) : t("manage.wolNone")));
+  const grid = element("div", "wol-fields");
+  const macLabel = element("label", null, t("wol.mac"));
+  const mac = textField("text", machine.wol?.mac, "AA:BB:CC:DD:EE:FF", t("wol.mac"), 32);
+  mac.className = "mono-input";
+  macLabel.append(mac);
+  const broadcastLabel = element("label", null, t("wol.broadcastOptional"));
+  const broadcast = textField("text", machine.wol?.broadcast, "192.168.1.255", t("wol.broadcastOptional"), 45);
+  broadcast.className = "mono-input";
+  broadcastLabel.append(broadcast);
+  const saveWol = button(t("manage.saveWol"), "", () => act("PUT", `/api/admin/machines/${encodeURIComponent(machine.name)}/wol`,
+    { mac: mac.value.trim(), broadcast: broadcast.value.trim() || null }, { trigger: saveWol, saved: true }));
+  grid.append(macLabel, broadcastLabel, saveWol);
+  details.append(grid, element("p", "muted quiet-detail", t("manage.wolHint")));
   return details;
 }
 
@@ -325,7 +348,7 @@ function machineRow(machine) {
   row.append(...updateControl(machine));
   row.append(button(t("manage.remove"), "danger", async () => {
     if (await askConfirm(t("manage.removeMachine", { name: machine.name }), t("manage.remove"))) act("DELETE", `/api/admin/machines/${encodeURIComponent(machine.name)}`);
-  }), offlineAlertRow(machine), alertEditor(machine));
+  }), offlineAlertRow(machine), wolEditor(machine), alertEditor(machine));
   return row;
 }
 
@@ -496,6 +519,66 @@ function computersTab() {
   parts.push(machines.heading, machines.list);
   parts.push(...addComputerBlock());
   return parts;
+}
+
+function wolTab() {
+  const list = section(t("wol.title"));
+  const devices = manage.wol ?? [];
+  if (devices.length) {
+    for (const device of devices) {
+      const row = element("li", "manage-row");
+      const detail = [device.address, device.mac, device.broadcast].filter(Boolean).join(" · ");
+      const wakeBtn = button(t("wol.wake"), "", async () => {
+        wakeBtn.disabled = true;
+        try {
+          await wakeDevice(device.id);
+          window.dispatchEvent(new Event("wol-changed"));
+        } finally {
+          wakeBtn.disabled = false;
+        }
+      });
+      row.append(rowHead(device.name, detail), wakeBtn, button(t("manage.remove"), "danger", async () => {
+        if (await askConfirm(t("wol.removeConfirm", { name: device.name }), t("manage.remove"))) {
+          await act("DELETE", `/api/admin/wol/${encodeURIComponent(device.id)}`);
+          window.dispatchEvent(new Event("wol-changed"));
+        }
+      }));
+      list.list.append(row);
+    }
+  } else {
+    list.list.append(element("li", "muted", t("wol.noDevices")));
+  }
+
+  const form = element("form", "inline-form");
+  const make = (label, placeholder, max, required, mono = false) => {
+    const field = element("label", null, label);
+    const input = element("input");
+    input.type = "text";
+    input.placeholder = placeholder;
+    input.maxLength = max;
+    input.required = required;
+    if (mono) input.className = "mono-input";
+    field.append(input);
+    return [field, input];
+  };
+  const [nameField, name] = make(t("dialog.name"), t("wol.nameExample"), 40, true);
+  const [macField, mac] = make(t("wol.mac"), "AA:BB:CC:DD:EE:FF", 32, true, true);
+  const [addressField, address] = make(t("wol.addressOptional"), "192.168.1.50", 253, false, true);
+  const [broadcastField, broadcast] = make(t("wol.broadcastOptional"), "192.168.1.255", 45, false, true);
+  const submit = button(t("wol.addDevice"), "primary", () => {});
+  submit.type = "submit";
+  form.append(nameField, macField, addressField, broadcastField, submit);
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    await act("POST", "/api/admin/wol", {
+      name: name.value.trim(),
+      mac: mac.value.trim(),
+      address: address.value.trim() || null,
+      broadcast: broadcast.value.trim() || null
+    }, { trigger: submit, saved: true });
+    window.dispatchEvent(new Event("wol-changed"));
+  });
+  return [list.heading, list.list, element("h3", null, t("wol.addTitle")), form, element("p", "muted quiet-detail", t("wol.hint"))];
 }
 
 function checksTab() {
@@ -716,7 +799,7 @@ function renderManage() {
   panel.id = "manage-tabpanel";
   panel.setAttribute("role", "tabpanel");
   panel.setAttribute("aria-labelledby", `manage-tab-${manageTab}`);
-  panel.append(...{ computers: computersTab, checks: checksTab, accounts: accountsTab, power: powerTab, updates: updatesTab, settings: settingsTab }[manageTab]());
+  panel.append(...{ computers: computersTab, wol: wolTab, checks: checksTab, accounts: accountsTab, power: powerTab, updates: updatesTab, settings: settingsTab }[manageTab]());
   byId("manage-body").replaceChildren(...openViewingNotice(), tabs, panel);
 }
 
@@ -749,6 +832,8 @@ export const pauseAlerts = (pause) => alertAction("/api/admin/alerts/pause", pau
 export const resumeAlerts = (pause) => alertAction("/api/admin/alerts/resume", pause);
 export const editAlertEntry = (entry) => alertAction("/api/admin/alerts/history/edit", entry);
 export const removeAlertEntry = (entry) => alertAction("/api/admin/alerts/history/remove", entry);
+export const wakeMachine = (hostname) => alertAction(`/api/admin/machines/${encodeURIComponent(hostname)}/wake`);
+export const wakeDevice = (id) => alertAction(`/api/admin/wol/${encodeURIComponent(id)}/wake`);
 
 /** Opens Manage on the Computers tab with this computer's alert levels expanded. */
 export function openAlertLevels(hostname) {

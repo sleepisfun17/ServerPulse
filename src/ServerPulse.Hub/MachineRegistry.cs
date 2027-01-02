@@ -64,6 +64,11 @@ internal sealed class MachineRegistry
         lock (_gate) return _machines.ContainsKey(ComputerNames.Normalize(name));
     }
 
+    public MachineEntry? Find(string name)
+    {
+        lock (_gate) return _machines.TryGetValue(ComputerNames.Normalize(name), out var machine) ? machine : null;
+    }
+
     /// <summary>Remembers an unknown computer that presented a valid key. False when it is already known or the list is full.</summary>
     public bool RecordPending(string name, string? fullName)
     {
@@ -195,6 +200,36 @@ internal sealed class MachineRegistry
         }
     }
 
+    public bool SetWol(string name, WolConfig? wol)
+    {
+        name = ComputerNames.Normalize(name);
+        lock (_gate)
+        {
+            if (!_machines.TryGetValue(name, out var machine))
+                return false;
+            _machines[name] = machine with { Wol = wol };
+            Save();
+            return true;
+        }
+    }
+
+    /// <summary>Saves an Agent-reported MAC when no Wake-on-LAN MAC is configured yet; never overwrites a manual setting.</summary>
+    public bool LearnMac(string name, string? mac)
+    {
+        var normalized = WolPolicy.NormalizeMac(mac);
+        if (normalized is null)
+            return false;
+        name = ComputerNames.Normalize(name);
+        lock (_gate)
+        {
+            if (!_machines.TryGetValue(name, out var machine) || machine.Wol is not null)
+                return false;
+            _machines[name] = machine with { Wol = new WolConfig(normalized) };
+            Save();
+            return true;
+        }
+    }
+
     /// <summary>Computer names are letters, digits, hyphens, underscores and dots; anything else never reaches the pending list.</summary>
     public static bool IsValidComputerName(string name) =>
         name.Length is >= 1 and <= 255 && name.All(character => char.IsAsciiLetterOrDigit(character) || character is '-' or '_' or '.');
@@ -224,7 +259,7 @@ internal sealed class MachineRegistry
 }
 
 internal sealed record MachineEntry(string Name, string Role, string? DisplayName, AlertThresholds? Alerts = null,
-    string? Group = null, int? SortOrder = null);
+    string? Group = null, int? SortOrder = null, WolConfig? Wol = null);
 
 internal sealed record PendingEntry(string Name, string? FullName, DateTimeOffset FirstSeenUtc, DateTimeOffset LastSeenUtc);
 

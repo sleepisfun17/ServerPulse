@@ -68,7 +68,8 @@ public sealed record SystemFacts(
     string[]? IpAddresses,
     DateTimeOffset? BootTimeUtc,
     BatteryMetrics? Battery,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SensorReading[]? Sensors = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] SensorReading[]? Sensors = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string[]? MacAddresses = null);
 
 /// <summary>A temperature from a hardware sensor library (CPU package, hottest core). Kind is CPU, Board or Other.</summary>
 public sealed record SensorReading(string Id, string Name, string Kind, double Celsius);
@@ -138,11 +139,20 @@ public sealed partial class MetricJsonContext : JsonSerializerContext;
 public static class MetricJson
 {
     /// <summary>The newest version, which Agents send first.</summary>
-    public const int SchemaVersion = 5;
+    public const int SchemaVersion = 6;
+
+    /// <summary>The same sample for a Hub from before version 6, which refuses fields it does not know.</summary>
+    public static MetricSample ToVersionFive(MetricSample sample) =>
+        sample with { SchemaVersion = 5, System = sample.System is null ? null : sample.System with { MacAddresses = null } };
 
     /// <summary>The same sample for a Hub from before version 5, which refuses fields it does not know.</summary>
     public static MetricSample ToVersionFour(MetricSample sample) =>
-        sample with { SchemaVersion = 4, Cpu = sample.Cpu with { PowerWatts = null } };
+        sample with
+        {
+            SchemaVersion = 4,
+            Cpu = sample.Cpu with { PowerWatts = null },
+            System = sample.System is null ? null : sample.System with { MacAddresses = null }
+        };
 
     public static async ValueTask<MetricSample?> ReadIngestAsync(Stream body, CancellationToken cancellationToken)
     {
@@ -158,6 +168,8 @@ public static class MetricJson
             throw new JsonException("System facts require schemaVersion 4.");
         if (sample is { SchemaVersion: < 5 } && root.TryGetProperty("cpu", out var cpu) && cpu.ValueKind == JsonValueKind.Object && cpu.TryGetProperty("powerWatts", out _))
             throw new JsonException("Processor power requires schemaVersion 5.");
+        if (sample is { SchemaVersion: < 6 } && root.TryGetProperty("system", out var system) && system.ValueKind == JsonValueKind.Object && system.TryGetProperty("macAddresses", out _))
+            throw new JsonException("Network adapter MAC addresses require schemaVersion 6.");
 
         return sample;
     }

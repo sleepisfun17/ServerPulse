@@ -4,9 +4,9 @@ public static class MetricValidation
 {
     public static string? Validate(MetricSample sample)
     {
-        if (sample.SchemaVersion is not (1 or 2 or 3 or 4 or 5))
+        if (sample.SchemaVersion is not (1 or 2 or 3 or 4 or 5 or 6))
         {
-            return "Expected schemaVersion 1, 2, 3, 4 or 5.";
+            return "Expected schemaVersion 1, 2, 3, 4, 5 or 6.";
         }
 
         if (sample.SchemaVersion < 3 && (sample.Gpus is not null || sample.PhysicalDisks is not null || sample.Extras is not null))
@@ -23,6 +23,11 @@ public static class MetricValidation
         if (sample.SchemaVersion < 5 && sample.Cpu?.PowerWatts is not null)
         {
             return "Processor power requires schemaVersion 5.";
+        }
+
+        if (sample.SchemaVersion < 6 && sample.System?.MacAddresses is not null)
+        {
+            return "Network adapter MAC addresses require schemaVersion 6.";
         }
 
         if (sample.SchemaVersion == 1 && (sample.Thermal is not null || sample.Diagnostics is not null ||
@@ -128,8 +133,28 @@ public static class MetricValidation
     private static bool IsSystemFacts(SystemFacts facts) =>
         (facts.AgentVersion is null || (HasText(facts.AgentVersion, 32) && facts.AgentVersion.All(character => char.IsAsciiLetterOrDigit(character) || character is '.' or '-' or '+')))
         && (facts.IpAddresses is null || (facts.IpAddresses.Length <= 8 && facts.IpAddresses.All(address => address is { Length: <= 45 } && System.Net.IPAddress.TryParse(address, out _))))
+        && (facts.MacAddresses is null || (facts.MacAddresses.Length <= 8 && facts.MacAddresses.All(IsMacAddress)))
         && (facts.Sensors is null || (facts.Sensors.Length <= 16 && facts.Sensors.All(sensor => sensor is not null && HasText(sensor.Id, 64) && HasText(sensor.Name, 64) && HasText(sensor.Kind, 16) && IsTemperature(sensor.Celsius))))
         && (facts.Battery is null || (IsPercent(facts.Battery.Percent) && facts.Battery.MinutesRemaining is null or >= 0 and <= 100000));
+
+    private static bool IsMacAddress(string? value)
+    {
+        if (value is not { Length: 17 })
+            return false;
+        for (var i = 0; i < 17; i++)
+        {
+            if (i % 3 == 2)
+            {
+                if (value[i] != ':')
+                    return false;
+            }
+            else if (!char.IsAsciiHexDigit(value[i]))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
 
     private static bool IsGpu(GpuMetrics gpu) =>
         HasText(gpu.Id, 128) && HasText(gpu.Name, 256) && IsPercent(gpu.UsagePercent) && IsPercent(gpu.FanPercent) &&

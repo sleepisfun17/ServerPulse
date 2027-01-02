@@ -117,6 +117,8 @@ else
 }
 var pingOptions = builder.Configuration.GetSection("Hub:Ping").Get<PingOptions>() ?? new PingOptions();
 pingOptions.Validate();
+var wolOptions = builder.Configuration.GetSection("Hub:Wol").Get<WolOptions>() ?? new WolOptions();
+wolOptions.Validate();
 var connectOptions = builder.Configuration.GetSection("Hub:Connect").Get<ConnectOptions>() ?? new ConnectOptions();
 connectOptions.Validate();
 var historyOptions = builder.Configuration.GetSection("Hub:History").Get<HistoryOptions>() ?? new HistoryOptions();
@@ -146,6 +148,8 @@ builder.Services.AddSingleton(provider =>
     {
         if (machine.Group is not null)
             store.UpdateMetadata(machine.Name, machine.DisplayName, machine.Group);
+        if (machine.Wol is not null)
+            store.SetCanWake(machine.Name, true);
         if (machine.SortOrder is { } order)
             savedOrders[machine.Name] = order;
     }
@@ -183,6 +187,12 @@ builder.Services.AddSingleton(provider => new ConnectWorker(provider.GetRequired
     provider.GetRequiredService<TimeProvider>(), new StoreAlertNotifier(provider.GetRequiredService<NodeStore>()), provider.GetRequiredService<ILogger<ConnectWorker>>(),
     provider.GetRequiredService<PingWorker>().States, provider.GetService<HistoryStore>(), provider.GetRequiredService<AlertCenter>()));
 builder.Services.AddHostedService(provider => provider.GetRequiredService<ConnectWorker>());
+builder.Services.AddSingleton(wolOptions);
+builder.Services.AddSingleton(new WolDevices(Path.Combine(dataPath, "wol.json")));
+builder.Services.AddSingleton<IWolSender, UdpWolSender>();
+builder.Services.AddSingleton(provider => new WolWorker(provider.GetRequiredService<WolDevices>(), wolOptions, pingOptions,
+    provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<WolWorker>>()));
+builder.Services.AddHostedService(provider => provider.GetRequiredService<WolWorker>());
 
 var app = builder.Build();
 if (!userStore.HasAdmin)
@@ -270,6 +280,11 @@ app.MapGet("/api/ping", (PingWorker ping, HttpResponse response) =>
 {
     response.Headers.CacheControl = "no-store";
     return Results.Json(ping.States().ToArray(), HubJson.Context.PingStateArray);
+}).RequireAuthorization("Viewer");
+app.MapGet("/api/wol", (WolWorker wol, HttpResponse response) =>
+{
+    response.Headers.CacheControl = "no-store";
+    return Results.Json(wol.States().ToArray(), HubJson.Context.WolStateArray);
 }).RequireAuthorization("Viewer");
 app.MapGet("/api/ping/{id}/history", (string id, string? range, PingTargets targets, IServiceProvider services, HttpResponse response) =>
 {
@@ -381,7 +396,11 @@ async Task<IResult> IngestAsync(HttpRequest request, NodeStore store, MachineReg
         return Results.Unauthorized();
 
     if (store.Ingest(sample))
+    {
+        if (sample.System?.MacAddresses is [{ } firstMac, ..] && machines.LearnMac(sample.Hostname, firstMac))
+            store.SetCanWake(ComputerNames.Normalize(sample.Hostname), true);
         return Results.NoContent();
+    }
     // An unknown computer with a valid key waits for an administrator. Agents see the same 403 as before.
     machines.RecordPending(sample.Hostname, sample.FullName);
     return Results.StatusCode(StatusCodes.Status403Forbidden);

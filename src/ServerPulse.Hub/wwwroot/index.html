@@ -88,6 +88,14 @@
       </section>
     </section>
 
+    <section id="wol-panel" class="panel wol-panel" aria-labelledby="wol-title" hidden>
+      <div class="panel-heading">
+        <h2 id="wol-title" data-i18n="wol.title">Wake-on-LAN</h2>
+        <p id="wol-summary" class="muted"></p>
+      </div>
+      <ul id="wol-list" class="wol-list"></ul>
+    </section>
+
     <section id="alerts-panel" class="panel alerts-panel" aria-labelledby="alerts-title" hidden>
       <div class="panel-heading">
         <h2 id="alerts-title" data-i18n="alerts.history">Alert history</h2>
@@ -244,6 +252,7 @@
           <div class="detail-title">
             <h1 id="detail-name"></h1>
             <span id="detail-status" class="badge"></span>
+            <button id="detail-wake" class="header-button" type="button" hidden data-i18n="wol.wake">Wake</button>
           </div>
           <p id="detail-meta" class="detail-meta muted"></p>
         </div>
@@ -552,6 +561,7 @@
         <span class="card-facts muted"></span>
         <span class="card-footer muted"></span>
       </button>
+      <button class="card-wake header-button" type="button" hidden data-i18n="wol.wake">Wake</button>
       <button class="card-bell" type="button" hidden>
         <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
       </button>
